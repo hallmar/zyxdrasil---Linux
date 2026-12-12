@@ -76,7 +76,7 @@ guards.
 
 The script is a copy of Zyxdrasil (`github.com/hallmar/zyxdrasil`) in `zyxdrasil/`, made by
 `linux/import-zyxdrasil.sh` from one commit; `zyxdrasil/.source` names it (now
-`c246af728f246ed3dd8be70a39246b71e434adde`). The import:
+`171d992f9a925bb38b345a39f4329525a0005097`). The import:
 - copies only files git tracks at that commit, never local leftovers or uncommitted changes;
 - leaves out what `linux/zyxdrasil-ignore.txt` lists: the norns installer and every
   prebuilt program (ARM builds, `cjson.so`, `audiowaveform`, aubio);

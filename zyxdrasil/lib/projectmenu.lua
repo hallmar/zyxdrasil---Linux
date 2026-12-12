@@ -2,15 +2,18 @@
 -- CTRL+S on the Project screen quick-saves (the first time, this page asks for a name).
 --   UP/DOWN, E2      pick a row (PAGE UP/DOWN: PAGE_ROWS at a time, in the lists too)
 --   ENTER, K3        do it (RIGHT too, on the rows and in the lists)
---   LEFT/RIGHT, E3   change a setting (launch quantize, swing)
+--   LEFT/RIGHT, E3   change a setting (tempo, launch quantize, swing)
+--   SHIFT+LEFT/RIGHT  a bigger step, where a row has one (tempo: 10 BPM)
 --   ESC, K2          back from the name or the list
 -- Rows: quick save (the current project; the first time it asks for a name), save as, load,
 -- make bundle (saves, then zips the project with its samples) and load bundle; then the
--- playback settings, which are params (saved with the project) kept out of the PARAMS menu.
+-- playback settings: params saved with the project. Launch quantize and swing are kept out of
+-- the PARAMS menu; tempo is the norns clock's own (PARAMS > CLOCK has it too).
 -- Saving and loading are in lib/projectfile.lua, bundles in lib/bundle.lua.
 local projectmenu={}
 
 -- id: an action (ENTER); param: a setting (LEFT/RIGHT); heading: drawn, never selected
+-- big: the SHIFT+LEFT/RIGHT step (none: SHIFT steps 1); unit: drawn after the value
 local ROWS={
   {id="quick",label="quick save"},
   {id="save_as",label="save as"},
@@ -18,6 +21,7 @@ local ROWS={
   {id="make_bundle",label="make bundle"},
   {id="load_bundle",label="load bundle"},
   {heading="playback"},
+  {param="clock_tempo",label="tempo",big=10,unit=" bpm"},
   {param="launch_quant",label="launch quantize"},
   {param="swing",label="swing"},
 }
@@ -273,6 +277,8 @@ function projectmenu:keyboard(k,v)
       end
     elseif r.param~=nil and (k=="LEFT" or k=="RIGHT") then
       self:change(r,k=="RIGHT" and 1 or -1)
+    elseif r.param~=nil and (k=="SHIFT+LEFT" or k=="SHIFT+RIGHT") then
+      self:change(r,(k=="SHIFT+RIGHT" and 1 or -1)*(r.big or 1))
     elseif r.id~=nil and (k=="ENTER" or k=="RIGHT") and v==1 then
       self:do_row()
     end
@@ -374,7 +380,7 @@ function projectmenu:redraw()
         elseif r.id=="make_bundle" and bundle_.busy() then
           value=bundle_.status()
         elseif r.param~=nil then
-          value=params:string(r.param)
+          value=params:string(r.param)..(r.unit or "")
         end
         draw_row(i,y,r.label,value,i==self.row,bundle_.busy() and (r.id=="make_bundle" or r.id=="load_bundle" or r.id=="load"))
       end
