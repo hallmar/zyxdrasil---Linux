@@ -40,10 +40,10 @@ Pass `--no-apt` to skip apt. waf goes into `deps/linux`, because the waf bundled
 repo does not run on Python 3.12. The libmonome and maiden versions are pinned at the top of
 `linux/setup-deps.sh`.
 
-`setup-deps.sh` also installs the programs some scripts call: `aubio-tools`, `sox`, `golang-go`
-and audiowaveform. Ubuntu has no audiowaveform package, and BBC's release page has no
-Ubuntu 24.04 build, so setup-deps installs BBC's Debian 13 `.deb` (pinned, checked with
-sha256). That build uses the same library versions as Ubuntu 24.04.
+`setup-deps.sh` also installs the programs Zyxdrasil calls: `aubio-tools`, `sox` and
+audiowaveform, and `golang-go`, which builds maiden. Ubuntu has no audiowaveform package,
+and BBC's release page has no Ubuntu 24.04 build, so setup-deps installs BBC's Debian 13
+`.deb` (pinned, checked with sha256). That build uses the same library versions as Ubuntu 24.04.
 
 `install.sh --link` symlinks the plugins instead of copying them. `--uninstall` removes
 them, and `--no-launcher` skips the menu entry.
@@ -178,7 +178,7 @@ builds again, then packs the files. Binaries are stripped and carry no build pat
 script stops if any file contains the checkout's path or your home folder. Package
 dependencies come from the libraries the binaries load. A library it doesn't know stops
 the script; add it to `PKG_OF`. maiden comes from `~/zyxdrasil/maiden`
-(`linux/setup-deps.sh --maiden`); `--no-maiden` leaves it out.
+(`linux/setup-deps.sh --maiden`) and is always included: it fetches and updates Zyxdrasil.
 
 The usual way is GitHub Actions: [.github/workflows/linux-release.yml](.github/workflows/linux-release.yml)
 builds on a clean Ubuntu 24.04. Pushing a tag `v<version>` that matches `linux/VERSION`

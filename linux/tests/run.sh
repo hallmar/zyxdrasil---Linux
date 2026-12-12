@@ -1,0 +1,84 @@
+#!/bin/bash
+# run.sh: the tests that need no build of Zyxdrasil itself, from any folder:
+#   linux/tests/run.sh
+# needs: a C compiler, pkg-config, lua5.3 (with liblua5.3-dev), libcairo2-dev and
+# libsamplerate0-dev, libudev-dev. the grid test also needs libmonome (linux/setup-deps.sh installs it),
+# the CLAP test the built plugin (linux/build.sh): each is skipped without it.
+# CI runs this too (.github/workflows/linux-test.yml).
+
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$REPO"
+L=matron/src/platform/linux
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+FAILED=()
+
+# run <name> <command...>: the command's last line is shown, its exit status counts
+run() {
+    local name="$1" out
+    shift
+    if out="$("$@" 2>&1)"; then
+        printf '  ok    %-20s %s\n' "$name" "$(printf '%s\n' "$out" | tail -1)"
+    else
+        printf '  FAIL  %-20s\n' "$name"
+        printf '%s\n' "$out" | tail -20 | sed 's/^/        /'
+        FAILED+=("$name")
+    fi
+}
+
+# build <name> <cc args...>: compiles $T/<name>, or records the failure
+build() {
+    local name="$1"
+    shift
+    if ! cc -std=gnu11 -Wall -Wextra "$@" -o "$T/$name" 2> "$T/$name.log"; then
+        printf '  FAIL  %-20s does not compile\n' "$name"
+        sed 's/^/        /' "$T/$name.log" | tail -20
+        FAILED+=("$name")
+        return 1
+    fi
+}
+
+echo "C:"
+build device_skin -I $L linux/tests/device_skin_test.c $L/device_skin.c $L/vgrid_skin.c $L/varc_skin.c \
+    $L/vkeys_skin.c $L/vcrow_skin.c $L/skin_theme.c $(pkg-config --cflags --libs cairo) -lm &&
+    run device_skin "$T/device_skin"
+build window_keys -I $L linux/tests/window_keys_test.c $L/window_keys.c && run window_keys "$T/window_keys"
+build dust_import -I $L linux/tests/dust_import_test.c $L/dust_import.c && run dust_import "$T/dust_import"
+build nb_adapter -I linux linux/tests/nb_adapter_test.c linux/nb_adapter.c \
+    $(pkg-config --cflags --libs samplerate) -lm && run nb_adapter "$T/nb_adapter"
+build vcrow -I $L $(pkg-config --cflags lua5.3) linux/tests/vcrow_test.c $L/vcrow_sim.c $L/vcrow_device.c \
+    $(pkg-config --libs lua5.3) -lm && run vcrow "$T/vcrow"
+# libmonome: where linux/setup-deps.sh installs it (its waf picks lib or lib64)
+MONOME_LIB=""
+for d in /usr/local/lib64 /usr/local/lib /usr/lib/x86_64-linux-gnu /usr/lib; do
+    [ -e "$d/libmonome.so.1" ] && MONOME_LIB="$d" && break
+done
+if [ -n "$MONOME_LIB" ]; then
+    # monome_serial.c: matron's own serial lookup, which lets libmonome open the virtual devices
+    build vgrid -I $L -I /usr/local/include linux/tests/vgrid_test.c $L/vgrid_proto.c $L/vgrid_device.c \
+        $L/monome_serial.c -L "$MONOME_LIB" -l:libmonome.so.1 -ludev && run vgrid env LD_LIBRARY_PATH="$MONOME_LIB" "$T/vgrid"
+else
+    echo "  skip  vgrid                (no libmonome)"
+fi
+if [ -f build/plugin/Zyxdrasil.clap ]; then
+    build plugin_clap -I third-party/DPF/distrho/src linux/tests/plugin_clap_test.c -ldl -lm &&
+        run plugin_clap "$T/plugin_clap" build/plugin/Zyxdrasil.clap
+else
+    echo "  skip  plugin_clap          (no build/plugin/Zyxdrasil.clap)"
+fi
+
+echo "lua:"
+for t in menu_pages input_modes output_fader device_slots fileselect_finder only_zyxdrasil; do
+    run "$t" lua5.3 "linux/tests/${t}_test.lua"
+done
+run keyboard_hardware env NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/keyboard_hardware_test.lua
+mkdir -p "$T/home"
+run virtual_home env HOME="$T/home" lua5.3 linux/tests/virtual_home_test.lua lua/core/virtual_home.lua
+run norns_lua ./test-lua.sh
+
+if [ ${#FAILED[@]} -gt 0 ]; then
+    echo "failed: ${FAILED[*]}"
+    exit 1
+fi
+echo "all passed"

@@ -5,10 +5,11 @@ name: linux release
 # linux/make-release.sh.
 #
 # - a tag v<version> (linux/VERSION, e.g. v0.1.9) pushed: the files are attached to that
-#   tag's release; it is created (from linux/release-notes.md) when there is none yet,
-#   e.g. before the macOS .dmg is added by hand
+#   tag's release; it is created (from linux/release-notes.md) when there is none yet
 # - run by hand (Actions > linux release > Run workflow): the files are only kept as the
 #   run's artifact, nothing is published
+#
+# actions are pinned by commit (the tag in the comment): a moved tag cannot change what runs
 
 on:
   push:
@@ -24,7 +25,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           fetch-depth: 0
@@ -48,7 +49,7 @@ jobs:
       - name: release files
         run: linux/make-release.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zyxdrasil-linux
           path: |

@@ -3,10 +3,9 @@
  * first the protocol on its own, then end to end through the real libmonome, as matron
  * uses it.
  *
- * P=<deps>/prefix; cc -std=c11 -Wall -Wextra -I matron/src/platform/linux -I $P/include \
- *    linux/tests/vgrid_test.c matron/src/platform/linux/vgrid_proto.c \
- *    matron/src/platform/linux/vgrid_device.c -L $P/lib -lmonome -o /tmp/vgt && \
- *    DYLD_LIBRARY_PATH=$P/lib /tmp/vgt
+ * linux/tests/run.sh builds and runs it: with matron's monome_serial.c (libmonome on linux
+ * asks udev for the serial, which knows nothing of a pseudo terminal) and -ludev, against
+ * the libmonome linux/setup-deps.sh installs in /usr/local
  */
 
 #include <monome.h>

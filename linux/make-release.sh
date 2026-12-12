@@ -11,8 +11,9 @@
 # needs what linux/setup-deps.sh --maiden provides. the version is linux/VERSION.
 # see readme-linux.md.
 #
-# usage: linux/make-release.sh [--no-maiden] [--no-build]
-#   --no-maiden  a package without maiden (the web editor and script catalog)
+# maiden is always in the package: it fetches Zyxdrasil on the first start and updates it.
+#
+# usage: linux/make-release.sh [--no-build]
 #   --no-build   package the build as it is (it must have been configured by this
 #                checkout's wscript, which keeps build paths out of the binaries)
 
@@ -26,13 +27,11 @@ DIST="$REPO/dist"
 OUT="$REPO/build/release"
 SRC="$REPO/deps/linux/src"
 
-WITH_MAIDEN=1
 BUILD=1
 for a in "$@"; do
     case "$a" in
-    --no-maiden) WITH_MAIDEN=0 ;;
     --no-build) BUILD=0 ;;
-    *) echo "usage: $0 [--no-maiden] [--no-build]"; exit 1 ;;
+    *) echo "usage: $0 [--no-build]"; exit 1 ;;
     esac
 done
 
@@ -45,9 +44,7 @@ fail() {
 export SOURCE_DATE_EPOCH="$(git -C "$REPO" log -1 --format=%ct 2>/dev/null || date +%s)"
 
 MAIDEN="$NORNS_HOME/maiden"
-if [ $WITH_MAIDEN -eq 1 ] && [ ! -x "$MAIDEN/maiden" ]; then
-    fail "no maiden in $MAIDEN: run linux/setup-deps.sh --maiden (or --no-maiden)"
-fi
+[ -x "$MAIDEN/maiden" ] || fail "no maiden in $MAIDEN: run linux/setup-deps.sh --maiden"
 
 echo "== Zyxdrasil $VERSION ($ARCH)"
 cd "$REPO"
@@ -100,15 +97,13 @@ AW="$(command -v audiowaveform || true)"
 install -m 755 "$AW" "$OPT/bin/audiowaveform"
 AW_VERSION="$("$AW" --version 2>&1 | grep -o '[0-9][0-9.]*' | head -1)"
 
-if [ $WITH_MAIDEN -eq 1 ]; then
-    mkdir -p "$OPT/maiden"
-    cp -R "$MAIDEN/." "$OPT/maiden/"
-    rm -f "$OPT/maiden/"*.log
-    # no script catalog (linux/patches/maiden-lock.patch): no catalog sources in the package
-    rm -rf "$OPT/maiden/dist/sources"
-    # the web app's source maps: not needed to run it, and they carry build paths
-    find "$OPT/maiden" -name '*.map' -delete
-fi
+mkdir -p "$OPT/maiden"
+cp -R "$MAIDEN/." "$OPT/maiden/"
+rm -f "$OPT/maiden/"*.log
+# no script catalog (linux/patches/maiden-lock.patch): no catalog sources in the package
+rm -rf "$OPT/maiden/dist/sources"
+# the web app's source maps: not needed to run it, and they carry build paths
+find "$OPT/maiden" -name '*.map' -delete
 
 # the plugins where DAWs look for them on every Linux system
 mkdir -p "$ROOT/usr/lib/vst3" "$ROOT/usr/lib/clap" "$ROOT/usr/lib/lv2"
@@ -163,12 +158,8 @@ else
     curl -sSfL -o "$DOC/licenses/libmonome-ISC.txt" \
         "https://raw.githubusercontent.com/monome/libmonome/$LIBMONOME_COMMIT/COPYRIGHT"
 fi
-if [ $WITH_MAIDEN -eq 1 ]; then
-    for l in "maiden/LICENSE:maiden-GPL-3.0.txt"; do
-        [ -f "$SRC/${l%%:*}" ] || fail "no $SRC/${l%%:*} (linux/setup-deps.sh --maiden puts it there)"
-        cp "$SRC/${l%%:*}" "$DOC/licenses/${l#*:}"
-    done
-fi
+[ -f "$SRC/maiden/LICENSE" ] || fail "no $SRC/maiden/LICENSE (linux/setup-deps.sh --maiden puts it there)"
+cp "$SRC/maiden/LICENSE" "$DOC/licenses/maiden-GPL-3.0.txt"
 cat > "$DOC/copyright" <<EOF
 Zyxdrasil for Linux $VERSION: the framework that runs Zyxdrasil on Linux, built on monome's
 norns. Not affiliated with monome.
@@ -181,13 +172,11 @@ the plugin (/usr/lib/vst3, clap, lv2): GPL-3.0-or-later, built with DPF (ISC, Fi
 libmonome (/opt/zyxdrasil/lib): ISC, William Light and contributors, commit $LIBMONOME_COMMIT
   licenses/libmonome-ISC.txt
 EOF
-if [ $WITH_MAIDEN -eq 1 ]; then
-    cat >> "$DOC/copyright" <<EOF
+cat >> "$DOC/copyright" <<EOF
 maiden (/opt/zyxdrasil/maiden): GPL-3.0, monome and contributors; its web app bundles
   JavaScript packages under their own (permissive) licenses
   licenses/maiden-GPL-3.0.txt
 EOF
-fi
 cat >> "$DOC/copyright" <<EOF
 audiowaveform $AW_VERSION (/opt/zyxdrasil/bin): GPL-3.0, BBC, https://github.com/bbc/audiowaveform
   (the build of its Debian package)
@@ -244,7 +233,6 @@ Maintainer: Zyxdrasil contributors <noreply@zyxdrasil.invalid>
 Installed-Size: $(du -sk --exclude=DEBIAN "$ROOT" | cut -f1)
 Depends: $DEPENDS, aubio-tools, sox
 Recommends: xdg-utils
-Suggests: golang-go
 Section: sound
 Priority: optional
 Homepage: https://github.com/hallmar/zyxdrasil---Linux
