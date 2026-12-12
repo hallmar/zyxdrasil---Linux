@@ -1,0 +1,324 @@
+-- the grid (16x8): launches patterns, mutes, solos, retrig holds, beat repeats and the transport.
+-- Columns 1-8 are tracks 1-8. Rows 1-6 are the slot rows the Project screen shows: the grid
+-- follows the screen's scroll, and UP/DOWN here scroll the screen.
+--
+--          1  2  3  4  5  6  7  8 | 9    10-14 15    16
+--   1      slots, tracks 1-8      | row    .   .     UP
+--   2      slots                  | row    .   .     DOWN
+--   3      slots                  | row    .   SHIFT PLAY
+--   4      slots                  | row    .   MARK  GO
+--   5-6    slots                  | row    .   .     .
+--   7      mute T1-T8             | stop T1-T8
+--   8      solo T1-T8             | retrig hold T1-T8
+--
+--   slot          tap: queue it (an empty slot queues a stop); the screen's cursor goes there.
+--                 Hold MARK + tap: mark/unmark it (SPACE). Lit: playing 15, queued blinks on
+--                 the beat, marked 8, holds a pattern 3.
+--   SHIFT held    the slot pads are beat repeats: column = track, row = its repeat 1-6 (lengths on
+--                 the Track screen). Hold one: the track repeats (track:beat_repeat); let go: it is
+--                 back where it would have been. Repeat pads stay shown while one is held, so
+--                 letting go of SHIFT doesn't end a repeat. Two on one track: the last pressed.
+--                 Lit: dim while the track plays, bright while held.
+--   row launch    queue that row on all 8 tracks (CTRL+SHIFT+SPACE). Lit if the row holds a pattern.
+--   mute          toggle (CTRL+M). Lit = playing (not muted), off = muted.
+--   solo          toggle (SHIFT+M). Lit = soloed.
+--   stop          stop the track at the next launch (now, if the transport is stopped).
+--                 Dim while the track plays, blinks while its stop is queued.
+--   retrig hold   held = the track's retrig hold (drum tracks). Dim on drum tracks, bright while held.
+--   PLAY          start/stop (CTRL+ENTER), only with SHIFT held. GO: queue the marked slots (CTRL+SPACE).
+--   UP/DOWN       scroll one row; held, they keep scrolling.
+-- The keyboard's marks and the grid's are the same, so marking on one and firing from the other works.
+local GGrid={}
+
+local SLOT_ROWS=6
+local COL_ROW_LAUNCH=9
+local COL_CONTROLS=16 -- UP, DOWN, PLAY, GO
+local COL_CONTROLS2=15 -- SHIFT, MARK
+local ROW_UP,ROW_DOWN,ROW_PLAY,ROW_GO=1,2,3,4 -- column 16
+local ROW_SHIFT,ROW_MARK=3,4 -- column 15
+local ROW_MUTE,ROW_SOLO=7,8 -- columns 1-8
+local ROW_STOP,ROW_RETRIG=7,8 -- columns 9-16
+
+function GGrid:new(o)
+  o=o or {}
+  setmetatable(o,self)
+  self.__index=self
+  o:init()
+  return o
+end
+
+function GGrid:init()
+  self.g=grid.connect(1)
+  self.mark_held=false
+  self.shift_held=false
+  self.repeat_held={} -- track -> the repeat rows held, in the order pressed (the last one plays)
+  self.held={} -- "x,y" -> true while pressed (row launch, UP, DOWN light while held)
+  self.retrig_held={} -- track -> true: retrig holds started here
+  self.shown={} -- the levels last sent, so the grid is only refreshed when something changed
+  self.g.key=function(x,y,z) self:key(x,y,z) end
+  clock.run(function()
+    while true do
+      clock.sleep(1/30)
+      self:redraw()
+    end
+  end)
+end
+
+-- the beat's first half: queued things are lit, like on the Project screen
+local function blink_on()
+  return clock.get_beats()%1<0.5
+end
+
+local function playing()
+  return params:get("play")==1
+end
+
+local function filled(t,row)
+  local n=track_patterns[t][row]
+  return n~=nil and n~=0 and patterns[n]~=nil
+end
+
+-- a track sounds a pattern right now
+local function track_playing(t)
+  local tr=tracks[t]
+  return playing() and tr.CurrentPtn~=nil and filled(t,tr.CurrentPtn)
+end
+
+function GGrid:slot_level(t,row)
+  local tr=tracks[t]
+  -- queued, or (transport stopped) the slot the track will start from: blinks, like on the screen
+  local waiting=tr.queuedRow==row or (not playing() and tr.CurrentPtn==row and filled(t,row))
+  if waiting then
+    return blink_on() and 12 or 2
+  end
+  if playing() and tr.CurrentPtn==row and filled(t,row) then
+    return 15
+  end
+  if queue_marks[t]==row then
+    return 8
+  end
+  return filled(t,row) and 3 or 0
+end
+
+-- the level of every key, [x][y]
+function GGrid:levels()
+  local lv={}
+  for x=1,16 do lv[x]={} for y=1,8 do lv[x][y]=0 end end
+  local shift=project_.view_shift()
+  local repeats=self:repeat_layer()
+  for t=1,8 do
+    for r=1,SLOT_ROWS do
+      if repeats then
+        lv[t][r]=self:repeat_is_held(t,r) and 15 or (track_playing(t) and 4 or 0)
+      else
+        lv[t][r]=self:slot_level(t,shift+r)
+      end
+    end
+    lv[t][ROW_MUTE]=params:get(t.."mute")==0 and 10 or 0
+    lv[t][ROW_SOLO]=solo_track==t and 10 or 0
+    local tr=tracks[t]
+    local stop_queued=tr.queuedRow~=nil and not filled(t,tr.queuedRow)
+    if stop_queued then
+      lv[8+t][ROW_STOP]=blink_on() and 12 or 0
+    elseif track_playing(t) then
+      lv[8+t][ROW_STOP]=4
+    end
+    if tr:type()==TYPE_DRUM then
+      lv[8+t][ROW_RETRIG]=params:get(t.."activate_dnr")==1 and 15 or 4
+    end
+  end
+  for r=1,SLOT_ROWS do
+    local any=false
+    for t=1,8 do any=any or filled(t,shift+r) end
+    lv[COL_ROW_LAUNCH][r]=self.held[COL_ROW_LAUNCH..","..r] and 15 or (any and 3 or 0)
+  end
+  lv[COL_CONTROLS][ROW_PLAY]=playing() and 15 or 4
+  lv[COL_CONTROLS][ROW_UP]=self.held[COL_CONTROLS..","..ROW_UP] and 15 or 4
+  lv[COL_CONTROLS][ROW_DOWN]=self.held[COL_CONTROLS..","..ROW_DOWN] and 15 or 4
+  lv[COL_CONTROLS][ROW_GO]=next(queue_marks)~=nil and 12 or 0
+  lv[COL_CONTROLS2][ROW_SHIFT]=self.shift_held and 15 or 4
+  lv[COL_CONTROLS2][ROW_MARK]=self.mark_held and 15 or 4
+  return lv
+end
+
+function GGrid:redraw()
+  local g=self.g
+  if g.device==nil then
+    self.shown={} -- plugged in again later: send everything
+    return
+  end
+  local lv=self:levels()
+  local changed=false
+  for x=1,16 do
+    for y=1,8 do
+      local k=x+16*(y-1)
+      if self.shown[k]~=lv[x][y] then
+        self.shown[k]=lv[x][y]
+        g:led(x,y,lv[x][y])
+        changed=true
+      end
+    end
+  end
+  if changed then
+    g:refresh()
+  end
+end
+
+function GGrid:key(x,y,z)
+  if x<1 or x>16 or y<1 or y>8 then
+    return
+  end
+  self.held[x..","..y]=z==1 or nil
+  if x<=8 and y<=SLOT_ROWS then
+    if z==1 then
+      if self:repeat_layer() then
+        self:repeat_key(x,y,1)
+      else
+        self:slot(x,y)
+      end
+    else
+      self:repeat_key(x,y,0) -- letting go ends a repeat held on this pad, whatever is shown now
+    end
+  elseif x<=8 and y==ROW_MUTE then
+    if z==1 then
+      params:set(x.."mute",1-params:get(x.."mute"))
+      show_message((params:get(x.."mute")==1 and "muted" or "unmuted").." track "..x)
+    end
+  elseif x<=8 and y==ROW_SOLO then
+    if z==1 then toggle_solo(x) end
+  elseif x==COL_ROW_LAUNCH and y<=SLOT_ROWS then
+    if z==1 then
+      local row=project_.view_shift()+y
+      if row>255 then
+        return -- rows run 01-FF
+      end
+      for i=1,8 do
+        tracks[i]:playPtn(row)
+      end
+      show_message(string.format("queueing row %02X",row))
+    end
+  elseif x>8 and y==ROW_STOP then
+    if z==1 then
+      local t=x-8
+      local was_playing=track_playing(t)
+      tracks[t]:queue_stop()
+      show_message(was_playing and ("T"..t.." stop queued") or ("stopped track "..t))
+    end
+  elseif x>8 and y==ROW_RETRIG then
+    self:retrig(x-8,z)
+  elseif x==COL_CONTROLS and y==ROW_PLAY then
+    if z==1 then
+      if not self.shift_held then
+        show_message("hold SHIFT + PLAY") -- a stray tap doesn't stop the set
+      elseif playing() then
+        stop()
+      else
+        play()
+      end
+    end
+  elseif x==COL_CONTROLS2 and y==ROW_SHIFT then
+    self.shift_held=z==1
+  elseif x==COL_CONTROLS and (y==ROW_UP or y==ROW_DOWN) then
+    self:hold_scroll(y==ROW_UP and -1 or 1,z)
+  elseif x==COL_CONTROLS2 and y==ROW_MARK then
+    self.mark_held=z==1
+  elseif x==COL_CONTROLS and y==ROW_GO then
+    if z==1 then
+      if next(queue_marks)~=nil then
+        local n=queue_marked()
+        show_message(" queued "..n.." track"..(n==1 and "" or "s"))
+      else
+        show_message("nothing marked")
+      end
+    end
+  end
+end
+
+-- UP/DOWN: one row on press; held, it keeps scrolling after a moment, like a keyboard's key repeat.
+-- The last one pressed wins; letting go of the other doesn't stop it.
+local REPEAT_DELAY=0.4
+local REPEAT_TIME=1/15
+function GGrid:hold_scroll(d,z)
+  if z==0 and self.scroll_dir~=d then
+    return
+  end
+  if self.scroll_clock~=nil then
+    clock.cancel(self.scroll_clock)
+    self.scroll_clock=nil
+    self.scroll_dir=nil
+  end
+  if z==1 then
+    project_.grid_scroll(d)
+    self.scroll_dir=d
+    self.scroll_clock=clock.run(function()
+      clock.sleep(REPEAT_DELAY)
+      while true do
+        project_.grid_scroll(d)
+        clock.sleep(REPEAT_TIME)
+      end
+    end)
+  end
+end
+
+-- a slot: mark it (MARK held) or queue it; the screen's cursor goes there either way
+function GGrid:slot(t,y)
+  local row=project_.view_shift()+y
+  if row>255 then
+    return -- rows run 01-FF; the screen can scroll past FF with the keyboard
+  end
+  project_.grid_select(t,y)
+  if self.mark_held then
+    toggle_queue_mark(t,row)
+  else
+    queue_slot(t,row)
+  end
+end
+
+-- the slot pads are beat repeats while SHIFT is held, or while any repeat pad is held
+function GGrid:repeat_layer()
+  return self.shift_held or next(self.repeat_held)~=nil
+end
+
+function GGrid:repeat_is_held(t,r)
+  for _,h in ipairs(self.repeat_held[t] or {}) do
+    if h==r then
+      return true
+    end
+  end
+  return false
+end
+
+-- a repeat pad pressed (z 1) or let go (z 0). The last pressed pad still held plays; the track's
+-- repeat only changes when that changes.
+function GGrid:repeat_key(t,r,z)
+  local held=self.repeat_held[t] or {}
+  local before=held[#held]
+  for i=#held,1,-1 do
+    if held[i]==r then
+      table.remove(held,i)
+    end
+  end
+  if z==1 then
+    table.insert(held,r)
+  end
+  self.repeat_held[t]=#held>0 and held or nil
+  local now=held[#held]
+  if now~=before then
+    tracks[t]:beat_repeat(now~=nil and params:get(t.."repeat"..now) or nil)
+  end
+end
+
+-- retrig hold follows the key, on drum tracks. Letting go always ends a hold started here.
+function GGrid:retrig(t,z)
+  if z==1 then
+    if tracks[t]:type()==TYPE_DRUM then
+      self.retrig_held[t]=true
+      params:set(t.."activate_dnr",1)
+    end
+  elseif self.retrig_held[t] then
+    self.retrig_held[t]=nil
+    params:set(t.."activate_dnr",0)
+  end
+end
+
+return GGrid

@@ -1,0 +1,706 @@
+-- the Instrument screen (CTRL+I). Edits one instrument at a time; instruments are created as you browse.
+--   UP/DOWN, E2          select a row (PAGE UP/DOWN: PAGE_ROWS at a time)
+--   LEFT/RIGHT, E3       change the value by one step (SHIFT: coarse)
+--   CTRL+LEFT/RIGHT      previous / next instrument number
+--   ENTER                assign the shown instrument to the pattern you came from
+--   letters, BACKSPACE   type the name (on the name row)
+--   TAB                  sample view (drum, melodic)
+--   CTRL+O               load a sample (drum, melodic), or the kit list (oilcan: load and save .oilkit)
+--   CTRL+M               mute the selected track
+--   CTRL+I               the instrument's LFO page (lib/lfopage.lua); CTRL+I again comes back
+--   CTRL+R               the record page (drum, melodic; lib/recorder.lua); CTRL+R again comes back
+--   CTRL+C, CTRL+V       oilcan: copy the shown timbre, paste into the shown timbre (any instrument)
+local clade={}
+
+local timbre_clipboard=nil -- CTRL+C on an oilcan instrument: {values=,from=} (until restart)
+
+local VISIBLE_ROWS=6
+local ROW_WIDTH=121 -- label (from x=2) and value (to x=127) together, leaving a gap between them
+local NAME_MAX=16
+
+function string.split(pString,pPattern)
+  local Table={} -- NOTE: use {n = 0} in Lua-5.0
+  local fpat="(.-)"..pPattern
+  local last_end=1
+  local s,e,cap=pString:find(fpat,1)
+  while s do
+    if s~=1 or cap~="" then
+      table.insert(Table,cap)
+    end
+    last_end=e+1
+    s,e,cap=pString:find(fpat,last_end)
+  end
+  if last_end<=#pString then
+    cap=pString:sub(last_end)
+    table.insert(Table,cap)
+  end
+  return Table
+end
+
+function clade:new(o)
+  o=o or {}
+  setmetatable(o,self)
+  self.__index=self
+  o:init()
+  return o
+end
+
+function clade:init()
+  self.inst_n=1 -- the instrument shown (also "the last viewed")
+  self.row=1
+  self.top=1 -- first visible row
+  self.timbre=1 -- oilcan timbre shown
+  self.mode="fields" -- "fields", "sample", "files" (sample picker), "kits" (oilcan kit list), "lfo" or "record"
+  self.lfo=lfopage_:new()
+  self.target=nil -- the pattern ENTER assigns to
+  self.kits=kitlist_:new()
+end
+
+-- show the highlighted slot's pattern instrument, or the last viewed one when that pattern has none
+function clade:open()
+  self.target=patterns[track_patterns[TP_x][TP_y]]
+  if self.target~=nil and (self.target.instrument or 0)>0 then
+    self.inst_n=self.target.instrument
+  end
+  get_instrument(self.inst_n)
+  if self.mode=="record" then
+    if recorder.state~="setup" then
+      return -- a take that is recording, waiting or being trimmed stays on screen
+    end
+    recorder:close()
+  end
+  self.mode="fields"
+end
+
+function clade:inst()
+  return get_instrument(self.inst_n)
+end
+
+-- reads the shown instrument's values (for schema.label_for, format_for and unused)
+function clade:getter()
+  local inst=self:inst()
+  return function(field) return instrument_.value(inst,field) end
+end
+
+function clade:assigned()
+  return self.target~=nil and self.target.instrument==self.inst_n
+end
+
+-- the rows for the shown instrument, in screen order
+function clade:rows()
+  local inst=self:inst()
+  local ty=schema.types[inst.type]
+  local rows={{kind="name",label="name"},{kind="type",label="type"}}
+  if ty.sample then
+    table.insert(rows,{kind="sample",label="sample"})
+  end
+  local get=self:getter()
+  for _,field in ipairs(ty.fields) do
+    if not schema.unused(inst.type,get,field) then
+      table.insert(rows,{kind="field",field=field})
+    end
+    if ty.timbres and field=="volume" then
+      table.insert(rows,{kind="timbre",label="timbre"})
+      table.insert(rows,{kind="action",label="preview timbre",value="RIGHT",fn=function()
+        tracks[TP_x]:play_fn_preview_oilcan(inst,self.timbre)
+      end})
+      for _,f in ipairs(schema.oilcan_fields) do
+        table.insert(rows,{kind="field",field=f.id.."_"..self.timbre,label="  "..f.label})
+      end
+    end
+  end
+  for k=1,KNOB_COUNT do
+    table.insert(rows,{kind="knob_field",k=k,label="knob "..k})
+    if inst.knobs[k]~=nil and inst.knobs[k].field~=nil then
+      table.insert(rows,{kind="knob_min",k=k,label="  min"})
+      table.insert(rows,{kind="knob_max",k=k,label="  max"})
+    end
+  end
+  if inst.type==TYPE_MIDI then
+    table.insert(rows,{kind="action",label="midi panic",value="RIGHT",fn=function()
+      for _,t in ipairs(tracks) do
+        if t.loaded_inst==inst.id then
+          t:midi_panic()
+        end
+      end
+      show_message("midi panic")
+    end}) 
+  end
+  return rows
+end
+
+-- a field's label, with the shortcode letters that set it, e.g. "filter (i)", and a ~ when one of
+-- the instrument's LFOs moves it (the LFO page has the settings)
+function clade:row_label(r)
+  if r.label~=nil then
+    return r.label
+  end
+  local inst=self:inst()
+  local label=schema.label_for(inst.type,self:getter(),r.field)
+  local letters=schema.shortcode_letters(inst.type,r.field)
+  if letters~=nil then
+    label=label.." ("..table.concat(letters,",")..")"
+  end
+  if r.kind=="field" and lfo_.target(inst.type,r.field)~=nil then
+    for _,l in ipairs(inst.lfos or {}) do
+      if l.target==r.field then
+        return label.." ~"
+      end
+    end
+  end
+  return label
+end
+
+-- what the track at the cursor plays a field with, when it plays this instrument and that differs
+-- from the stored value: a knob move (until the next pattern start) or a note's shortcode
+function clade:row_sounding(r)
+  if r.kind~="field" then
+    return nil
+  end
+  local inst=self:inst()
+  local t=tracks[TP_x]
+  if t==nil or t.loaded_inst~=inst.id or t.v_type~=inst.type then
+    return nil
+  end
+  local v=t:sounding(r.field)
+  if v==nil then
+    return nil
+  end
+  local sounding=schema.format_for(inst.type,self:getter(),r.field,v)
+  if sounding==schema.format_for(inst.type,self:getter(),r.field,instrument_.value(inst,r.field)) then
+    return nil
+  end
+  return sounding
+end
+
+-- "stored > sounding", shortened until it fits beside the label
+function clade:fit(label,stored,sounding)
+  local room=ROW_WIDTH-screen.text_extents(label)
+  for _,v in ipairs({stored.." > "..sounding,stored..">"..sounding}) do
+    if screen.text_extents(v)<=room then
+      return v
+    end
+  end
+  return ">"..sounding
+end
+
+function clade:row_value(r)
+  local inst=self:inst()
+  if r.kind=="name" then
+    return inst.name~="" and inst.name or "--"
+  elseif r.kind=="type" then
+    return schema.type_name(inst.type)
+  elseif r.kind=="sample" then
+    local smp=inst.sample_obj
+    if smp~=nil and smp.loaded then
+      return smp.filename
+    elseif inst.sample~=nil and inst.sample.file~=nil then
+      local _,fname=string.match(inst.sample.file,"(.-)([^\\/]-%.?([^%.\\/]*))$")
+      return fname or "?"
+    end
+    return "CTRL+O loads"
+  elseif r.kind=="field" then
+    return schema.format_for(inst.type,self:getter(),r.field,instrument_.value(inst,r.field))
+  elseif r.kind=="timbre" then
+    return tostring(self.timbre)
+  elseif r.kind=="knob_field" then
+    local a=inst.knobs[r.k]
+    if a==nil or a.field==nil then
+      return "none"
+    end
+    return schema.label_for(inst.type,self:getter(),a.field)
+  elseif r.kind=="knob_min" or r.kind=="knob_max" then
+    local a=inst.knobs[r.k]
+    return schema.format_for(inst.type,self:getter(),a.field,r.kind=="knob_min" and a.min or a.max)
+  elseif r.kind=="action" then
+    return r.value or ""
+  end
+  return ""
+end
+
+-- the fields a knob can control: every field of the type the instrument uses
+function clade:knob_choices()
+  local choices={"none"}
+  local get=self:getter()
+  for _,name in ipairs(schema.field_names(self:inst().type)) do
+    if not schema.unused(self:inst().type,get,name) then
+      table.insert(choices,name)
+    end
+  end
+  return choices
+end
+
+function clade:change(r,d,coarse)
+  local inst=self:inst()
+  if r.kind=="type" then
+    local idx=1
+    for i,t in ipairs(schema.type_order) do
+      if t==inst.type then
+        idx=i
+      end
+    end
+    idx=util.clamp(idx+d,1,#schema.type_order)
+    if schema.type_order[idx]~=inst.type then
+      instrument_.set_type(inst,schema.type_order[idx])
+      self.timbre=1
+      -- drum and oilcan patterns read hex, the rest notes: re-parse the patterns using it
+      for _,ptn in pairs(patterns) do
+        if ptn.instrument==inst.id then
+          ptn:parse_tli()
+        end
+      end
+    end
+  elseif r.kind=="field" then
+    local f=schema.field(r.field)
+    instrument_.set_value(inst,r.field,schema.delta(f,instrument_.value(inst,r.field),d,coarse))
+  elseif r.kind=="timbre" then
+    self.timbre=util.clamp(self.timbre+d,1,OILCAN_NUM_TIMBERS)
+  elseif r.kind=="knob_field" then
+    local choices=self:knob_choices()
+    local idx=1
+    local a=inst.knobs[r.k]
+    for i,name in ipairs(choices) do
+      if a~=nil and name==a.field then
+        idx=i
+      end
+    end
+    idx=util.clamp(idx+d,1,#choices)
+    instrument_.set_knob(inst,r.k,idx==1 and {} or schema.knob(choices[idx]))
+  elseif r.kind=="knob_min" or r.kind=="knob_max" then
+    local a=instrument_.copy(inst.knobs[r.k])
+    local f=schema.field(a.field)
+    if r.kind=="knob_min" then
+      a.min=schema.delta(f,a.min,d,coarse)
+    else
+      a.max=schema.delta(f,a.max,d,coarse)
+    end
+    instrument_.set_knob(inst,r.k,a)
+  elseif r.kind=="action" then
+    if d>0 and r.fn~=nil then
+      r.fn()
+    end
+  end
+end
+
+function clade:select_row(d)
+  local rows=self:rows()
+  self.row=util.clamp(self.row+d,1,#rows)
+  if self.row<self.top then
+    self.top=self.row
+  elseif self.row>self.top+VISIBLE_ROWS-1 then
+    self.top=self.row-VISIBLE_ROWS+1
+  end
+end
+
+function clade:browse(d)
+  self.inst_n=util.clamp(self.inst_n+d,1,INSTRUMENT_MAX)
+  get_instrument(self.inst_n)
+  self.mode="fields"
+  self.timbre=1
+  self:select_row(0)
+end
+
+function clade:assign()
+  if self.target==nil then
+    show_message("no pattern to assign to")
+    return
+  end
+  local inst=self:inst()
+  self.target:set_instrument(inst.id)
+  inst.dirty=true
+  show_message(string.format("I%s -> P%s",instrument_.hex(inst.id),instrument_.hex(self.target.id)))
+end
+
+function clade:toggle_sample()
+  if self.mode~="fields" then
+    self.mode="fields"
+    return
+  end
+  local inst=self:inst()
+  if not schema.types[inst.type].sample then
+    show_message("no sample for "..schema.type_name(inst.type))
+    return
+  end
+  local smp=instrument_.sample(inst)
+  if smp==nil or not smp.loaded then
+    show_message("no sample: CTRL+O loads one")
+    return
+  end
+  self.mode="sample"
+end
+
+-- CTRL+I on the Instrument screen: the LFO page, or back from it
+function clade:toggle_lfo()
+  if self.mode=="lfo" then
+    self.mode="fields"
+    return
+  end
+  local inst=self:inst()
+  if not lfo_.has_lfos(inst.type) then
+    show_message("no LFOs for "..schema.type_name(inst.type))
+    return
+  end
+  self.mode="lfo"
+end
+
+-- CTRL+R: the record page (drum, melodic), or back from it. Leaving throws away a take that
+-- wasn't saved. A saved take becomes the instrument's sample and the sample view opens.
+function clade:toggle_record()
+  if self.mode=="record" then
+    if recorder.state=="saving" then
+      show_message("saving...")
+      return
+    end
+    recorder:close()
+    self.mode="fields"
+    return
+  end
+  local inst=self:inst()
+  if not schema.types[inst.type].sample then
+    show_message("recording is for drum or melodic")
+    return
+  end
+  recorder.on_saved=function(target,path)
+    instrument_.load_sample(target,path,nil,true)
+    recorder:close()
+    self.inst_n=target.id
+    self.mode="sample"
+    show_message("recorded into I"..instrument_.hex(target.id))
+  end
+  recorder:open(inst)
+  self.mode="record"
+end
+
+function clade:open_loader()
+  local inst=self:inst()
+  if self.mode=="files" or self.mode=="kits" then
+    self.mode="fields"
+    return
+  end
+  if inst.type==TYPE_OILCAN then
+    self.kits:refresh()
+    self.mode="kits"
+    return
+  end
+  if not schema.types[inst.type].sample then
+    show_message("samples are for drum or melodic")
+    return
+  end
+  local picker=get_file_picker()
+  picker.on_load=function(path)
+    instrument_.load_sample(inst,path,nil,true)
+    self.mode="sample"
+  end
+  self.mode="files"
+end
+
+local function typed_char(k)
+  if k=="SPACE" then
+    return " "
+  elseif k=="MINUS" then
+    return "-"
+  elseif k=="SHIFT+MINUS" then
+    return "_"
+  elseif k=="DOT" then
+    return "."
+  elseif #k==1 then
+    return string.lower(k)
+  elseif k:sub(1,6)=="SHIFT+" and #k==7 then
+    return k:sub(7)
+  end
+  return nil
+end
+
+-- the help page (hold CTRL+H): the keys of the part that is shown
+function clade:help_rows()
+  local inst=self:inst()
+  if self.mode=="sample" then
+    local smp=instrument_.sample(inst)
+    return help_.sample_rows(smp~=nil and smp.is_melodic),"HELP sample"
+  elseif self.mode=="files" then
+    return help_.files_rows(),"HELP files"
+  elseif self.mode=="kits" then
+    return help_.kits_rows(),"HELP kits"
+  elseif self.mode=="lfo" then
+    return help_.lfo_rows(),"HELP lfo"
+  elseif self.mode=="record" then
+    return help_.record_rows(),"HELP record"
+  end
+  return help_.instrument_rows(inst),"HELP instrument"
+end
+
+-- CTRL+SHIFT+C: copy the shown instrument to the lowest free number and show the copy (not
+-- assigned: ENTER does that)
+function clade:clone()
+  local inst=self:inst()
+  local n=instrument_.free_number()
+  if n==nil then
+    show_message("no free instrument")
+    return
+  end
+  instrument_.clone(inst,n)
+  self.inst_n=n
+  self.timbre=1
+  self:select_row(0)
+  show_message(string.format("cloned I%s > I%s",instrument_.hex(inst.id),instrument_.hex(n)))
+end
+
+-- CTRL+C / CTRL+V on an oilcan instrument: copy the shown timbre, paste into the shown timbre.
+-- The copy can go into another instrument (CTRL+LEFT/RIGHT to it, choose the timbre, CTRL+V).
+function clade:copy_paste_timbre(copy)
+  local inst=self:inst()
+  if not schema.types[inst.type].timbres then
+    show_message("copy, paste: oilcan timbres")
+    return
+  end
+  if copy then
+    timbre_clipboard={values=instrument_.copy_timbre(inst,self.timbre),
+      from=string.format("I%s timbre %d",instrument_.hex(inst.id),self.timbre)}
+    show_message("copied "..timbre_clipboard.from)
+  elseif timbre_clipboard==nil then
+    show_message("nothing copied: CTRL+C")
+  else
+    instrument_.paste_timbre(inst,self.timbre,timbre_clipboard.values)
+    show_message("pasted to timbre "..self.timbre)
+  end
+end
+
+function clade:keyboard(k,v)
+  local inst=self:inst()
+  if k=="CTRL+SHIFT+C" then
+    -- on the fields and the LFO page only
+    if v==1 and (self.mode=="fields" or self.mode=="lfo") then
+      self:clone()
+    end
+    return
+  end
+  if k=="CTRL+R" then
+    if v==1 and (self.mode~="files" and self.mode~="kits") then
+      self:toggle_record()
+    end
+    return
+  end
+  if self.mode=="record" then
+    recorder:keyboard(k,v)
+    return
+  end
+  if self.mode=="lfo" and k~="CTRL+M" then
+    if not lfo_.has_lfos(inst.type) then
+      self.mode="fields"
+      return
+    end
+    self.lfo:keyboard(inst,k,v)
+    return
+  end
+  if k=="TAB" then
+    if v==1 then
+      self:toggle_sample()
+    end
+    return
+  elseif k=="CTRL+O" then
+    if v==1 then
+      self:open_loader()
+    end
+    return
+  elseif k=="CTRL+M" then
+    if v==1 then
+      params:set(TP_x.."mute",1-params:get(TP_x.."mute"))
+      show_message((params:get(TP_x.."mute")==1 and "muted" or "unmuted").." track "..TP_x)
+    end
+    return
+  end
+  if self.mode=="sample" then
+    local smp=instrument_.sample(inst)
+    if smp~=nil then
+      smp:keyboard(k,v)
+    end
+    return
+  elseif self.mode=="files" then
+    get_file_picker():keyboard(k,v)
+    return
+  elseif self.mode=="kits" then
+    self.kits:keyboard(inst,k,v)
+    return
+  end
+  if v==0 then
+    return
+  end
+  local rows=self:rows()
+  local r=rows[self.row] or rows[1]
+  if k=="ENTER" then
+    if v==1 then
+      self:assign()
+    end
+  elseif k=="CTRL+LEFT" then
+    self:browse(-1)
+  elseif k=="CTRL+RIGHT" then
+    self:browse(1)
+  elseif k=="CTRL+C" or k=="CTRL+V" then
+    if v==1 then
+      self:copy_paste_timbre(k=="CTRL+C")
+    end
+  elseif k=="UP" then
+    self:select_row(-1)
+  elseif k=="DOWN" then
+    self:select_row(1)
+  elseif k=="PAGEUP" or k=="PAGEDOWN" then
+    if v==1 then
+      for i=1,PAGE_ROWS do self:select_row(k=="PAGEUP" and -1 or 1) end
+    end
+  elseif k=="LEFT" then
+    self:change(r,-1,false)
+  elseif k=="RIGHT" then
+    self:change(r,1,false)
+  elseif k=="SHIFT+LEFT" then
+    self:change(r,-1,true)
+  elseif k=="SHIFT+RIGHT" then
+    self:change(r,1,true)
+  elseif r.kind~="name" and (k=="SHIFT+EQUAL" or k=="KPPLUS") then
+    self:change(r,1,false) -- "+" adds one step
+  elseif r.kind~="name" and (k=="SHIFT+MINUS" or k=="KPMINUS") then
+    self:change(r,-1,false) -- "_" takes one step off (on the name row it types "_")
+  elseif r.kind=="name" then
+    if k=="BACKSPACE" then
+      inst.name=inst.name:sub(1,-2)
+      inst.dirty=true
+    else
+      local c=typed_char(k)
+      if c~=nil and #inst.name<NAME_MAX then
+        inst.name=inst.name..c
+        inst.dirty=true
+      end
+    end
+  end
+end
+
+function clade:enc(k,d)
+  local inst=self:inst()
+  if self.mode=="record" then
+    recorder:enc(k,d)
+    return
+  end
+  if self.mode=="sample" then
+    local smp=instrument_.sample(inst)
+    if smp~=nil then
+      smp:enc(k,d)
+    end
+    return
+  elseif self.mode=="files" then
+    get_file_picker():enc(k,d)
+    return
+  elseif self.mode=="kits" then
+    self.kits:enc(inst,k,d)
+    return
+  elseif self.mode=="lfo" then
+    self.lfo:enc(inst,k,d)
+    return
+  end
+  if k==2 then
+    self:select_row(d>0 and 1 or -1)
+  elseif k==3 then
+    local rows=self:rows()
+    self:change(rows[self.row] or rows[1],d>0 and 1 or -1,false)
+  end
+end
+
+function clade:key(k,z)
+  local inst=self:inst()
+  if self.mode=="sample" then
+    local smp=instrument_.sample(inst)
+    if smp~=nil then
+      smp:key(k,z)
+    end
+  elseif self.mode=="files" then
+    get_file_picker():key(k,z)
+  elseif self.mode=="kits" then
+    if k==2 and z==1 then
+      self.mode="fields"
+    else
+      self.kits:key(inst,k,z)
+    end
+  end
+end
+
+function clade:redraw()
+  local inst=self:inst()
+  if self.mode=="record" then
+    recorder:redraw(instruments[recorder.inst_id] or inst)
+    return
+  end
+  if self.mode=="sample" then
+    local smp=instrument_.sample(inst)
+    if smp~=nil and smp.loaded then
+      shown_sample=smp
+      smp:redraw()
+      return
+    end
+    self.mode="fields"
+  elseif self.mode=="files" then
+    get_file_picker():redraw()
+    return
+  elseif self.mode=="kits" then
+    if inst.type==TYPE_OILCAN then
+      self.kits:redraw(inst)
+      return
+    end
+    self.mode="fields"
+  elseif self.mode=="lfo" then
+    if lfo_.has_lfos(inst.type) then
+      self.lfo:redraw(inst)
+      return
+    end
+    self.mode="fields"
+  end
+
+  -- header: number and name, then which pattern uses it
+  screen.level(look.bar)
+  screen.rect(0,0,128,7)
+  screen.fill()
+  screen.level(look.bar_text)
+  screen.move(1,6)
+  local title="I"..instrument_.hex(inst.id)
+  if inst.name~="" then
+    title=title.." "..inst.name
+  end
+  screen.text(title)
+  screen.move(127,6)
+  if self:assigned() then
+    screen.text_right(string.format("[P %s, x%d]",instrument_.hex(self.target.id),instrument_.users(inst.id)))
+  else
+    screen.text_right("not assigned")
+  end
+
+  local rows=self:rows()
+  if self.row>#rows then
+    self.row=#rows
+  end
+  if self.top>self.row then
+    self.top=self.row
+  end
+  for i=self.top,math.min(#rows,self.top+VISIBLE_ROWS-1) do
+    local r=rows[i]
+    local y=8*(i-self.top+1)+7
+    local selected=i==self.row
+    if selected then
+      screen.level(look.row_bg)
+      screen.rect(0,y-6,128,8)
+      screen.fill()
+    end
+    screen.level(selected and look.selected or look.text)
+    screen.move(2,y)
+    local label=self:row_label(r)
+    screen.text(label)
+    screen.move(127,y)
+    local value=self:row_value(r)
+    local sounding=self:row_sounding(r)
+    if sounding~=nil then
+      value=self:fit(label,value,sounding)
+    end
+    if r.kind=="name" and selected and math.floor(clock.get_beats()*2)%2==0 then
+      value=(inst.name)..""..(#inst.name<NAME_MAX and "_" or "")
+    end
+    screen.text_right(value)
+  end
+end
+
+return clade

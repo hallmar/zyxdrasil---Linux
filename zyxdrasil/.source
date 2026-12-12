@@ -1,0 +1,5 @@
+# what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
+# linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
+commit a86d18306e76e3584107f4e46e92a506068ab847
+date 2026-12-12T21:36:24+00:00
+subject Make the helper programs and scripts executable
