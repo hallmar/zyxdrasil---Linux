@@ -165,8 +165,8 @@ _norns.key = function(n, z)
 end
 
 -- _menu.set mode
---- macOS window (matron/src/platform/macos/sdl_bridge.cc): the device has a button row
--- with the four pages, GRID and MAIDEN; the page buttons light up
+--- the window (matron/src/platform/linux/sdl_bridge.cc) is told the page that is up (the
+-- mouse works on the MIX page's levels)
 local function show_page()
   if _norns.show_control then
     local p = 0
@@ -363,17 +363,9 @@ _norns.screen_mouse = function(x, y, kind, value)
   end
 end
 
--- 1-4: menu page (clicking the page that is up goes back to the script), 6: the next audio
--- input (MIC > SYS > OFF)
+-- 6: the next audio input (MIC > SYS > OFF). the menu pages have no buttons: K1 opens the menu
 _norns.window_button = function(n)
-  if n >= 1 and n <= 4 then
-    if _menu.mode and _menu.page == _menu.panels[n] and not _menu.locked then
-      _menu.set_mode(false)
-    else
-      if not _menu.mode then _menu.set_mode(true) end
-      _menu.goto_panel(n)
-    end
-  elseif n == 6 then
+  if n == 6 then
     _menu.next_input()
   end
 end

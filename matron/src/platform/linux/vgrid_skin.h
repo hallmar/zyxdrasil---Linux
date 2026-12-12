@@ -1,7 +1,7 @@
 /*
- * vgrid_skin.h: the virtual grid window drawn like a monome grid (pure cairo, like
- * device_skin.h): the bead-blasted aluminium plate with light grey square keys in their
- * cut-outs, lit keys glowing yellow. under the plate (not on the grid) a switch for the size:
+ * vgrid_skin.h: the virtual grid window laid out like a monome grid (pure cairo, like
+ * device_skin.h, in the flat look of skin_theme.h): square keys on a dark plate, lit keys
+ * towards amber with their level. under the plate (not on the grid) a switch for the size:
  * 64 (8x8), 128 (16x8), 256 (16x16).
  */
 

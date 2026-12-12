@@ -6,10 +6,10 @@
  *    matron/src/platform/linux/vgrid_skin.c matron/src/platform/linux/varc_skin.c \
  *    matron/src/platform/linux/vkeys_skin.c matron/src/platform/linux/vcrow_skin.c \
  *    matron/src/platform/linux/skin_theme.c \
- *    -o /tmp/dst && /tmp/dst [out_dir [flat]]
+ *    -lm -o /tmp/dst && /tmp/dst [out_dir]
  *
- * with out_dir it also writes skin_<w>x<h>.png renders (and the grid, arc, keyboard and
- * crow windows) to look at; with flat, in the dark flat style.
+ * (-std=gnu11 where c11 hides M_PI.) with out_dir it also writes skin_<w>x<h>.png renders
+ * (and the grid, arc, keyboard and crow windows) to look at.
  */
 
 #include <math.h>
@@ -18,7 +18,6 @@
 #include <string.h>
 
 #include "device_skin.h"
-#include "skin_theme.h"
 #include "varc_skin.h"
 #include "vcrow_skin.h"
 #include "vgrid_skin.h"
@@ -47,76 +46,80 @@ static double py(const skin_geom_t *g, double u) {
 static void test_geom(int w, int h) {
     skin_geom_t g;
     skin_geom(w, h, &g);
-    // the box fits, centred
-    CHECK(g.ox >= 0 && g.oy >= 0, "%dx%d: box origin %.1f,%.1f", w, h, g.ox, g.oy);
-    CHECK(g.ox + SKIN_W * g.s <= w + 0.01 && g.oy + SKIN_H * g.s <= h + 0.01, "%dx%d: box overflows", w, h);
-    // the oled is an integer scale inside the bezel (77,356 417x220)
+    // the layout fits, centred
+    CHECK(g.ox >= -0.01 && g.oy >= -0.01, "%dx%d: origin %.1f,%.1f", w, h, g.ox, g.oy);
+    CHECK(g.ox + SKIN_W * g.s <= w + 0.01 && g.oy + SKIN_H * g.s <= h + 0.01, "%dx%d: layout overflows", w, h);
+    CHECK(fabs(g.ox - (w - SKIN_W * g.s - g.ox)) < 1 && fabs(g.oy - (h - SKIN_H * g.s - g.oy)) < 1,
+          "%dx%d: not centred", w, h);
+    // the oled: whole device pixels, inside the screen's area (20,20 800x400), centred in it
     CHECK(g.oled_px >= 1, "%dx%d: oled px %d", w, h, g.oled_px);
-    CHECK(g.oled_x >= px(&g, 77) && g.oled_x + 128 * g.oled_px <= px(&g, 77 + 417) + 0.5, "%dx%d: oled x outside bezel",
+    CHECK(g.oled_x >= px(&g, 20) - 0.5 && g.oled_x + 128 * g.oled_px <= px(&g, 820) + 0.5,
+          "%dx%d: oled x outside the screen's area", w, h);
+    CHECK(g.oled_y >= py(&g, 20) - 0.5 && g.oled_y + 64 * g.oled_px <= py(&g, 420) + 0.5,
+          "%dx%d: oled y outside the screen's area", w, h);
+    CHECK(fabs((g.oled_x + 64 * g.oled_px) - px(&g, 420)) <= 1, "%dx%d: oled not centred", w, h);
+    // as large as whole pixels allow: one more would not fit
+    CHECK((g.oled_px + 1) * 128 > 800 * g.s || (g.oled_px + 1) * 64 > 400 * g.s, "%dx%d: oled could be larger",
           w, h);
-    CHECK(g.oled_y >= py(&g, 356) && g.oled_y + 64 * g.oled_px <= py(&g, 356 + 220) + 0.5, "%dx%d: oled y outside bezel",
-          w, h);
-    // the oled keeps a margin to the bezel edge (the text is not pressed against the frame)
-    CHECK(g.oled_x - px(&g, 77) >= 8 * g.s, "%dx%d: no left margin", w, h);
 
-    // controls at their centres
-    static const double k[3][2] = {{109, 252}, {594, 542}, {749, 542}};
-    static const double e[3][2] = {{216, 252}, {672, 420}, {827, 420}};
+    // K1-K3 and E1-E3 in the column, one row each
+    static const double k[3][2] = {{872, 50}, {872, 110}, {872, 170}};
+    static const double e[3][2] = {{944, 50}, {944, 110}, {944, 170}};
     for (int i = 0; i < 3; i++) {
         int hk = skin_hit(&g, px(&g, k[i][0]), py(&g, k[i][1]));
         CHECK(hk == SKIN_K1 + i, "%dx%d: K%d centre hits %d", w, h, i + 1, hk);
         int he = skin_hit(&g, px(&g, e[i][0]), py(&g, e[i][1]));
         CHECK(he == SKIN_E1 + i, "%dx%d: E%d centre hits %d", w, h, i + 1, he);
-        // edge of the knob still turns it
-        he = skin_hit(&g, px(&g, e[i][0] + 36), py(&g, e[i][1]));
+        // the knob's rim still turns it
+        he = skin_hit(&g, px(&g, e[i][0] + 20), py(&g, e[i][1]));
         CHECK(he == SKIN_E1 + i, "%dx%d: E%d rim hits %d", w, h, i + 1, he);
-        CHECK(skin_nearest_enc(&g, px(&g, e[i][0] + 3), py(&g, e[i][1] - 50)) == i + 1, "%dx%d: nearest E%d", w, h,
+        // the wheel in the column: the nearest knob
+        CHECK(skin_nearest_enc(&g, px(&g, e[i][0] - 30), py(&g, e[i][1] + 4)) == i + 1, "%dx%d: nearest E%d", w, h,
               i + 1);
+        // between a key and its knob: nothing
+        CHECK(skin_hit(&g, px(&g, 905), py(&g, k[i][1] + 26)) == SKIN_NONE, "%dx%d: row %d gap", w, h, i + 1);
     }
-    // the screen, the empty top and the outside are no control
-    CHECK(skin_hit(&g, px(&g, 280), py(&g, 460)) == SKIN_NONE, "%dx%d: screen hits a control", w, h);
+    // the wheel over the screen: E1 / E2 / E3 by its thirds
+    CHECK(skin_nearest_enc(&g, px(&g, 100), py(&g, 200)) == 1, "%dx%d: screen left is not E1", w, h);
+    CHECK(skin_nearest_enc(&g, px(&g, 420), py(&g, 200)) == 2, "%dx%d: screen middle is not E2", w, h);
+    CHECK(skin_nearest_enc(&g, px(&g, 760), py(&g, 200)) == 3, "%dx%d: screen right is not E3", w, h);
 
-    // the OUT fader right of E3 (x 913, 196 top = 1, 486 bottom = 0) and MUTE under it
-    CHECK(skin_hit(&g, px(&g, 913), py(&g, 340)) == SKIN_FADER, "%dx%d: fader middle", w, h);
-    CHECK(skin_hit(&g, px(&g, 913), py(&g, 190)) == SKIN_FADER && skin_hit(&g, px(&g, 913), py(&g, 495)) == SKIN_FADER,
-          "%dx%d: fader ends (the cap sticks out)", w, h);
-    CHECK(skin_hit(&g, px(&g, 913), py(&g, 537)) == SKIN_MUTE, "%dx%d: mute", w, h);
-    CHECK(skin_hit(&g, px(&g, 870), py(&g, 420)) == SKIN_E3, "%dx%d: E3's rim is still E3", w, h);
-    CHECK(fabs(skin_fader_value(&g, py(&g, 196)) - 1) < 1e-6 && fabs(skin_fader_value(&g, py(&g, 486))) < 1e-6,
-          "%dx%d: fader top 1, bottom 0", w, h);
-    CHECK(fabs(skin_fader_value(&g, py(&g, 341)) - 0.5) < 1e-6, "%dx%d: fader middle 0.5", w, h);
-    CHECK(skin_fader_value(&g, py(&g, 100)) == 1 && skin_fader_value(&g, py(&g, 600)) == 0, "%dx%d: fader clamps", w, h);
+    // the toggles: two columns of three, text only
+    static const struct {
+        int id;
+        double x, y;
+    } t[] = {{SKIN_GRID, 846, 232}, {SKIN_ARC, 914, 232}, {SKIN_KEYS, 846, 260},
+             {SKIN_CROW, 914, 260}, {SKIN_MIC, 846, 288}, {SKIN_MAIDEN, 914, 288}};
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        int ht = skin_hit(&g, px(&g, t[i].x + 30), py(&g, t[i].y + 11));
+        CHECK(ht == t[i].id, "%dx%d: toggle %u hits %d, want %d", w, h, i, ht, t[i].id);
+    }
+    // no menu page buttons any more (K1 opens the menu): nothing above the keys
+    CHECK(skin_hit(&g, px(&g, 910), py(&g, 10)) == SKIN_NONE, "%dx%d: something above K1/E1", w, h);
 
+    // the OUT level: horizontal, 884 = 0 .. 972 = 1; MUTE under it
+    CHECK(skin_hit(&g, px(&g, 928), py(&g, 352)) == SKIN_FADER, "%dx%d: level middle", w, h);
+    CHECK(skin_hit(&g, px(&g, 880), py(&g, 352)) == SKIN_FADER && skin_hit(&g, px(&g, 976), py(&g, 352)) == SKIN_FADER,
+          "%dx%d: level ends (the cap sticks out)", w, h);
+    CHECK(skin_hit(&g, px(&g, 910), py(&g, 383)) == SKIN_MUTE, "%dx%d: mute", w, h);
+    CHECK(fabs(skin_fader_value(&g, px(&g, 884), 0)) < 1e-6 && fabs(skin_fader_value(&g, px(&g, 972), 0) - 1) < 1e-6,
+          "%dx%d: level left 0, right 1", w, h);
+    CHECK(fabs(skin_fader_value(&g, px(&g, 928), 0) - 0.5) < 1e-6, "%dx%d: level middle 0.5", w, h);
+    CHECK(skin_fader_value(&g, px(&g, 700), 0) == 0 && skin_fader_value(&g, px(&g, 1100), 0) == 1,
+          "%dx%d: level clamps", w, h);
+
+    // the screen takes no clicks as a control (the oled has the mouse for the MIX page)
+    CHECK(skin_hit(&g, px(&g, 420), py(&g, 220)) == SKIN_NONE, "%dx%d: screen hits a control", w, h);
+    CHECK(skin_hit(&g, 1, 1) == SKIN_NONE, "%dx%d: corner hits a control", w, h);
     // oled pixels under the mouse
     int ox = -1, oy = -1;
     CHECK(skin_oled_pixel(&g, g.oled_x + 0.5, g.oled_y + 0.5, &ox, &oy) && ox == 0 && oy == 0, "%dx%d: oled 0,0", w, h);
     CHECK(skin_oled_pixel(&g, g.oled_x + 127.5 * g.oled_px, g.oled_y + 63.5 * g.oled_px, &ox, &oy) && ox == 127 &&
               oy == 63,
           "%dx%d: oled 127,63 (%d,%d)", w, h, ox, oy);
-    CHECK(skin_oled_pixel(&g, g.oled_x + 30.5 * g.oled_px, g.oled_y + 10.5 * g.oled_px, &ox, &oy) && ox == 30 &&
-              oy == 10,
-          "%dx%d: oled 30,10", w, h);
     CHECK(!skin_oled_pixel(&g, g.oled_x - 1, g.oled_y + 5, &ox, &oy) &&
               !skin_oled_pixel(&g, g.oled_x + 5, g.oled_y + 64 * g.oled_px, &ox, &oy),
           "%dx%d: off the oled", w, h);
-    CHECK(skin_hit(&g, px(&g, 500), py(&g, 170)) == SKIN_NONE, "%dx%d: top hits a control", w, h);
-    CHECK(skin_hit(&g, 1, 1) == SKIN_NONE, "%dx%d: corner hits a control", w, h);
-    // the button row: pages, mic, grid, arc, keys, crow, maiden, left to right
-    static const double bx[10] = {77, 146, 215, 284, 370.5, 439.5, 508.5, 577.5, 646.5, 733};
-    for (int i = 0; i < 10; i++) {
-        int hb = skin_hit(&g, px(&g, bx[i] + 31), py(&g, 90));
-        CHECK(hb == SKIN_PAGE1 + i, "%dx%d: button %d hits %d", w, h, i, hb);
-    }
-    CHECK(skin_hit(&g, px(&g, 577.5 + 31), py(&g, 90)) == SKIN_KEYS, "%dx%d: KEYS", w, h);
-    CHECK(skin_hit(&g, px(&g, 646.5 + 31), py(&g, 90)) == SKIN_CROW, "%dx%d: CROW", w, h);
-    CHECK(skin_hit(&g, px(&g, 802 + 31), py(&g, 90)) == SKIN_NONE, "%dx%d: no button after MAIDEN", w, h);
-    CHECK(skin_hit(&g, px(&g, 359), py(&g, 90)) == SKIN_NONE, "%dx%d: gap between button groups", w, h);
-    CHECK(skin_hit(&g, px(&g, 721), py(&g, 90)) == SKIN_NONE, "%dx%d: gap before maiden", w, h);
-    // nothing reaches past the last knob (the box edge)
-    CHECK(733 + 63 <= 865 + 0.01, "buttons end before E3's edge");
-    CHECK(skin_hit(&g, px(&g, 125), py(&g, 160)) == SKIN_NONE, "%dx%d: below the buttons", w, h);
-    // K2 and E2 do not overlap: between them is nothing
-    CHECK(skin_hit(&g, px(&g, 633), py(&g, 481)) == SKIN_NONE, "%dx%d: K2/E2 overlap", w, h);
 }
 
 // screen only: the oled as large as whole pixels allow, centred, nothing to hit
@@ -130,11 +133,11 @@ static void test_screen_only(int w, int h) {
     CHECK(g.oled_x >= 0 && g.oled_x + 128 * g.oled_px <= w, "%dx%d: oled x overflows", w, h);
     CHECK(g.oled_y >= 0 && g.oled_y + 64 * g.oled_px <= h, "%dx%d: oled y overflows", w, h);
     CHECK(abs(g.oled_x - (w - g.oled_x - 128 * g.oled_px)) <= 1, "%dx%d: oled not centred", w, h);
-    // where K1 and E3 sit on the device there is nothing now
-    skin_geom_t dev;
-    skin_geom(w, h, &dev);
-    CHECK(skin_hit(&g, px(&dev, 109), py(&dev, 252)) == SKIN_NONE, "%dx%d: K1 still hit", w, h);
-    CHECK(skin_hit(&g, px(&dev, 827), py(&dev, 420)) == SKIN_NONE, "%dx%d: E3 still hit", w, h);
+    // where K1 and E3 sit in the column there is nothing now
+    skin_geom_t win;
+    skin_geom(w, h, &win);
+    CHECK(skin_hit(&g, px(&win, 872), py(&win, 50)) == SKIN_NONE, "%dx%d: K1 still hit", w, h);
+    CHECK(skin_hit(&g, px(&win, 944), py(&win, 170)) == SKIN_NONE, "%dx%d: E3 still hit", w, h);
     // the wheel by thirds
     CHECK(skin_nearest_enc(&g, 1, h / 2.0) == 1, "%dx%d: left third is not E1", w, h);
     CHECK(skin_nearest_enc(&g, w / 2.0, h / 2.0) == 2, "%dx%d: middle third is not E2", w, h);
@@ -177,15 +180,10 @@ static void render(const char *dir, int w, int h, const skin_state_t *st, const 
     cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     cairo_t *cr = cairo_create(out);
     cairo_surface_t *oled = fake_oled();
+    // as sdl_bridge.cc draws it: the screen, then the controls (a message goes over the screen)
     skin_draw_static(cr, &g);
-    if (g.screen_only) {
-        // as sdl_bridge.cc draws it: a message over the screen
-        skin_draw_oled(cr, &g, oled);
-        skin_draw_controls(cr, &g, st);
-    } else {
-        skin_draw_controls(cr, &g, st);
-        skin_draw_oled(cr, &g, oled);
-    }
+    skin_draw_oled(cr, &g, oled);
+    skin_draw_controls(cr, &g, st);
     char path[512];
     snprintf(path, sizeof path, "%s/skin_%dx%d%s.png", dir, w, h, tag);
     CHECK(cairo_surface_write_to_png(out, path) == CAIRO_STATUS_SUCCESS, "write %s", path);
@@ -406,16 +404,13 @@ static void test_vcrow(const char *dir) {
 }
 
 int main(int argc, char **argv) {
-    if (argc > 2 && strcmp(argv[2], "flat") == 0) {
-        skin_set_style(SKIN_STYLE_FLAT);
-    }
     test_varc(argc > 1 ? argv[1] : NULL);
     test_vkeys(argc > 1 ? argv[1] : NULL);
     test_vcrow(argc > 1 ? argv[1] : NULL);
     for (int size = 1; size <= 3; size++) {
         test_vgrid(argc > 1 ? argv[1] : NULL, size);
     }
-    int sizes[][2] = {{1984, 1324}, {992, 662}, {496, 331}, {2400, 900}, {700, 1200}};
+    int sizes[][2] = {{1000, 440}, {2000, 880}, {1600, 900}, {500, 220}, {2400, 900}, {700, 1200}};
     for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         test_geom(sizes[i][0], sizes[i][1]);
         test_screen_only(sizes[i][0], sizes[i][1]);
@@ -427,26 +422,24 @@ int main(int argc, char **argv) {
         skin_state_t used = {.key_down = {0, 1, 0},
                              .enc_ticks = {0, 3, -5},
                              .hover = SKIN_E1,
-                             .page = 4,
                              .grid_open = 1,
                              .keys_open = 1,
                              .crow_open = 1,
                              .button_down = SKIN_MAIDEN,
-                             .recording = 1,
                              .out_level = 0.8,
-                             .toast = "REC  GIF · \u21e7\u2318G stops"};
+                             .toast = "input: SYS"};
         skin_state_t toast = {.hover = SKIN_NONE,
                               .input = SKIN_INPUT_SYSTEM,
                               .arc_open = 1,
-                              .toast = "3 files \u2192 dust/audio",
+                              .toast = "3 files to dust/audio",
                               .out_level = 0.3,
                               .out_muted = 1};
-        render(argv[1], 1984, 1324, &idle, "");
-        render(argv[1], 1984, 1324, &used, "_used");
-        render(argv[1], 992, 662, &idle, "");
-        render(argv[1], 992, 662, &toast, "_toast");
+        render(argv[1], 2000, 880, &idle, "");
+        render(argv[1], 2000, 880, &used, "_used");
+        render(argv[1], 1000, 440, &idle, "");
+        render(argv[1], 1000, 440, &toast, "_toast");
         render(argv[1], 1984, 992, &idle, "_screen");
-        render(argv[1], 992, 662, &toast, "_screen_toast");
+        render(argv[1], 1000, 440, &toast, "_screen_toast");
     }
     printf("%s: %d failures\n", failures ? "FAILED" : "ok", failures);
     return failures != 0;

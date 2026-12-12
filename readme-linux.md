@@ -79,20 +79,24 @@ Without PipeWire, or with `NORNS_JACKD=1`, norns starts its own `jackd` on ALSA
 
 ### The window
 
-The window is the norns device. Click K1–K3 to press them. Turn E1–E3 by dragging a knob or
-with the scroll wheel over it; the wheel elsewhere turns the nearest knob. The button row
-along the top:
+The screen is on the left; the column on the right holds the keys, the knobs and the
+switches. Click K1–K3 to press them (K1 opens the menu, as on a norns). Turn E1–E3 by
+dragging a knob or with the scroll wheel over it; over the screen the wheel turns E1, E2 or
+E3 by the left, middle or right third, and elsewhere in the column the nearest knob. Under
+the knobs:
 
-| Button | Does |
+| Control | Does |
 |---|---|
-| MIX, TAPE, HOME, PARAMS | the menu pages (the page that is up goes back to the script) |
 | MIC | what norns' input hears, in turn: **MIC** the desktop's default input (microphone or interface), **SYS** the sound of every other app (a video in the browser, a synth), **OFF** nothing. SYS needs no loopback driver: norns links the other apps' PipeWire streams to its input. They still play through the speakers as usual, so norns' monitor of them goes to TAPE only. The choice is kept for the next start |
 | GRID, ARC, KEYS, CROW | open or close a virtual device in a window of its own (also F6, F8, F7, F9). Scripts see them as a real grid, arc, MIDI device ("virtual") and crow |
 | MAIDEN | open maiden in the browser |
 | OUT, MUTE | the output level, as on the MIX page |
 
+A toggle that is on is underlined. Messages (such as an input that does not start) show
+briefly in the screen's bottom right corner.
+
 **F10** shows the screen only and back (kept for the next start). **F11** switches to full
-screen. The window is resizable.
+screen, also the screen alone. The window is resizable.
 
 | Input | Does |
 |---|---|

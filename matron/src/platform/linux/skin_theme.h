@@ -1,10 +1,9 @@
 /*
  * skin_theme.h
  *
- * which look the windows are drawn in: the device (aluminium, as the hardware) or dark flat
- * (near black, no gradients, bevels or glow, one amber accent: easier on the eyes in a dark
- * room). same layout and hit areas in both, only the drawing differs. the main window, grid,
- * arc and keyboard all follow it.
+ * the one look of the virtual device windows (grid, arc, keyboard, crow): dark and flat,
+ * near black, no gradients, bevels or glow, one amber accent. the main window has its own
+ * palette of the same kind (device_skin.c).
  */
 
 #pragma once
@@ -14,14 +13,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-enum {
-    SKIN_STYLE_DEVICE = 0,
-    SKIN_STYLE_FLAT = 1,
-};
-
-extern int skin_style(void);
-extern void skin_set_style(int style);
 
 // the dark flat palette, 0xrrggbb
 #define FLAT_BG 0x0c0c0d      // around the box

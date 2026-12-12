@@ -203,11 +203,15 @@ stop_script_helpers() {
 }
 
 cleanup() {
+    # once cleaning up, a second ctrl-c or kill does not cut it short (it would leave
+    # processes running)
+    trap '' INT TERM
+    # Zyxdrasil's helpers first: instant, and they are outside the trees below
+    stop_script_helpers
     # reverse start order: jackd goes last, after everything that plays through it
     local p rev=""
     for p in $PIDS; do rev="$p $rev"; done
     for p in $rev; do kill_tree "$p"; done
-    stop_script_helpers
     wait 2>/dev/null
 }
 # ctrl-c / kill: exit (and so clean up), also when it comes in the middle of a restart

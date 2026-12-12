@@ -2,7 +2,7 @@
  * mac_menu.h
  *
  * the macOS menu bar of the norns window (SDL only makes the app and window menus):
- * File for getting samples and scripts in and recordings out, Devices for the virtual
+ * File for getting samples and scripts in, Devices for the virtual
  * grid, arc and keyboard windows and what norns' input hears. every item calls back with
  * its MAC_MENU_ id on the main thread.
  *
@@ -21,21 +21,11 @@ enum {
     MAC_MENU_IMPORT = 1, // the open panel; the chosen paths come to the import callback
     MAC_MENU_DUST,       // dust in Finder
     MAC_MENU_TAPE,       // dust/audio/tape in Finder
-    MAC_MENU_SCREENSHOT, // the screen as png
-    MAC_MENU_GIF,        // start / stop a gif recording of the screen
     MAC_MENU_GRID,
     MAC_MENU_ARC,
     MAC_MENU_KEYS,
     MAC_MENU_CROW,
-    MAC_MENU_SKIN_DEVICE, // View: the windows drawn as the hardware
-    MAC_MENU_SKIN_FLAT,   // View: dark flat
     MAC_MENU_SCREEN_ONLY, // View: the norns window as the screen alone, and back (F10)
-};
-
-// the look checked in View (SKIN_STYLE_*)
-enum {
-    MAC_SKIN_DEVICE = 0,
-    MAC_SKIN_FLAT = 1,
 };
 
 // how the import callback takes a path
@@ -69,17 +59,8 @@ extern void mac_menu_set_input(int input);
 // app is not. before SDL_Init
 extern void mac_set_app_name(const char *name);
 
-// the look (MAC_SKIN_*) chosen last time, device if never; before mac_menu_install
-extern int mac_menu_saved_skin(void);
-
-// check this look in View and keep it for the next start
-extern void mac_menu_set_skin(int skin);
-
 // View > Screen Only checked or not
 extern void mac_menu_set_screen_only(int on);
-
-// the GIF item says "Stop" while recording
-extern void mac_menu_set_recording(int on);
 
 // the import panel (MAC_MENU_IMPORT calls this itself); does not block
 extern void mac_menu_choose_import(void);

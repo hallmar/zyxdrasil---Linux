@@ -4,16 +4,6 @@
 
 #include "skin_theme.h"
 
-static int style = SKIN_STYLE_DEVICE;
-
-int skin_style(void) {
-    return style;
-}
-
-void skin_set_style(int s) {
-    style = s == SKIN_STYLE_FLAT ? SKIN_STYLE_FLAT : SKIN_STYLE_DEVICE;
-}
-
 static double ch(unsigned rgb, int shift) {
     return ((rgb >> shift) & 0xff) / 255.0;
 }

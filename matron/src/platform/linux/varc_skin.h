@@ -1,7 +1,7 @@
 /*
  * varc_skin.h
  *
- * the virtual arc window drawn as the device: a silver plate, four big aluminium knobs,
+ * the virtual arc window laid out as the device: a dark plate, four knobs (plain discs),
  * each in a ring of 64 leds (led 0 at the top, clockwise). pure cairo, like vgrid_skin.h
  * (linux/tests/device_skin_test.c renders it).
  */

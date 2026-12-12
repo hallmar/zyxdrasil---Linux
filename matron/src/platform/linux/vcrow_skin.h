@@ -4,7 +4,7 @@
  * the virtual crow window: a plate like the arc's with the two inputs on the left and the
  * four outputs on the right. an input is a knob that sets its voltage (-5 to +10 V) in a lit
  * track, with what the script made of it (stream, change, ...); an output is a jack in a
- * ring that glows with its voltage (amber up, blue down). every column has its value and a
+ * ring that lights up with its voltage. every column has its value and a
  * scope of the last 2 s. pure cairo, like varc_skin.h (linux/tests/device_skin_test.c).
  */
 

@@ -9,8 +9,6 @@
 #include "skin_theme.h"
 #include "vcrow_skin.h"
 
-#define FLAT (skin_style() == SKIN_STYLE_FLAT)
-
 #define MARGIN 18.0
 #define EDGE 24.0
 #define COLW 124.0 // one input or output
@@ -96,42 +94,14 @@ static void text(cairo_t *cr, const char *s, double cx, double y, double size, i
 }
 
 static void label_colour(cairo_t *cr, int strong) {
-    if (FLAT) {
-        flat_rgb(cr, strong ? FLAT_TEXT : FLAT_DIM, 1);
-    } else {
-        cairo_set_source_rgb(cr, strong ? 0.20 : 0.36, strong ? 0.21 : 0.37, strong ? 0.22 : 0.39);
-    }
+    flat_rgb(cr, strong ? FLAT_TEXT : FLAT_DIM, 1);
 }
 
 static void draw_plate(cairo_t *cr) {
     double w = plate_w(), h = PLATE_H;
-    if (FLAT) {
-        rounded_rect(cr, MARGIN, MARGIN, w, h, 14);
-        flat_rgb(cr, FLAT_BODY, 1);
-        cairo_fill(cr);
-    } else {
-        for (int i = 8; i >= 1; i--) {
-            rounded_rect(cr, MARGIN - i * 0.8, MARGIN - i * 0.5 + 4, w + i * 1.6, h + i * 1.6, 14 + i);
-            cairo_set_source_rgba(cr, 0, 0, 0, 0.05);
-            cairo_fill(cr);
-        }
-        rounded_rect(cr, MARGIN, MARGIN, w, h, 14);
-        cairo_pattern_t *p = cairo_pattern_create_linear(0, MARGIN, 0, MARGIN + h);
-        cairo_pattern_add_color_stop_rgb(p, 0, 0.905, 0.910, 0.918);
-        cairo_pattern_add_color_stop_rgb(p, 1, 0.835, 0.840, 0.850);
-        cairo_set_source(cr, p);
-        cairo_fill(cr);
-        cairo_pattern_destroy(p);
-        cairo_set_line_width(cr, 1.2);
-        rounded_rect(cr, MARGIN + 0.6, MARGIN + 0.6, w - 1.2, h - 1.2, 13.4);
-        p = cairo_pattern_create_linear(0, MARGIN, 0, MARGIN + h);
-        cairo_pattern_add_color_stop_rgba(p, 0, 1, 1, 1, 0.9);
-        cairo_pattern_add_color_stop_rgba(p, 0.5, 1, 1, 1, 0.1);
-        cairo_pattern_add_color_stop_rgba(p, 1, 0, 0, 0, 0.25);
-        cairo_set_source(cr, p);
-        cairo_stroke(cr);
-        cairo_pattern_destroy(p);
-    }
+    rounded_rect(cr, MARGIN, MARGIN, w, h, 14);
+    flat_rgb(cr, FLAT_BODY, 1);
+    cairo_fill(cr);
     // the name, and a line between inputs and outputs
     label_colour(cr, 1);
     cairo_select_font_face(cr, "Helvetica Neue", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
@@ -148,21 +118,8 @@ static void draw_plate(cairo_t *cr) {
     cairo_set_line_width(cr, 1);
     cairo_move_to(cr, dx, MARGIN + 44);
     cairo_line_to(cr, dx, MARGIN + PLATE_H - 16);
-    if (FLAT) {
-        flat_rgb(cr, FLAT_LINE, 1);
-    } else {
-        cairo_set_source_rgba(cr, 0, 0, 0, 0.12);
-    }
+    flat_rgb(cr, FLAT_LINE, 1);
     cairo_stroke(cr);
-}
-
-// amber for positive voltages, blue for negative; l 0-1
-static void glow_colour(cairo_t *cr, double v, double a) {
-    if (v >= 0) {
-        cairo_set_source_rgba(cr, 1.0, 0.76, 0.10, a);
-    } else {
-        cairo_set_source_rgba(cr, 0.25, 0.60, 1.0, a);
-    }
 }
 
 static void draw_input(cairo_t *cr, int n, double v, int held) {
@@ -172,11 +129,7 @@ static void draw_input(cairo_t *cr, int n, double v, int held) {
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_width(cr, 6);
     cairo_arc(cr, cx, cy, TRACK_R, A0, A0 + SWEEP);
-    if (FLAT) {
-        flat_rgb(cr, FLAT_LINE, 1);
-    } else {
-        cairo_set_source_rgb(cr, 0.60, 0.61, 0.63);
-    }
+    flat_rgb(cr, FLAT_LINE, 1);
     cairo_stroke(cr);
     if (fabs(a - z) > 1e-3) {
         if (a > z) {
@@ -184,20 +137,8 @@ static void draw_input(cairo_t *cr, int n, double v, int held) {
         } else {
             cairo_arc(cr, cx, cy, TRACK_R, a, z);
         }
-        if (FLAT) {
-            flat_rgb(cr, FLAT_ACCENT, 1);
-            cairo_stroke(cr);
-        } else {
-            cairo_path_t *path = cairo_copy_path(cr);
-            cairo_set_line_width(cr, 14);
-            glow_colour(cr, v, 0.25);
-            cairo_stroke(cr);
-            cairo_append_path(cr, path);
-            cairo_set_line_width(cr, 5);
-            glow_colour(cr, v, 1);
-            cairo_stroke(cr);
-            cairo_path_destroy(path);
-        }
+        flat_rgb(cr, FLAT_ACCENT, 1);
+        cairo_stroke(cr);
     }
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
     // marks at -5, 0, +5, +10
@@ -212,40 +153,12 @@ static void draw_input(cairo_t *cr, int n, double v, int held) {
 
     // the knob, with a pointer
     double ky = cy + (held ? 1.2 : 0);
-    if (FLAT) {
-        cairo_arc(cr, cx, ky, KNOB_R, 0, 2 * M_PI);
-        flat_rgb(cr, held ? FLAT_FACE_DOWN : FLAT_FACE, 1);
-        cairo_fill(cr);
-        cairo_arc(cr, cx + cos(a) * (KNOB_R - 9), ky + sin(a) * (KNOB_R - 9), 3.5, 0, 2 * M_PI);
-        flat_rgb(cr, FLAT_TEXT, 1);
-        cairo_fill(cr);
-        return;
-    }
-    cairo_arc(cr, cx + 2, ky + 4, KNOB_R + 1, 0, 2 * M_PI);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0.22);
-    cairo_fill(cr);
     cairo_arc(cr, cx, ky, KNOB_R, 0, 2 * M_PI);
-    cairo_pattern_t *p = cairo_pattern_create_linear(0, ky - KNOB_R, 0, ky + KNOB_R);
-    cairo_pattern_add_color_stop_rgb(p, 0, 0.95, 0.955, 0.96);
-    cairo_pattern_add_color_stop_rgb(p, 1, 0.56, 0.575, 0.60);
-    cairo_set_source(cr, p);
+    flat_rgb(cr, held ? FLAT_FACE_DOWN : FLAT_FACE, 1);
     cairo_fill(cr);
-    cairo_pattern_destroy(p);
-    double top = KNOB_R - 6;
-    cairo_arc(cr, cx, ky, top, 0, 2 * M_PI);
-    p = cairo_pattern_create_radial(cx - 8, ky - 10, 2, cx, ky, top + 4);
-    cairo_pattern_add_color_stop_rgb(p, 0, held ? 0.88 : 0.985, held ? 0.885 : 0.985, held ? 0.89 : 0.99);
-    cairo_pattern_add_color_stop_rgb(p, 1, held ? 0.66 : 0.75, held ? 0.67 : 0.765, held ? 0.69 : 0.785);
-    cairo_set_source(cr, p);
+    cairo_arc(cr, cx + cos(a) * (KNOB_R - 9), ky + sin(a) * (KNOB_R - 9), 3.5, 0, 2 * M_PI);
+    flat_rgb(cr, FLAT_TEXT, 1);
     cairo_fill(cr);
-    cairo_pattern_destroy(p);
-    cairo_set_line_width(cr, 3);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    cairo_move_to(cr, cx + cos(a) * 8, ky + sin(a) * 8);
-    cairo_line_to(cr, cx + cos(a) * (top - 3), ky + sin(a) * (top - 3));
-    cairo_set_source_rgb(cr, 0.25, 0.26, 0.28);
-    cairo_stroke(cr);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
 }
 
 static void draw_output(cairo_t *cr, int n, double v) {
@@ -255,85 +168,28 @@ static void draw_output(cairo_t *cr, int n, double v) {
     // the ring
     cairo_set_line_width(cr, 6);
     cairo_arc(cr, cx, cy, RING_R, 0, 2 * M_PI);
-    if (FLAT) {
-        flat_mix(cr, FLAT_LINE, FLAT_ACCENT, l);
-        cairo_stroke(cr);
-    } else {
-        cairo_set_source_rgb(cr, 0.60, 0.61, 0.63);
-        cairo_stroke(cr);
-        if (l > 0.005) {
-            cairo_pattern_t *gl = cairo_pattern_create_radial(cx, cy, RING_R - 12, cx, cy, RING_R + 14);
-            double r = v >= 0 ? 1.0 : 0.25, gg = v >= 0 ? 0.76 : 0.60, b = v >= 0 ? 0.10 : 1.0;
-            cairo_pattern_add_color_stop_rgba(gl, 0, r, gg, b, 0);
-            cairo_pattern_add_color_stop_rgba(gl, 0.5, r, gg, b, 0.55 * l);
-            cairo_pattern_add_color_stop_rgba(gl, 1, r, gg, b, 0);
-            cairo_set_source(cr, gl);
-            cairo_arc(cr, cx, cy, RING_R + 14, 0, 2 * M_PI);
-            cairo_arc_negative(cr, cx, cy, RING_R - 12, 2 * M_PI, 0);
-            cairo_fill(cr);
-            cairo_pattern_destroy(gl);
-            cairo_set_line_width(cr, 5);
-            cairo_arc(cr, cx, cy, RING_R, 0, 2 * M_PI);
-            glow_colour(cr, v, 0.25 + 0.75 * l);
-            cairo_stroke(cr);
-        }
-    }
-    // the jack: a nut round a hole
-    if (FLAT) {
-        cairo_arc(cr, cx, cy, JACK_R, 0, 2 * M_PI);
-        flat_rgb(cr, FLAT_FACE, 1);
-        cairo_fill(cr);
-        cairo_arc(cr, cx, cy, JACK_R * 0.45, 0, 2 * M_PI);
-        flat_rgb(cr, FLAT_BG, 1);
-        cairo_fill(cr);
-        return;
-    }
-    cairo_new_path(cr);
-    for (int i = 0; i < 6; i++) {
-        double t = M_PI / 6 + i * M_PI / 3;
-        if (i == 0) {
-            cairo_move_to(cr, cx + cos(t) * JACK_R, cy + sin(t) * JACK_R);
-        } else {
-            cairo_line_to(cr, cx + cos(t) * JACK_R, cy + sin(t) * JACK_R);
-        }
-    }
-    cairo_close_path(cr);
-    cairo_pattern_t *p = cairo_pattern_create_linear(0, cy - JACK_R, 0, cy + JACK_R);
-    cairo_pattern_add_color_stop_rgb(p, 0, 0.96, 0.965, 0.97);
-    cairo_pattern_add_color_stop_rgb(p, 1, 0.60, 0.615, 0.64);
-    cairo_set_source(cr, p);
-    cairo_fill_preserve(cr);
-    cairo_pattern_destroy(p);
-    cairo_set_line_width(cr, 1);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0.25);
+    flat_mix(cr, FLAT_LINE, FLAT_ACCENT, l);
     cairo_stroke(cr);
-    cairo_arc(cr, cx, cy, JACK_R * 0.62, 0, 2 * M_PI);
-    cairo_set_source_rgb(cr, 0.78, 0.79, 0.81);
+    // the jack: a nut round a hole
+    cairo_arc(cr, cx, cy, JACK_R, 0, 2 * M_PI);
+    flat_rgb(cr, FLAT_FACE, 1);
     cairo_fill(cr);
     cairo_arc(cr, cx, cy, JACK_R * 0.45, 0, 2 * M_PI);
-    cairo_set_source_rgb(cr, 0.08, 0.08, 0.09);
+    flat_rgb(cr, FLAT_BG, 1);
     cairo_fill(cr);
 }
 
 static void draw_scope(cairo_t *cr, int col, const float *lo, const float *hi) {
     double x = col_x(col) - SCOPE_W / 2, y = MARGIN + SCOPE_Y;
     rounded_rect(cr, x, y, SCOPE_W, SCOPE_H, 5);
-    if (FLAT) {
-        flat_rgb(cr, FLAT_BG, 1);
-    } else {
-        cairo_set_source_rgb(cr, 0.13, 0.135, 0.145);
-    }
+    flat_rgb(cr, FLAT_BG, 1);
     cairo_fill(cr);
     double pad = 4, h = SCOPE_H - 2 * pad, w = SCOPE_W - 2 * pad;
 #define VY(v) (y + pad + h - ((v) - VMIN) / (VMAX - VMIN) * h)
     cairo_set_line_width(cr, 1);
     cairo_move_to(cr, x + pad, VY(0));
     cairo_line_to(cr, x + pad + w, VY(0));
-    if (FLAT) {
-        flat_rgb(cr, FLAT_LINE, 1);
-    } else {
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.12);
-    }
+    flat_rgb(cr, FLAT_LINE, 1);
     cairo_stroke(cr);
     for (int k = 0; k < VCROW_SCOPE; k++) {
         double px = x + pad + w * k / (VCROW_SCOPE - 1);
@@ -351,21 +207,13 @@ static void draw_scope(cairo_t *cr, int col, const float *lo, const float *hi) {
 #undef VY
     cairo_set_line_width(cr, 1.4);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    if (FLAT) {
-        flat_rgb(cr, FLAT_ACCENT, 1);
-    } else {
-        cairo_set_source_rgba(cr, 1.0, 0.80, 0.30, 0.95);
-    }
+    flat_rgb(cr, FLAT_ACCENT, 1);
     cairo_stroke(cr);
 }
 
 void vcrow_skin_draw(cairo_t *cr, const vcrow_geom_t *g, int w, int h, const vcrow_view_t *v, int held) {
     cairo_save(cr);
-    if (FLAT) {
-        flat_rgb(cr, FLAT_BG, 1);
-    } else {
-        cairo_set_source_rgb(cr, 0.10, 0.10, 0.11);
-    }
+    flat_rgb(cr, FLAT_BG, 1);
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
     cairo_translate(cr, g->ox, g->oy);

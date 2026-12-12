@@ -1,17 +1,17 @@
 /*
  * sdl_bridge.cc
  *
- * main-thread side of the macOS screen/input path (see sdl_bridge.h).
+ * main-thread side of the screen/input path (see sdl_bridge.h).
  *
- * the window shows the device (device_skin.h): the oled behind its bezel and K1-K3 /
- * E1-E3 where they sit on a standard norns. click a key to press it (held while the
+ * the Zyxdrasil window (device_skin.h): the screen on the left, and on its right a narrow
+ * column with K1-K3 / E1-E3 and quiet toggles. click a key to press it (held while the
  * button is held); drag a knob up/right or down/left, or use the wheel over it, to turn
- * it. the wheel elsewhere turns the nearest knob. keys and knobs show what norns
+ * it. the wheel over the screen turns E1 / E2 / E3 in its left / middle / right third. keys and knobs show what norns
  * receives, whatever sent it (mouse, keyboard, midi mapping): matron reports every
  * key/enc event back through sdl_bridge_show_control().
  *
- * the button row above the device opens the menu pages, maiden and four
- * virtual devices, each in a window of its own:
+ * the toggles in the column: MIC (the input), MAIDEN (opens it in the browser), and four
+ * virtual devices, each in a window of its own (K1 opens the menu, as on a norns):
  *  - GRID: libmonome sees a usb grid (vgrid_device.h), 64, 128 or 256 (the switch under
  *    it; the choice is kept in ~/.vgrid-size). click a key to press it, drag across keys to
  *    play them in turn, right-click (or ctrl-click) to latch a key down, for chords.
@@ -27,14 +27,12 @@
  * the open windows are laid out round the norns window, as large as the screen allows;
  * when the last one closes, the norns window goes back.
  *
- * screen only (F10, View > Screen Only; kept in ~/.screen-only): the window is the oled
- * alone, as large as it allows (device_skin.h, skin_geom_screen), and takes the shape of the
- * screen; again, and the device comes back at its size.
+ * screen only (F10; kept in ~/.screen-only): the window is the oled alone, as large as it
+ * allows (device_skin.h, skin_geom_screen), and takes the shape of the screen; again, and
+ * the column comes back at its size. full screen (F11) is the screen alone too.
  *
  * files dropped on any window go into dust (dust_import.h): audio is linked, or copied with
- * option held; scripts are copied. the menu bar (mac_menu.h)
- * imports, shows dust and the tape folder, and saves the screen as a png or records it
- * as a gif, to the desktop.
+ * option held; scripts are copied.
  *
  * keyboard: plain keys go to norns as the usb keyboard, where lua/core/keyboard.lua turns
  * 1 2 3 / QW AS ZX into K1-3 / E1-3 when nothing else wants them. window_keys.h adds the
@@ -71,12 +69,10 @@
 #include "device_list.h"
 #include "device_skin.h"
 #include "dust_import.h"
-#include "gif_writer.h"
 #include "mac_menu.h"
 #include "open_url.h"
 #include "product.h"
 #include "sdl_bridge.h"
-#include "skin_theme.h"
 #include "varc_skin.h"
 #include "vcrow_device.h"
 #include "vcrow_skin.h"
@@ -161,13 +157,38 @@ static void free_layers(void) {
     }
 }
 
+// full screen by F11 (SDL's own)
+static bool sdl_fullscreen(void) {
+    return the_window != NULL && (SDL_GetWindowFlags(the_window) & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+// full screen: the screen alone, as with F10, without the column of controls. F11, or the
+// desktop's own full screen (its menu or key), which SDL does not report: the window then
+// covers its whole display
+static bool is_fullscreen(void) {
+    if (sdl_fullscreen()) {
+        return true;
+    }
+    if (the_window == NULL) {
+        return false;
+    }
+    SDL_Rect d;
+    int i = SDL_GetWindowDisplayIndex(the_window), w = 0, h = 0;
+    if (i < 0 || SDL_GetDisplayBounds(i, &d) != 0) {
+        return false;
+    }
+    SDL_GetWindowSize(the_window, &w, &h);
+    return w >= d.w && h >= d.h;
+}
+
 // (re)build the layers for a w x h pixel window surface; false if out of memory
 static bool ensure_layers(int w, int h) {
-    if (canvas != NULL && geom.w == w && geom.h == h && (geom.screen_only != 0) == screen_only) {
+    bool only = screen_only || is_fullscreen();
+    if (canvas != NULL && geom.w == w && geom.h == h && (geom.screen_only != 0) == only) {
         return true;
     }
     free_layers();
-    if (screen_only) {
+    if (only) {
         skin_geom_screen(w, h, &geom);
     } else {
         skin_geom(w, h, &geom);
@@ -211,22 +232,17 @@ static void redraw(bool full) {
     }
     cairo_t *cr = cairo_create(canvas);
     SDL_Rect r;
-    if (geom.screen_only) {
-        // always all of it: a message (the toast) is drawn over the screen
+    bool toast_up = skin.toast != NULL && skin.toast[0] != '\0';
+    if (geom.screen_only || full || toast_up) {
+        // all of it, the screen first: a message (the toast) is drawn over the screen
         cairo_set_source_surface(cr, static_layer, 0, 0);
         cairo_paint(cr);
         draw_oled(cr);
         skin_draw_controls(cr, &geom, &skin);
-        r = {0, 0, dst->w, dst->h};
-    } else if (full) {
-        cairo_set_source_surface(cr, static_layer, 0, 0);
-        cairo_paint(cr);
-        skin_draw_controls(cr, &geom, &skin);
-        draw_oled(cr);
         r = {0, 0, dst->w, dst->h};
     } else {
+        // a new frame and nothing over it: the screen's area alone
         draw_oled(cr);
-        // the bezel interior, generously
         int pad = (int)(20 * geom.s);
         r = {geom.oled_x - pad, geom.oled_y - pad, 128 * geom.oled_px + 2 * pad, 64 * geom.oled_px + 2 * pad};
     }
@@ -236,8 +252,6 @@ static void redraw(bool full) {
     SDL_BlitSurface(canvas_sdl, &clip, dst, &r);
     SDL_UpdateWindowSurfaceRects(the_window, &r, 1);
 }
-
-static void gif_add_frame(void);
 
 static void present(SDL_Window *window, SDL_Surface *src) {
     // a frame for a window that is gone (quit) is dropped
@@ -254,7 +268,6 @@ static void present(SDL_Window *window, SDL_Surface *src) {
     bool first = !have_frame;
     have_frame = 1;
     redraw(first || canvas == NULL);
-    gif_add_frame();
 }
 
 // the window icon from the png in NORNS_ICON (set by linux/zyxdrasil.sh)
@@ -341,7 +354,6 @@ static void bridge_call(bridge_req_t *req) {
 
 static std::string toast_text;
 static unsigned toast_gen = 0;
-static bool recording = false;
 
 static Uint32 toast_timeout(Uint32 interval, void *gen) {
     (void)interval;
@@ -354,7 +366,7 @@ static Uint32 toast_timeout(Uint32 interval, void *gen) {
     return 0;
 }
 
-// a message for a few seconds; while a gif is recorded the recording note stays instead
+// a message for a few seconds (ms 0: until the next one)
 static void show_toast(const std::string &text, Uint32 ms = 3500) {
     toast_text = text;
     toast_gen++;
@@ -365,16 +377,8 @@ static void show_toast(const std::string &text, Uint32 ms = 3500) {
     }
 }
 
-static void recording_toast(void) {
-    show_toast("REC  GIF  \xc2\xb7  shift-cmd-G stops", 0);
-}
-
 static void toast_expired(unsigned gen) {
     if (gen != toast_gen) {
-        return;
-    }
-    if (recording) {
-        recording_toast();
         return;
     }
     toast_text.clear();
@@ -1791,191 +1795,6 @@ static void import_chosen(const char *path) {
     import_queue_push({path, MAC_IMPORT_LINK, true});
 }
 
-//--- the screen out: png and gif on the desktop
-
-// the user's own desktop (HOME is the norns home here)
-static std::string desktop_dir(void) {
-    std::string d = user_home() + "/Desktop";
-    struct stat st;
-    return stat(d.c_str(), &st) == 0 && S_ISDIR(st.st_mode) ? d : dust_dir();
-}
-
-// "Zyxdrasil 2026-10-20 at 14.03.12.png" (PRODUCT_NAME and the time)
-static std::string capture_path(const char *ext) {
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
-    char name[64];
-    strftime(name, sizeof name, PRODUCT_NAME " %Y-%m-%d at %H.%M.%S", &tm);
-    std::string dir = desktop_dir(), path = dir + "/" + name + ext;
-    for (int i = 2; access(path.c_str(), F_OK) == 0 && i < 100; i++) {
-        path = dir + "/" + name + " " + std::to_string(i) + ext;
-    }
-    return path;
-}
-
-static const char *where(const std::string &path) {
-    return path.find("/Desktop/") != std::string::npos ? "Desktop" : "dust";
-}
-
-#define CAPTURE_SCALE 4
-
-static void save_screenshot(void) {
-    if (!have_frame) {
-        show_toast("no screen to save yet");
-        return;
-    }
-    int w = cairo_image_surface_get_width(oled), h = cairo_image_surface_get_height(oled);
-    cairo_surface_t *big = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w * CAPTURE_SCALE, h * CAPTURE_SCALE);
-    cairo_t *cr = cairo_create(big);
-    cairo_scale(cr, CAPTURE_SCALE, CAPTURE_SCALE);
-    cairo_set_source_surface(cr, oled, 0, 0);
-    // crisp pixels, as on the oled
-    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    std::string path = capture_path(".png");
-    if (cairo_surface_write_to_png(big, path.c_str()) == CAIRO_STATUS_SUCCESS) {
-        show_toast(std::string("screenshot saved to ") + where(path));
-    } else {
-        show_toast("screenshot could not be saved");
-    }
-    cairo_surface_destroy(big);
-}
-
-#define GIF_W 128
-#define GIF_H 64
-#define GIF_MAX_MS 60000
-
-typedef struct {
-    std::vector<std::vector<uint8_t>> frames;
-    std::vector<Uint32> at; // ms each frame appeared
-} gif_take_t;
-
-static gif_take_t *gif_take = NULL;
-static Uint32 gif_start = 0;
-
-// the oled as 16 levels (its 4 bits)
-static bool oled_levels(std::vector<uint8_t> &out) {
-    if (oled == NULL || cairo_image_surface_get_width(oled) != GIF_W || cairo_image_surface_get_height(oled) != GIF_H) {
-        return false;
-    }
-    cairo_surface_flush(oled);
-    const uint8_t *data = cairo_image_surface_get_data(oled);
-    int stride = cairo_image_surface_get_stride(oled);
-    out.resize(GIF_W * GIF_H);
-    for (int y = 0; y < GIF_H; y++) {
-        const uint32_t *row = (const uint32_t *)(data + y * stride);
-        for (int x = 0; x < GIF_W; x++) {
-            uint32_t p = row[x];
-            int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
-            int v = r > g ? (r > b ? r : b) : (g > b ? g : b);
-            out[y * GIF_W + x] = (uint8_t)((v * 15 + 127) / 255);
-        }
-    }
-    return true;
-}
-
-static void gif_stop(void);
-
-static void gif_add_frame(void) {
-    if (gif_take == NULL) {
-        return;
-    }
-    Uint32 now = SDL_GetTicks() - gif_start;
-    if (now > GIF_MAX_MS) {
-        gif_stop();
-        return;
-    }
-    std::vector<uint8_t> f;
-    if (!oled_levels(f) || (!gif_take->frames.empty() && gif_take->frames.back() == f)) {
-        return;
-    }
-    gif_take->frames.push_back(std::move(f));
-    gif_take->at.push_back(now);
-}
-
-typedef struct {
-    gif_take_t *take;
-    Uint32 end;
-    std::string path;
-} gif_job_t;
-
-static void *gif_encode(void *arg) {
-    gif_job_t *job = (gif_job_t *)arg;
-    gif_take_t *take = job->take;
-    FILE *f = fopen(job->path.c_str(), "wb");
-    bool ok = f != NULL;
-    if (ok) {
-        gif_writer_t g;
-        ok = gif_begin(&g, f, GIF_W, GIF_H, CAPTURE_SCALE);
-        // delays in hundredths, rounded so the total stays true
-        Uint32 shown = 0;
-        for (size_t i = 0; ok && i < take->frames.size(); i++) {
-            Uint32 until = i + 1 < take->at.size() ? take->at[i + 1] : job->end;
-            int cs = (int)((until - take->at[0]) / 10) - (int)(shown / 10);
-            shown += (Uint32)(cs > 0 ? cs : 0) * 10;
-            ok = gif_frame(&g, take->frames[i].data(), cs);
-        }
-        ok = ok && gif_end(&g);
-        ok = fclose(f) == 0 && ok;
-    }
-    if (ok) {
-        post_toast(std::string("GIF saved to ") + where(job->path));
-    } else {
-        unlink(job->path.c_str());
-        post_toast("GIF could not be saved");
-    }
-    delete take;
-    delete job;
-    return NULL;
-}
-
-static void gif_stop(void) {
-    if (gif_take == NULL) {
-        return;
-    }
-    gif_job_t *job = new gif_job_t{gif_take, SDL_GetTicks() - gif_start, capture_path(".gif")};
-    gif_take = NULL;
-    recording = false;
-    skin.recording = 0;
-    mac_menu_set_recording(0);
-    if (job->take->frames.empty()) {
-        delete job->take;
-        delete job;
-        show_toast("nothing recorded");
-        return;
-    }
-    show_toast("saving GIF", 0);
-    pthread_t t;
-    if (pthread_create(&t, NULL, gif_encode, job) == 0) {
-        pthread_detach(t);
-    } else {
-        delete job->take;
-        delete job;
-        show_toast("GIF could not be saved");
-    }
-}
-
-static void gif_toggle(void) {
-    if (gif_take != NULL) {
-        gif_stop();
-        return;
-    }
-    if (!have_frame) {
-        show_toast("no screen to record yet");
-        return;
-    }
-    gif_take = new gif_take_t();
-    gif_start = SDL_GetTicks();
-    recording = true;
-    skin.recording = 1;
-    mac_menu_set_recording(1);
-    // the screen as it is now: a still screen records too
-    gif_add_frame();
-    recording_toast();
-}
-
 //--- menu bar
 
 static void show_in_finder(const std::string &dir) {
@@ -1983,21 +1802,6 @@ static void show_in_finder(const std::string &dir) {
     macos_open_url(dir.c_str());
 }
 
-// View: the look of every window, from now on and at the next start
-static void set_skin(int style) {
-    mac_menu_set_skin(style == SKIN_STYLE_FLAT ? MAC_SKIN_FLAT : MAC_SKIN_DEVICE);
-    if (skin_style() == style) {
-        return;
-    }
-    skin_set_style(style);
-    // the box is drawn once per size: draw it again
-    free_layers();
-    redraw(true);
-    grid_redraw();
-    arc_redraw();
-    keys_redraw();
-    crow_redraw();
-}
 
 //--- screen only
 
@@ -2058,12 +1862,6 @@ static void menu_item(int id) {
         mkdir((dust_dir() + "/audio").c_str(), 0755);
         show_in_finder(dust_dir() + "/audio/tape");
         break;
-    case MAC_MENU_SCREENSHOT:
-        save_screenshot();
-        break;
-    case MAC_MENU_GIF:
-        gif_toggle();
-        break;
     case MAC_MENU_GRID:
         toggle_grid();
         break;
@@ -2075,10 +1873,6 @@ static void menu_item(int id) {
         break;
     case MAC_MENU_CROW:
         toggle_crow();
-        break;
-    case MAC_MENU_SKIN_DEVICE:
-    case MAC_MENU_SKIN_FLAT:
-        set_skin(id == MAC_MENU_SKIN_FLAT ? SKIN_STYLE_FLAT : SKIN_STYLE_DEVICE);
         break;
     case MAC_MENU_SCREEN_ONLY:
         set_screen_only(!screen_only);
@@ -2104,7 +1898,7 @@ static void post_enc(int n, int delta) {
     event_post(ev);
 }
 
-// a button on the device for lua (_norns.window_button): 1-4 menu page, 6 mic
+// a button on the window for lua (_norns.window_button): 6 mic
 static void post_window_button(int n) {
     union event_data *ev = event_data_new(EVENT_WINDOW_BUTTON);
     ev->key.n = n;
@@ -2113,9 +1907,7 @@ static void post_window_button(int n) {
 }
 
 static void button_action(int control) {
-    if (control >= SKIN_PAGE1 && control <= SKIN_PAGE4) {
-        post_window_button(control - SKIN_PAGE1 + 1);
-    } else if (control == SKIN_MIC) {
+    if (control == SKIN_MIC) {
         post_window_button(6);
     } else if (control == SKIN_MAIDEN) {
         macos_open_url("http://127.0.0.1:5000/maiden");
@@ -2173,9 +1965,9 @@ static void set_hover(int control) {
     redraw(true);
 }
 
-// the OUT fader to the pointer: shown at once, the level set by lua (output_level)
-static void fader_to(double py) {
-    skin.out_level = skin_fader_value(&geom, py);
+// the OUT level to the pointer: shown at once, the level set by lua (output_level)
+static void fader_to(double px, double py) {
+    skin.out_level = skin_fader_value(&geom, px, py);
     skin.out_muted = 0;
     redraw(true);
     call_lua("output_fader", {std::to_string(skin.out_level)});
@@ -2219,14 +2011,14 @@ static void handle_button(const SDL_MouseButtonEvent *b) {
             } else {
                 drag_fader = true;
                 SDL_CaptureMouse(SDL_TRUE);
-                fader_to(py);
+                fader_to(px, py);
             }
         } else if (c == SKIN_NONE && mouse_on_mix() && skin_oled_pixel(&geom, px, py, &ox, &oy)) {
             drag_oled = true;
             SDL_CaptureMouse(SDL_TRUE);
             oled_mouse(px, py, b->clicks >= 2 ? "double" : "down", 0);
-        } else if (c >= SKIN_PAGE1) {
-            // buttons act on release over the same button, like any mac button
+        } else if (c >= SKIN_MIC) {
+            // toggles act on release over the same toggle, like any button
             skin.button_down = c;
             redraw(true);
         } else if (c >= SKIN_K1 && c <= SKIN_K3) {
@@ -2274,7 +2066,7 @@ static void handle_motion(const SDL_MouseMotionEvent *m) {
         double px, py;
         to_pixels(m->windowID, m->x, m->y, &px, &py);
         if (drag_fader) {
-            fader_to(py);
+            fader_to(px, py);
         } else {
             oled_mouse(px, py, "drag", 0);
         }
@@ -2339,8 +2131,10 @@ static void handle_key(const SDL_KeyboardEvent *k) {
     if (k->keysym.scancode == SDL_SCANCODE_F11 && the_window != NULL &&
         k->windowID == SDL_GetWindowID(the_window)) {
         if (k->type == SDL_KEYDOWN && !k->repeat) {
-            bool full = (SDL_GetWindowFlags(the_window) & SDL_WINDOW_FULLSCREEN) != 0;
-            SDL_SetWindowFullscreen(the_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+            SDL_SetWindowFullscreen(the_window, sdl_fullscreen() ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+            // full screen is the screen alone: the layers for the other layout
+            free_layers();
+            redraw(true);
         }
         return;
     }
@@ -2444,7 +2238,6 @@ void sdl_bridge_init(void) {
     device_event_type = bridge_event_type + 2;
     toast_event_type = bridge_event_type + 3;
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
-    skin_set_style(mac_menu_saved_skin() == MAC_SKIN_FLAT ? SKIN_STYLE_FLAT : SKIN_STYLE_DEVICE);
     mac_menu_install(menu_item, import_path, note_toast, input_chosen);
 }
 

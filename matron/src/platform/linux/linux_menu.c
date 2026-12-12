@@ -5,8 +5,6 @@
  * for a window that has no menu bar here: what it does through them is reached from the
  * window itself (its buttons, F10, the MIC button), or is left out (the import panel).
  * updates: maiden updates the Zyxdrasil script, the package manager the framework.
- *
- * the look (device or flat) is kept in <norns home>/.skin-style ("flat").
  */
 
 #include <stdio.h>
@@ -17,11 +15,6 @@
 #include <SDL2/SDL.h>
 
 #include "platform/linux/mac_menu.h"
-
-static void skin_path(char *buf, size_t n) {
-    const char *home = getenv("HOME");
-    snprintf(buf, n, "%s/.skin-style", home != NULL ? home : ".");
-}
 
 void mac_menu_install(void (*on_item)(int id), void (*on_import)(const char *path, int mode),
                       void (*on_note)(const char *text),
@@ -40,38 +33,7 @@ void mac_set_app_name(const char *name) {
     (void)name;
 }
 
-int mac_menu_saved_skin(void) {
-    char path[1024];
-    skin_path(path, sizeof path);
-    FILE *f = fopen(path, "r");
-    if (f == NULL) {
-        return MAC_SKIN_DEVICE;
-    }
-    char word[16] = "";
-    int got = fscanf(f, "%15s", word);
-    fclose(f);
-    return got == 1 && strcmp(word, "flat") == 0 ? MAC_SKIN_FLAT : MAC_SKIN_DEVICE;
-}
-
-void mac_menu_set_skin(int skin) {
-    char path[1024];
-    skin_path(path, sizeof path);
-    if (skin == MAC_SKIN_FLAT) {
-        FILE *f = fopen(path, "w");
-        if (f != NULL) {
-            fputs("flat\n", f);
-            fclose(f);
-        }
-    } else {
-        unlink(path);
-    }
-}
-
 void mac_menu_set_screen_only(int on) {
-    (void)on;
-}
-
-void mac_menu_set_recording(int on) {
     (void)on;
 }
 
