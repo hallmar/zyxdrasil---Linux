@@ -1,8 +1,9 @@
 name: linux release
 
 # Zyxdrasil for Linux: the installer (.deb) and the plugins (VST3, CLAP, LV2), built on a clean
-# Ubuntu 24.04 (what Linux Mint 22 is based on) with linux/setup-deps.sh --maiden and
-# linux/make-release.sh.
+# Ubuntu 24.04 (what Linux Mint 22 is based on) with linux/setup-deps.sh and
+# linux/make-release.sh. the Zyxdrasil script is the copy in zyxdrasil/ (committed after
+# linux/import-zyxdrasil.sh); its Go programs are built here from that source.
 #
 # - a tag v<version> (linux/VERSION, e.g. v0.1.9) pushed: the files are attached to that
 #   tag's release; it is created (from linux/release-notes.md) when there is none yet
@@ -44,7 +45,7 @@ jobs:
           sudo apt-get update
           # jackd2 asks whether to allow realtime priority: no question here
           echo 'jackd2 jackd/tweak_rt_limits boolean false' | sudo debconf-set-selections
-          linux/setup-deps.sh --maiden
+          linux/setup-deps.sh
 
       - name: release files
         run: linux/make-release.sh

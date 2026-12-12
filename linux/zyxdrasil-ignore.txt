@@ -1,0 +1,32 @@
+# zyxdrasil-ignore.txt: what linux/import-zyxdrasil.sh leaves out when it copies Zyxdrasil
+# into zyxdrasil/. One path per line, relative to the root of the Zyxdrasil repository;
+# * matches within one folder, ** across folders. Lines starting with # are comments.
+#
+# Everything else that git tracks there is copied. Files git doesn't track (local leftovers)
+# are never copied.
+
+# repository and editor files
+.gitignore
+.idea/**
+
+# the norns' own installer: apt, sudo and downloads into /usr/local/lib. On Linux the
+# package provides what it would install.
+lib/install.sh
+
+# builds of the helpers for other computers: the framework builds its own from their Go
+# source (linux/build-zyxdrasil.sh)
+lib/build-pc.sh
+lib/Makefile
+lib/osccpu/Makefile
+
+# prebuilt programs: norns (32-bit ARM) and PC builds. The framework builds the helpers
+# from source; matron has cjson built in; the package ships audiowaveform.
+lib/aubiogo/aubiogo
+lib/osccpu/osccpu
+lib/oscnotify/oscnotify
+lib/oscconnect/oscconnect
+lib/*/*.x86_64
+lib/*/*.aarch64
+lib/acrostic/acrostic
+lib/audiowaveform
+lib/cjson.so

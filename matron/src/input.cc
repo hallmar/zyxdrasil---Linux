@@ -26,8 +26,13 @@ static void *input_run(void *p) {
         newline = false;
         while (!newline) {
             if (nb < RX_BUF_LEN) {
-                if (read(STDIN_FILENO, &b, 1) < 1) {
-                    fprintf(stderr, "failed to read from stdin\n");
+                ssize_t r = read(STDIN_FILENO, &b, 1);
+                if (r < 1) {
+                    // the end of the input: no REPL (linux/zyxdrasil.sh gives /dev/null).
+                    // only a real error is worth a line in the log
+                    if (r < 0) {
+                        fprintf(stderr, "failed to read from stdin\n");
+                    }
                     return NULL;
                 }
 

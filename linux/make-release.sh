@@ -1,17 +1,18 @@
 #!/bin/bash
 # make-release.sh: the Zyxdrasil release files, in dist/:
-#   zyxdrasil_<arch>.deb                     the installer (Linux Mint 22 / Ubuntu 24.04): norns,
-#                                        maiden, the plugins, a menu entry; apt installs what
-#                                        it needs (SuperCollider, PipeWire's jack library, ...)
+#   zyxdrasil_<arch>.deb                     the installer (Linux Mint 22 / Ubuntu 24.04): the
+#                                        Zyxdrasil script, norns, the plugins, a menu entry;
+#                                        apt installs what it needs (SuperCollider, ...)
 #   Zyxdrasil-linux-<machine>-plugins.tar.gz the plugins on their own (VST3, CLAP, LV2)
 #   SHA256SUMS-linux.txt                 checksums of both
 # the names carry no version (it is in the package and in linux/VERSION), so the newest
 # release's files are always at github.com/<owner>/<repo>/releases/latest/download/<name>
 #
-# needs what linux/setup-deps.sh --maiden provides. the version is linux/VERSION.
-# see readme-linux.md.
+# needs what linux/setup-deps.sh provides. the version is linux/VERSION. see readme-linux.md.
 #
-# maiden is always in the package: it fetches Zyxdrasil on the first start and updates it.
+# the Zyxdrasil script is the copy in zyxdrasil/ (linux/import-zyxdrasil.sh) with its programs
+# (linux/build-zyxdrasil.sh): /opt/zyxdrasil/zyxdrasil, read-only. a new Zyxdrasil comes with
+# a new package; the app never downloads anything.
 #
 # usage: linux/make-release.sh [--no-build]
 #   --no-build   package the build as it is (it must have been configured by this
@@ -43,9 +44,6 @@ fail() {
 # every file of the release carries this time (reproducible archives)
 export SOURCE_DATE_EPOCH="$(git -C "$REPO" log -1 --format=%ct 2>/dev/null || date +%s)"
 
-MAIDEN="$NORNS_HOME/maiden"
-[ -x "$MAIDEN/maiden" ] || fail "no maiden in $MAIDEN: run linux/setup-deps.sh --maiden"
-
 echo "== Zyxdrasil $VERSION ($ARCH)"
 cd "$REPO"
 if [ $BUILD -eq 1 ]; then
@@ -57,11 +55,16 @@ if [ $BUILD -eq 1 ]; then
     python3 "$WAF" -j "$(nproc)"
     rm -rf build/plugin
     make -C linux/plugin -j "$(nproc)"
+    linux/build-zyxdrasil.sh
 fi
-for f in build/norns/norns build/ws-wrapper/ws-wrapper build/linux/plugin_bridge \
+for f in build/norns/norns build/linux/plugin_bridge build/zyxdrasil/zyxdrasil.lua \
     build/plugin/Zyxdrasil.clap build/plugin/Zyxdrasil.vst3 build/plugin/Zyxdrasil.lv2/manifest.ttl; do
     [ -e "$f" ] || fail "no $f (build first, or leave out --no-build)"
 done
+# the script built from the copy in zyxdrasil/ as it is now
+cmp -s zyxdrasil/.source build/zyxdrasil/.source ||
+    fail "build/zyxdrasil is not from the Zyxdrasil in zyxdrasil/: run linux/build-zyxdrasil.sh"
+ZYX_COMMIT="$(sed -n 's/^commit //p' zyxdrasil/.source)"
 
 rm -rf "$OUT"
 mkdir -p "$OUT" "$DIST"
@@ -70,18 +73,17 @@ mkdir -p "$OUT" "$DIST"
 ROOT="$OUT/deb"
 OPT="$ROOT/opt/zyxdrasil"
 T="$OPT/norns" # same layout as the checkout: zyxdrasil.sh finds everything where it expects
-mkdir -p "$T/build/norns" "$T/build/ws-wrapper" "$T/build/linux" "$T/linux" "$T/update" "$OPT/lib" "$OPT/bin"
+mkdir -p "$T/build/norns" "$T/build/linux" "$T/linux" "$T/update" "$OPT/lib" "$OPT/bin"
 
 for f in lua sc resources doc matronrc.lua LICENSE.txt readme-linux.md; do
     cp -R "$REPO/$f" "$T/"
 done
 cp "$REPO/update/version.txt" "$T/update/"
-cp "$REPO/linux/zyxdrasil.sh" "$REPO/linux/VERSION" "$REPO/linux/first-start-scripts" "$T/linux/"
-# zyxdrasil.sh: libmonome in /opt/zyxdrasil/lib, maiden in /opt/zyxdrasil/maiden
+cp "$REPO/linux/zyxdrasil.sh" "$REPO/linux/VERSION" "$T/linux/"
+# zyxdrasil.sh: the script in /opt/zyxdrasil/zyxdrasil, libmonome in /opt/zyxdrasil/lib
 echo deb > "$T/linux/packaged"
 
 install -m 755 build/norns/norns "$T/build/norns/"
-install -m 755 build/ws-wrapper/ws-wrapper "$T/build/ws-wrapper/"
 install -m 755 build/linux/plugin_bridge "$T/build/linux/"
 
 # libmonome: not packaged by Ubuntu, so it comes along (the one norns was linked with)
@@ -97,13 +99,10 @@ AW="$(command -v audiowaveform || true)"
 install -m 755 "$AW" "$OPT/bin/audiowaveform"
 AW_VERSION="$("$AW" --version 2>&1 | grep -o '[0-9][0-9.]*' | head -1)"
 
-mkdir -p "$OPT/maiden"
-cp -R "$MAIDEN/." "$OPT/maiden/"
-rm -f "$OPT/maiden/"*.log
-# no script catalog (linux/patches/maiden-lock.patch): no catalog sources in the package
-rm -rf "$OPT/maiden/dist/sources"
-# the web app's source maps: not needed to run it, and they carry build paths
-find "$OPT/maiden" -name '*.map' -delete
+# the Zyxdrasil script and its programs, as built (read-only for users: owned by root)
+cp -R build/zyxdrasil "$OPT/zyxdrasil"
+ZYX_PROGRAMS="$(find "$OPT/zyxdrasil" -type f -exec sh -c 'head -c 4 "$1" | od -An -tx1 | tr -d " \n" | grep -qx 7f454c46 && echo "$1"' _ {} \;)"
+[ "$(echo "$ZYX_PROGRAMS" | wc -l)" -eq 5 ] || fail "expected Zyxdrasil's 5 programs, found: $ZYX_PROGRAMS"
 
 # the plugins where DAWs look for them on every Linux system
 mkdir -p "$ROOT/usr/lib/vst3" "$ROOT/usr/lib/clap" "$ROOT/usr/lib/lv2"
@@ -132,8 +131,9 @@ Categories=AudioVideo;Audio;Music;
 EOF
 install -m 644 "$REPO/linux/zyxdrasil-icon.png" "$ROOT/usr/share/icons/hicolor/256x256/apps/zyxdrasil.png"
 
-# release binaries without symbols (and the debug info's paths)
-find "$ROOT" -type f | while read -r f; do
+# release binaries without symbols (and the debug info's paths). Zyxdrasil's Go programs are
+# built without them already (build-zyxdrasil.sh), and stay as built
+find "$ROOT" -type f ! -path "$OPT/zyxdrasil/*" | while read -r f; do
     if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' ')" = 7f454c46 ]; then
         case "$f" in
         *.so | *.so.* | *.clap) strip --strip-unneeded "$f" ;;
@@ -143,16 +143,19 @@ find "$ROOT" -type f | while read -r f; do
 done
 
 # any 64-bit PC, however old (cheap thin clients): no AVX in the C/C++ binaries (nothing is
-# built with -march), and maiden (Go, which picks AVX at run time) built for the baseline
+# built with -march), and Zyxdrasil's programs (Go, which picks AVX at run time) built for the
+# baseline
 if [ "$ARCH" = amd64 ]; then
-    AVX="$(find "$ROOT" -type f ! -path "$OPT/maiden/*" | while read -r f; do
+    AVX="$(find "$ROOT" -type f ! -path "$OPT/zyxdrasil/*" | while read -r f; do
         if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' ')" = 7f454c46 ] &&
             objdump -d --no-show-raw-insn "$f" | grep -qE '%[yz]mm'; then
             echo "$f"
         fi
     done)"
     [ -z "$AVX" ] || fail "AVX instructions (not every x86-64 PC has them) in: $AVX"
-    go version -m "$OPT/maiden/maiden" | grep -q 'GOAMD64=v1' || fail "maiden not built for GOAMD64=v1"
+    for f in $ZYX_PROGRAMS; do
+        go version -m "$f" | grep -q 'GOAMD64=v1' || fail "$f not built for GOAMD64=v1"
+    done
 fi
 
 # no build paths (with the user name in them) in what goes out
@@ -171,8 +174,29 @@ else
     curl -sSfL -o "$DOC/licenses/libmonome-ISC.txt" \
         "https://raw.githubusercontent.com/monome/libmonome/$LIBMONOME_COMMIT/COPYRIGHT"
 fi
-[ -f "$SRC/maiden/LICENSE" ] || fail "no $SRC/maiden/LICENSE (linux/setup-deps.sh --maiden puts it there)"
-cp "$SRC/maiden/LICENSE" "$DOC/licenses/maiden-GPL-3.0.txt"
+cp "$REPO/zyxdrasil/LICENSE" "$DOC/licenses/zyxdrasil-GPL-3.0.txt"
+# the Go modules in Zyxdrasil's programs (their versions as built in, go.sum checked them), and
+# Go's own standard library
+GO_LICENSES=""
+# (Go's own LICENSE, or in Debian's and Ubuntu's Go, the package's copyright file)
+GO_LICENSE="$(go env GOROOT)/LICENSE"
+if [ ! -f "$GO_LICENSE" ]; then
+    GO_PKG="$(dpkg -S "$(readlink -f "$(go env GOROOT)/bin/go")" 2>/dev/null | cut -d: -f1 | head -1)"
+    GO_LICENSE="/usr/share/doc/$GO_PKG/copyright"
+fi
+[ -f "$GO_LICENSE" ] || fail "no license file of Go found"
+cp "$GO_LICENSE" "$DOC/licenses/go-BSD-3-Clause.txt"
+for m in $(for f in $ZYX_PROGRAMS; do go version -m "$f"; done |
+    awk '$1 == "dep" { print $2 "@" $3 }' | sort -u); do
+    dir="$(cd "$OUT" && GOFLAGS= go mod download -json "$m" | sed -n 's/^\t"Dir": "\(.*\)",$/\1/p')"
+    [ -n "$dir" ] && [ -d "$dir" ] || fail "Go module $m: not found"
+    lic="$(find "$dir" -maxdepth 1 -type f \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'COPYING*' \) | sort | head -1)"
+    [ -n "$lic" ] || fail "Go module $m: no license file"
+    name="go-$(echo "$m" | tr '/@' '__').txt"
+    cp "$lic" "$DOC/licenses/$name"
+    GO_LICENSES="$GO_LICENSES  $m: licenses/$name
+"
+done
 cat > "$DOC/copyright" <<EOF
 Zyxdrasil for Linux $VERSION: the framework that runs Zyxdrasil on Linux, built on monome's
 norns. Not affiliated with monome.
@@ -186,9 +210,11 @@ libmonome (/opt/zyxdrasil/lib): ISC, William Light and contributors, commit $LIB
   licenses/libmonome-ISC.txt
 EOF
 cat >> "$DOC/copyright" <<EOF
-maiden (/opt/zyxdrasil/maiden): GPL-3.0, monome and contributors; its web app bundles
-  JavaScript packages under their own (permissive) licenses
-  licenses/maiden-GPL-3.0.txt
+Zyxdrasil (/opt/zyxdrasil/zyxdrasil), commit $ZYX_COMMIT: GPL-3.0, its authors
+  licenses/zyxdrasil-GPL-3.0.txt
+its programs (aubiogo, acrostic, oscconnect, osccpu, oscnotify) are built from its Go source,
+with Go (licenses/go-BSD-3-Clause.txt) and these Go modules:
+$GO_LICENSES
 EOF
 cat >> "$DOC/copyright" <<EOF
 audiowaveform $AW_VERSION (/opt/zyxdrasil/bin): GPL-3.0, BBC, https://github.com/bbc/audiowaveform
@@ -227,13 +253,14 @@ while read -r f; do
         [ "$p" = bundled ] || add_dep "$p"
     done
 done < <(find "$ROOT" -type f \( -perm -u+x -o -name '*.so*' -o -name '*.clap' \) \
-    ! -path "$OPT/maiden/*" -exec sh -c 'head -c 4 "$1" | grep -q ELF && echo "$1"' _ {} \;)
+    -exec sh -c 'head -c 4 "$1" | grep -q ELF && echo "$1"' _ {} \;)
 # the programs zyxdrasil.sh starts: sclang and scsynth with sc3-plugins (the engines use them),
 # jack_lsp / jack_connect (jackd2, also the jack server without PipeWire), PipeWire's jack
 # library (the sound card shared with the desktop), pgrep / pkill (procps); the window's TERM
-# look draws its text in DejaVu Sans Mono (fonts-dejavu-core)
+# look draws its text in DejaVu Sans Mono (fonts-dejavu-core); Zyxdrasil's own: aubioonset
+# (aubio-tools, which brings the libavcodec / libavformat its installer checks for), sox
 for p in supercollider-language supercollider-server sc3-plugins-server sc3-plugins-language \
-    jackd2 pipewire-jack procps fonts-dejavu-core; do
+    jackd2 pipewire-jack procps fonts-dejavu-core aubio-tools sox; do
     add_dep "$p"
 done
 DEPENDS="$(IFS=,; echo "${DEPS[*]}" | sed 's/,/, /g')"
@@ -245,7 +272,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Zyxdrasil contributors <noreply@zyxdrasil.invalid>
 Installed-Size: $(du -sk --exclude=DEBIAN "$ROOT" | cut -f1)
-Depends: $DEPENDS, aubio-tools, sox
+Depends: $DEPENDS
 Recommends: xdg-utils
 Section: sound
 Priority: optional
@@ -253,11 +280,12 @@ Homepage: https://github.com/hallmar/zyxdrasil---Linux
 Description: the Zyxdrasil tracker on Linux, with a VST3 / CLAP / LV2 plugin
  Zyxdrasil is a tracker for the norns sound computer. This package is the
  framework that runs it on a Linux computer: the norns engine (matron, crone,
- softcut, SuperCollider) and maiden, in a window with the screen, keys and
- encoders, a virtual grid, arc, MIDI keyboard and crow. On its first start it
- fetches the Zyxdrasil script from its GitHub repository; maiden updates it.
- The plugin (VST3, CLAP, LV2) puts Zyxdrasil into a DAW track. Built on norns
- by monome; not affiliated with monome. Start it from the menu or with: zyxdrasil
+ softcut, SuperCollider), in a window with the screen, keys and encoders, a
+ virtual grid, arc, MIDI keyboard and crow. The Zyxdrasil script comes with
+ the package (a new version of Zyxdrasil comes with a new package); the app
+ never downloads anything. The plugin (VST3, CLAP, LV2) puts Zyxdrasil into
+ a DAW track. Built on norns by monome; not affiliated with monome. Start it
+ from the menu or with: zyxdrasil
 EOF
 
 DEB="$DIST/zyxdrasil_${ARCH}.deb"

@@ -5,27 +5,24 @@ its code comes from. Checked on 2026-12-12; the method is at the end, so you can
 
 ## In short
 
-- **The internet:** only GitHub, and only for Zyxdrasil itself. The first start clones
-  Zyxdrasil from `github.com/hallmar/zyxdrasil`, and maiden updates it from there when you
-  ask. Nothing else goes to the internet: no tracking, no analytics, no update checks, no
-  crash reports.
+- **The internet:** never. The Zyxdrasil script comes in the package, so the app has
+  nothing to download: no updates, no tracking, no analytics, no crash reports. A new
+  version of Zyxdrasil comes as a new package, which you download and install yourself.
 - **Your local network (LAN):** the app announces itself and listens for OSC, as a norns
   does, and Zyxdrasil looks for other norns. Details below.
-- **Only this computer:** maiden (the web editor), its two code REPLs, the plugin bridge and
-  the app's internal OSC ports. Web pages in your browser can't use them (see
-  [Protections](#protections)).
+- **Only this computer:** the plugin bridge and the app's internal OSC ports. Nothing
+  listens for code to run: there is no web editor and no code REPL.
 
 ## The internet
 
-| What | When | Where |
-|---|---|---|
-| Clone Zyxdrasil | first start, once | `github.com/hallmar/zyxdrasil` (git over HTTPS) |
-| Update Zyxdrasil | only when you update it in maiden | the same repository |
+Nothing. The norns update checker (`lua/core/menu/update.lua`, which asks GitHub for norns
+releases) is hidden: its menu isn't reachable here, and nothing calls it. Zyxdrasil's own
+installer for the norns (`lib/install.sh`, which downloads programs) isn't in the package:
+the framework builds those programs from Zyxdrasil's source instead (see
+[Zyxdrasil](#zyxdrasil)).
 
-That's all. The norns update checker (`lua/core/menu/update.lua`, which asks GitHub for
-norns releases) is hidden: its menu isn't reachable here, and nothing calls it. maiden's
-script catalog, which downloads lists of other scripts, is turned off
-(`linux/patches/maiden-lock.patch`), and maiden installs nothing but Zyxdrasil.
+Only building the package uses the internet: apt, the pinned sources below, and the Go
+modules of Zyxdrasil's programs.
 
 ## Your local network
 
@@ -35,45 +32,30 @@ script catalog, which downloads lists of other scripts, is turned off
 | OSC in, from the LAN | 10111/udp, all interfaces | how a norns takes OSC from other devices (TouchOSC, other norns, Zyxdrasil's peer link). Anyone on your network can send it OSC messages. |
 | SuperCollider's language | 57120/udp, all interfaces | sclang has no setting to listen on one address. The app's own processes use it. |
 | Ableton Link | 20808/udp, multicast (224.76.78.75) | **off unless you choose "link" as the clock source** in PARAMS > CLOCK (`matron/src/clocks/clock_link.cc`). Then it finds Link apps on the LAN. |
-| Zyxdrasil's peer link (`oscconnect`) | 9889/udp multicast, 8765/udp in | Zyxdrasil's own helper, see [For Zyxdrasil](#for-zyxdrasil). |
+| Zyxdrasil's peer link (`oscconnect`) | 9889/udp multicast, 8765/udp in | Zyxdrasil's own program, see [For Zyxdrasil](#for-zyxdrasil). |
 
 ## Only this computer
 
 | What | Port | Notes |
 |---|---|---|
-| maiden | 127.0.0.1:5000/tcp | the web editor. Answers only to its own page (protection B). |
-| matron REPL | 127.0.0.1:5555/tcp | websocket; runs Lua. Only maiden's page and programs on this computer may connect (protection A). |
-| sclang REPL | 127.0.0.1:5556/tcp | websocket; runs SuperCollider code. The same as matron's. |
-| matron's internal OSC | 8888/udp, loopback only | for crone and sclang (protection C). |
-| crone's internal OSC | 9999/udp, loopback only | for matron and sclang (protection C). |
+| matron's internal OSC | 8888/udp, loopback only | for crone and sclang (see [Protection](#protection)). |
+| crone's internal OSC | 9999/udp, loopback only | for matron and sclang (the same). |
 | plugin bridge | 127.0.0.1:10200/udp | between the DAW plugin and the app. |
 | scsynth | 127.0.0.1:57110/udp | SuperCollider's sound server (its default address). |
 
-## Protections
+Zyxdrasil's other programs (`aubiogo`, `osccpu`, `oscnotify`) listen on nothing; they send
+their results as OSC to the app at 127.0.0.1:10111.
 
-Programs that run as you can already do anything you can, so these protections are about
-other sources: **web pages in your browser**, and **other devices on your network**.
+matron and sclang run without a REPL. `norns.log` and `sclang.log` in `~/zyxdrasil` are
+their logs (the previous run's are kept as `norns.log.1` and `sclang.log.1`); they stay on
+your computer. `zyxdrasil --terminal` gives matron's Lua REPL in that terminal only.
 
-**A. The REPLs refuse web pages** (`ws-wrapper/src/main.c`). The REPLs run any code they
-are sent, as you. A browser can open a websocket to 127.0.0.1, so before this, any web page
-open while Zyxdrasil ran could run commands on your computer. Now a connection that a
-browser makes (it carries an `Origin` header) is refused unless it comes from maiden's own
-page (`http://127.0.0.1:5000` or `http://localhost:5000`, set in `linux/zyxdrasil.sh` as
-`WS_ALLOWED_ORIGINS`). Programs on this computer send no `Origin` and still connect. Tested
-by `linux/tests/ws_origin_test.py`.
+## Protection
 
-**B. maiden answers only to its own page** (`linux/patches/maiden-page-only.patch`).
-maiden's API writes, renames and deletes files in `dust/`, installs and updates Zyxdrasil,
-and starts and stops system services. It now refuses:
-- a request whose `Host` isn't one of maiden's own addresses (a web page using DNS
-  rebinding, i.e. its own name pointed at 127.0.0.1);
-- a request whose `Origin` is another page (a form or a fetch from another site);
-- a request the browser marks as coming from another site (`Sec-Fetch-Site`), such as an
-  image tag pointing at the API. Following a link to maiden's page itself still opens it.
+Programs that run as you can already do anything you can, so this is about **other
+devices on your network**.
 
-Tested by the patch's Go test (`cmd/pageonly_test.go`, 15 cases).
-
-**C. The internal OSC ports take nothing from the LAN** (`matron/src/oracle.cc`,
+**The internal OSC ports take nothing from the LAN** (`matron/src/oracle.cc`,
 `crone/src/OscInterface.cpp`). Ports 8888 and 9999 carry commands between the app's own
 processes (audio levels, softcut, events into Lua). They listened on every interface, so
 any device on your network could send them commands. liblo can't bind one address, so each
@@ -84,7 +66,47 @@ socket is tied to the loopback interface (`SO_BINDTODEVICE "lo"`); `ss -ulpn` sh
 > the `SO_BINDTODEVICE` lines in those two files (each has a comment that points here).
 > OSC from the LAN is meant for port 10111, which stays open.
 
+Earlier versions also had maiden (a web editor on 127.0.0.1:5000) and two code REPLs
+(127.0.0.1:5555 and 5556), each guarded against web pages. They are gone, with their
+guards.
+
 ## Where the code comes from
+
+### Zyxdrasil
+
+The script is a copy of Zyxdrasil (`github.com/hallmar/zyxdrasil`) in `zyxdrasil/`, made by
+`linux/import-zyxdrasil.sh` from one commit; `zyxdrasil/.source` names it (now
+`a86d18306e76e3584107f4e46e92a506068ab847`). The import:
+- copies only files git tracks at that commit, never local leftovers or uncommitted changes;
+- leaves out what `linux/zyxdrasil-ignore.txt` lists: the norns installer and every
+  prebuilt program (ARM builds, `cjson.so`, `audiowaveform`);
+- stops if any other program (an ELF file) would come along.
+
+So the package holds no program that can't be checked against its source. Its five
+programs (`aubiogo`, `acrostic`, `oscconnect`, `osccpu`, `oscnotify`) are built from the Go
+source in the copy, by `linux/build-zyxdrasil.sh`:
+- with Ubuntu's Go (`golang-go`, 1.22), and never another one (`GOTOOLCHAIN=local`);
+- with `-mod=readonly`: only the module versions in each `go.mod`, and each download must
+  match its hash in `go.sum`;
+- as static programs (`CGO_ENABLED=0`), for any 64-bit PC (`GOAMD64=v1`).
+
+On your computer the script is `/opt/zyxdrasil/zyxdrasil`, owned by root, so the app can't
+change it. `~/zyxdrasil/dust/code/zyxdrasil` is a link to it.
+
+The Go modules in those programs (as `go version -m` lists them), each fixed by `go.sum`:
+
+| Module | Version |
+|---|---|
+| github.com/bep/debounce | v1.2.1 |
+| github.com/hypebeast/go-osc | v0.0.0-20220308234300-cec5a8a1e5f5 |
+| github.com/mitchellh/go-ps | v1.0.0 |
+| github.com/rjeczalik/notify | v0.9.2 |
+| github.com/schollz/logger | v1.2.0 |
+| github.com/schollz/peerdiscovery | v1.6.12 |
+| golang.org/x/net | v0.0.0-20220706163947-c90051bbdb60 |
+| golang.org/x/sys | v0.0.0-20220412211240-33da011f77ad, v0.0.0-20220704084225-05e143d24a9e |
+
+Their licences are in the package (`/usr/share/doc/zyxdrasil/licenses`).
 
 ### Pinned sources
 
@@ -103,15 +125,9 @@ its project's official repository (checked 2026-12-12).
 | doctest (tests only) | `1da23a3e8119ec5cce4f9388e91b065e20bf06f5` | github.com/doctest/doctest |
 | trompeloeil (tests only) | `2a633b923f32cebc336dc8a6a77e4c04f2238106` | github.com/rollbear/trompeloeil |
 | libmonome | `9055ea22fd824839be821c10f6e9b13e9d2aa3cd` (v1.4.11) | github.com/monome/libmonome |
-| maiden | `2e64f7d59284962ac68055dd556e3fd8515462f8`, plus the three patches in `linux/patches/` | github.com/monome/maiden |
 | waf 2.1.9 (build tool) | sha256 `e235eeac6d34f039834e355a738298416a92a17defd1b6e1eae48488ba4a6864` | waf.io |
 | audiowaveform 1.10.2 (amd64) | sha256 `4208706c6ae5ffb5761dddf8294eaf648c7ba9fb4d6fc6ec9f021d1bb109ea6e` | github.com/bbc/audiowaveform releases |
 | audiowaveform 1.10.2 (arm64) | sha256 `9c7ef10c97ef86422192583ac108d66d1a7ee6f29f049b28a3bb7f88b67ec0d1` | the same |
-| node 16.20.2 (builds maiden's web page; not shipped) | sha256 `874463523f26ed528634580247f403d200ba17a31adf2de98a7b124c6eb33d87` (x64), `e88d86154d1ce53dc52fd74d79d4bfdf0b05f58c0bb2639adfa36e9378b770c4` (arm64) | nodejs.org; the checksum list's signature checks against node's release keys (key `890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4`) |
-
-Not audited: maiden's web page is built from its own `yarn.lock` (node packages, at build
-time only), as in Skuld. Node 16 is past its end of life, but it only runs during the
-build, never in the app.
 
 ### GitHub Actions
 
@@ -135,7 +151,7 @@ apt checks against the archive's signing keys. Each one, and why:
 | libcairo2, libfreetype6, fonts-dejavu-core | drawing the screen; the TERM look's font |
 | liblua5.3-0 | matron, which runs Zyxdrasil (Lua) |
 | liblo7 | OSC |
-| libnng1 | the REPL websockets (`ws-wrapper`) and matron |
+| libnng1 | matron (its internal messaging) |
 | libjack-jackd2-0 \| libjack0, jackd2, pipewire-jack | audio (JACK, through PipeWire or jackd) |
 | libasound2t64 | MIDI |
 | libudev1, libevdev2 | finding grids, MIDI devices and keyboards |
@@ -144,13 +160,14 @@ apt checks against the archive's signing keys. Each one, and why:
 | libavahi-compat-libdnssd1 | the mDNS announcement |
 | supercollider-language, supercollider-server, sc3-plugins-language, sc3-plugins-server | the sound engine |
 | libgd3, libmad0, libid3tag0, libboost-program-options1.83.0, libboost-filesystem1.83.0 | audiowaveform (waveform pictures) |
-| aubio-tools | auto slices (onset detection) |
-| sox | sample conversion in Zyxdrasil |
+| aubio-tools | auto slices (onset detection, through `aubiogo`); it also brings libavcodec and libavformat, which Zyxdrasil checks for |
+| sox | sample conversion (`aubiogo`) |
 | procps | `pgrep`/`pkill` in the launcher (stopping helpers) |
-| xdg-utils (recommended) | opening maiden in your browser |
+| xdg-utils (recommended) | opening a folder of `dust` in your file manager, from the window |
 
 None is needed only for building. The package also ships libmonome (built from the pinned
-commit above) and audiowaveform (BBC's build, pinned above) in `/opt/zyxdrasil`.
+commit above), audiowaveform (BBC's build, pinned above) and Zyxdrasil with its programs
+(above) in `/opt/zyxdrasil`.
 
 ## Kept as they are
 
@@ -163,78 +180,66 @@ commit above) and audiowaveform (BBC's build, pinned above) in `/opt/zyxdrasil`.
 
 ## For Zyxdrasil
 
-Notes on the Zyxdrasil script (`github.com/hallmar/zyxdrasil`), which this framework runs
+Notes on the Zyxdrasil script (`github.com/hallmar/zyxdrasil`), which this framework ships
 unchanged. They are for its author; nothing here changes it.
 
 1. **Peer discovery (`lib/oscconnect`).** At start it looks for other norns on the LAN for
    30 minutes: every 2 seconds it sends a 5-byte "norns" packet to the multicast group
    239.255.255.250, port 9889 (the `peerdiscovery` library). It listens on port 9889 and, for
    OSC, on port 8765, both on every interface (IPv4 and IPv6), and sends its own LAN address to
-   each norns it finds. Runs on a PC too (the `.x86_64` build). Checked by running it under
-   `strace` and `ss`.
+   each norns it finds. It runs here as on a norns: the package builds it, and Zyxdrasil
+   starts it at every start. Checked by running it under `strace` and `ss`.
 2. **`lib/install.sh`** runs `sudo apt` and downloads unverified tarballs from
-   `schollz/zyxdrasil` releases into `/usr/local/lib`. Since Zyxdrasil commit `c3fa0bf` it
-   runs only on a real norns (`Installer.on_norns()` is false when `NORNS_PLATFORM` is set,
-   which this framework does), so never here. On a norns, pinning those downloads by sha256
+   `schollz/zyxdrasil` releases into `/usr/local/lib`. It isn't in the package (the import
+   leaves it out), so it never runs here. On a norns, pinning those downloads by sha256
    would be safer.
-3. **The helpers aren't executable since commit `c3fa0bf`.** It turned the executable bit
-   that `6ddd0e0` added back off (`lib/*/*.x86_64`, `lib/build-pc.sh`), so on a fresh install
-   no helper starts: auto slices, the CPU meter, live reload and the peer link are off.
-   `git update-index --chmod=+x` on those files, and a commit, brings them back. The
-   framework can't do it for you: changing a file's mode in the clone makes maiden's next
-   update (go-git) move to the new commit but leave the old files in place, silently. Tested,
-   with and without `core.fileMode false`.
-4. **Prebuilt helpers in git.** `lib/*/` holds compiled programs (ARM and x86_64) that
-   can't be checked against their Go source. Building them from source in Zyxdrasil's CI
-   would make them checkable.
+3. **Prebuilt programs in git.** `lib/` holds compiled programs (ARM builds of the helpers,
+   `audiowaveform`, `cjson.so`) that can't be checked against their source. This framework
+   doesn't use them (it builds the helpers from their Go source); on a norns they are what
+   runs. Building them in Zyxdrasil's CI would make them checkable.
 
 ## How this was checked
 
-Run on Ubuntu 24.04 (amd64), 2026-12-12, with a fresh home, so the first start cloned
-Zyxdrasil.
+Run on Ubuntu 24.04 (amd64), 2026-12-12.
 
 1. **The code.** Searched the C/C++, Lua, shell and Go for sockets, `curl`, `wget`, URLs,
-   `exec` and `os.execute`. Found what the tables above list, and nothing else.
-2. **The running app.** It ran for 4 minutes:
-   - start;
-   - the first-start clone;
-   - the checks below;
-   - an update of Zyxdrasil through maiden;
-   - 3 idle minutes;
-   - a normal stop, after which no process was left.
+   `exec` and `os.execute`, Zyxdrasil's programs included: `aubiogo` runs `aubioonset` and
+   `sox`, `osccpu` runs `getconf`, `oscconnect` is the peer link, and the others only send
+   OSC to 127.0.0.1. Found what the tables above list, and nothing else.
+2. **The running app.** From an empty home (nothing of Zyxdrasil's there yet), with the
+   script folder read-only as in the package:
+   - start; Zyxdrasil and its SuperCollider engine loaded, and all four of its programs
+     that run in the background started (`oscnotify` twice, `oscconnect`, `osccpu`);
+   - a file written into Zyxdrasil's pages folder, which `oscnotify` reported;
+   - about 2 minutes in all, then a normal stop, after which no process was left;
+   - a second start and stop (the logs kept the previous run's as `.1`).
 
-   It was watched two ways:
-   - `strace -f -e trace=connect,bind,listen,sendto,sendmsg` on the whole process tree, for
-     every network call;
-   - `sudo tcpdump -i any 'not (net 127.0.0.0/8 or host ::1)'`, for every packet leaving or
-     reaching the computer.
+   It was watched with `strace -f -e trace=connect,bind,sendto,sendmsg` on the whole
+   process tree, for every network call. `aubiogo` was checked on its own: on a drum loop it
+   found the onsets and sent them as OSC.
 3. **The results:**
-   - **The internet:** two HTTPS connections, both to GitHub (140.82.121.3 and
-     140.82.121.4, port 443): the clone at start and the update. Before each, a DNS lookup
-     of `github.com` through the system's resolver. Nothing else.
-   - **The LAN:** the mDNS announcement of `norns._osc._udp` at start, from avahi.
-     Nothing else was sent; nothing from outside reached the app's ports.
+   - **The internet:** nothing. Every connection went to 127.0.0.1, and there was no DNS
+     lookup.
+   - **The LAN:** the only packets the app sent off this computer were `oscconnect`'s
+     multicast (239.255.255.250:9889). avahi, the system's own service, sends the mDNS
+     announcement; it isn't part of the app's processes.
    - **Listening (`ss -tulpn`):** exactly the ports in the tables above, with 8888 and 9999
      as `0.0.0.0%lo`.
-   - Zyxdrasil's helpers didn't run in this test (item 3 of [For Zyxdrasil](#for-zyxdrasil)).
-     `oscconnect` was checked on its own instead, as described there.
-4. **The protections, on the running app:** 15 checks, all as expected.
-   - maiden answered a program (200) and its own page (200).
-   - maiden refused (403) a DNS-rebinding Host, a form from another site, and an image tag
-     from another site pointing at `/api/v1/unit`.
-   - Each REPL (matron, sclang) ran code from a program and from maiden's page, at either
-     address. It refused a page at `https://evil.example` and one with `Origin: null`.
-5. **The pins.** Each commit in the table was checked against its project's main history,
+   - **Files:** nothing was written into the script folder. The home folder got only
+     `~/zyxdrasil`; no other folder was made.
+4. **The pins.** Each commit in the table was checked against its project's main history,
    with a treeless clone of the official repository. Each sha256 was checked against a
-   fresh download. The two Actions were checked against their tags.
-6. **The tests.** `linux/tests/run.sh` (which includes `ws_origin`), and maiden's tests with
-   the patches applied. Seven of maiden's own tests fail, with or without
-   `maiden-page-only.patch`: they test the script catalog and installing other scripts,
-   which `maiden-lock.patch` turns off on purpose.
+   fresh download. The two Actions were checked against their tags. The Go modules are
+   checked against `go.sum` at every build.
+5. **The tests.** `linux/tests/run.sh`, which includes the import (`zyxdrasil_ship`) and the
+   build of Zyxdrasil's programs (`zyxdrasil_build`).
 
-To repeat the network check: start `tcpdump` as above, start Zyxdrasil, use it, stop both,
-and read the capture with `tcpdump -nn -r <file>`. The capture includes your other
-programs' traffic too.
+A packet capture (`tcpdump`, which needs root) wasn't repeated for this version. The
+previous one, with maiden, showed internet traffic only for the GitHub clone and update of
+Zyxdrasil, which are gone now. To make one: start
+`sudo tcpdump -i any -w capture.pcap 'not (net 127.0.0.0/8 or host ::1)'`, start
+Zyxdrasil, use it, stop both, and read the capture with `tcpdump -nn -r capture.pcap`. The
+capture includes your other programs' traffic too.
 
 ## Reporting a problem
 

@@ -7,8 +7,10 @@ local hook = require 'core/hook'
 local Script = {}
 
 --- Zyxdrasil for Linux runs one script: Zyxdrasil. every load goes through Script.load,
--- whatever asks for it (the menu, maiden, the REPL, a script), and any other file is refused
--- there. the path is <dust>/code/zyxdrasil/zyxdrasil.lua, as maiden installs it.
+-- whatever asks for it (the menu, the REPL, a script), and any other file is refused there.
+-- the path is <dust>/code/zyxdrasil/zyxdrasil.lua: dust/code/zyxdrasil is a link to the copy
+-- the framework ships (read-only in the package). compared as text, so the link is followed
+-- by nothing here.
 Script.ONLY = "zyxdrasil/zyxdrasil.lua"
 
 --- the one script's file

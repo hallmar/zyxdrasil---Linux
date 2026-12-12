@@ -4,7 +4,7 @@
  * the menu bar functions the window (sdl_bridge.cc) calls (mac_menu.h, a macOS name kept),
  * for a window that has no menu bar here: what it does through them is reached from the
  * window itself (its buttons, F10, the MIC button), or is left out (the import panel).
- * updates: maiden updates the Zyxdrasil script, the package manager the framework.
+ * updates: a new package (.deb) brings both the framework and the Zyxdrasil script.
  */
 
 #include <stdio.h>

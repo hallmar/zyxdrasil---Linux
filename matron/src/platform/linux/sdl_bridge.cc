@@ -10,7 +10,7 @@
  * receives, whatever sent it (mouse, keyboard, midi mapping): matron reports every
  * key/enc event back through sdl_bridge_show_control().
  *
- * the toggles in the column: MIC (the input), MAIDEN (opens it in the browser), and four
+ * the toggles in the column: MIC (the input), and four
  * virtual devices, each in a window of its own (K1 opens the menu, as on a norns):
  *  - GRID: libmonome sees a usb grid (vgrid_device.h), 64, 128 or 256 (the switch under
  *    it; the choice is kept in ~/.vgrid-size). click a key to press it, drag across keys to
@@ -2023,8 +2023,6 @@ static void post_window_button(int n) {
 static void button_action(int control) {
     if (control == SKIN_MIC) {
         post_window_button(6);
-    } else if (control == SKIN_MAIDEN) {
-        macos_open_url("http://127.0.0.1:5000/maiden");
     } else if (control == SKIN_GRID) {
         toggle_grid();
     } else if (control == SKIN_ARC) {

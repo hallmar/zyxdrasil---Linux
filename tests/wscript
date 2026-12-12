@@ -193,8 +193,6 @@ def _setup_includes_and_flags(bld: BuildContext) -> TestRunnerConfig:
         _abs("../crone", bld),
         _abs("../crone/softcut/softcut-lib/include", bld),
         _abs("../norns", bld),
-        _abs("../ws-wrapper/src", bld),
-        _abs("../maiden-repl/src", bld),
     ]
 
     cflags = list(getattr(bld.env, "CFLAGS", []) or [])

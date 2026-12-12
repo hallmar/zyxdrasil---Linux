@@ -1,0 +1,385 @@
+-- the Project settings page: CTRL+U from any screen; again does nothing (CTRL+K etc. leave it).
+-- CTRL+S on the Project screen quick-saves (the first time, this page asks for a name).
+--   UP/DOWN, E2      pick a row (PAGE UP/DOWN: PAGE_ROWS at a time, in the lists too)
+--   ENTER, K3        do it (RIGHT too, on the rows and in the lists)
+--   LEFT/RIGHT, E3   change a setting (launch quantize, swing)
+--   ESC, K2          back from the name or the list
+-- Rows: quick save (the current project; the first time it asks for a name), save as, load,
+-- make bundle (saves, then zips the project with its samples) and load bundle; then the
+-- playback settings, which are params (saved with the project) kept out of the PARAMS menu.
+-- Saving and loading are in lib/projectfile.lua, bundles in lib/bundle.lua.
+local projectmenu={}
+
+-- id: an action (ENTER); param: a setting (LEFT/RIGHT); heading: drawn, never selected
+local ROWS={
+  {id="quick",label="quick save"},
+  {id="save_as",label="save as"},
+  {id="load",label="load"},
+  {id="make_bundle",label="make bundle"},
+  {id="load_bundle",label="load bundle"},
+  {heading="playback"},
+  {param="launch_quant",label="launch quantize"},
+  {param="swing",label="swing"},
+}
+projectmenu.ROWS=ROWS
+local VISIBLE=6
+local CONFIRM_SECONDS=2
+
+function projectmenu:new(o)
+  o=o or {}
+  setmetatable(o,self)
+  self.__index=self
+  o:init()
+  return o
+end
+
+function projectmenu:init()
+  self.top=1 -- first row shown
+  self.mode="menu" -- menu, name (typing a name for save as) or list (picking a project or bundle)
+  self.list_kind="projects" -- what the list shows: "projects" or "bundles"
+  self.after_save=nil -- "bundle": the name typed is saved, then bundled
+  self.row=1
+  self.text=""
+  self.names={}
+  self.pick=1
+  self.confirm=nil -- {what=, name=, until_time=}: ENTER again to go ahead
+end
+
+function projectmenu:open()
+  self.mode="menu"
+  self.confirm=nil
+  self.after_save=nil
+end
+
+-- CTRL+S on the Project screen: save under the current name; the first time, this page asks one
+function projectmenu:quick_save()
+  self:open()
+  if projectfile_.current~=nil then
+    self:save(projectfile_.current)
+  else
+    self.mode="name"
+    self.text=""
+    goto_screen(9)
+  end
+end
+
+-- UP/DOWN: the next row that isn't a heading; the selected row (and its heading) kept on screen
+function projectmenu:select_row(d)
+  local n=self.row
+  repeat
+    n=n+d
+  until n<1 or n>#ROWS or ROWS[n].heading==nil
+  if n>=1 and n<=#ROWS then
+    self.row=n
+  end
+  local first=self.row
+  if first>1 and ROWS[first-1].heading~=nil then
+    first=first-1
+  end
+  if first<self.top then
+    self.top=first
+  elseif self.row>self.top+VISIBLE-1 then
+    self.top=self.row-VISIBLE+1
+  end
+end
+
+-- a setting row: one step
+function projectmenu:change(r,d)
+  if r~=nil and r.param~=nil then
+    params:delta(r.param,d)
+  end
+end
+
+-- the key's character for a name: letters (SHIFT: capitals), digits, - and _ (SPACE types _)
+local function typed_char(k)
+  if k=="SPACE" or k=="SHIFT+MINUS" then
+    return "_"
+  elseif k=="MINUS" then
+    return "-"
+  elseif #k==1 and k:match("[%w]") then
+    return k:lower()
+  elseif k:sub(1,6)=="SHIFT+" and #k==7 and k:sub(7):match("%a") then
+    return k:sub(7)
+  end
+end
+
+local function back_to_project()
+  goto_screen(2)
+end
+
+-- ENTER twice for things that throw work away
+function projectmenu:confirmed(what,name,message)
+  local c=self.confirm
+  if c~=nil and c.what==what and c.name==name and util.time()<=c.until_time then
+    self.confirm=nil
+    return true
+  end
+  self.confirm={what=what,name=name,until_time=util.time()+CONFIRM_SECONDS}
+  show_message(message)
+  return false
+end
+
+function projectmenu:save(name)
+  local ok,why=projectfile_.save(name)
+  if not ok then
+    show_message(why)
+    return
+  end
+  if self.after_save=="bundle" then
+    self.after_save=nil
+    self:bundle()
+    return
+  end
+  show_message("saved "..projectfile_.current)
+  back_to_project()
+end
+
+-- the saved project, zipped with its samples (in the background)
+function projectmenu:bundle()
+  local ok,why=bundle_.make(projectfile_.current)
+  if ok then
+    show_message("bundling "..projectfile_.current.."...",3)
+    back_to_project()
+  else
+    show_message(why)
+  end
+end
+
+function projectmenu:open_list(kind)
+  self.list_kind=kind
+  self.names=kind=="bundles" and bundle_.list() or projectfile_.list()
+  if #self.names==0 then
+    show_message(kind=="bundles" and "no bundles in data/zyxdrasil/bundles" or "no projects yet")
+    return
+  end
+  self.mode="list"
+  self.pick=1
+  for i,n in ipairs(self.names) do
+    if kind=="projects" and n==projectfile_.current then
+      self.pick=i
+    end
+  end
+  self.confirm=nil
+end
+
+function projectmenu:do_row()
+  local r=ROWS[self.row]
+  if bundle_.busy() and r.id~="quick" and r.id~="save_as" then
+    show_message("busy: "..bundle_.status())
+  elseif r.id=="make_bundle" then
+    if projectfile_.current~=nil then
+      local ok,why=projectfile_.save(projectfile_.current)
+      if ok then
+        self:bundle()
+      else
+        show_message(why)
+      end
+    else
+      -- not saved yet: a name first
+      self.mode="name"
+      self.text=""
+      self.after_save="bundle"
+    end
+  elseif r.id=="load_bundle" then
+    self:open_list("bundles")
+  elseif r.id=="quick" then
+    if projectfile_.current~=nil then
+      self:save(projectfile_.current)
+    else
+      self.mode="name"
+      self.text=""
+    end
+  elseif r.id=="save_as" then
+    self.mode="name"
+    self.text=projectfile_.current or ""
+    self.confirm=nil
+    self.after_save=nil
+  elseif r.id=="load" then
+    self:open_list("projects")
+  end
+end
+
+function projectmenu:keyboard(k,v)
+  if v==0 then
+    return
+  end
+  if self.mode=="name" then
+    local name=projectfile_.clean_name(self.text)
+    if k=="ENTER" and v==1 then
+      if name=="" then
+        show_message("type a name")
+      elseif name==projectfile_.current or not projectfile_.exists(name)
+        or self:confirmed("replace",name,"ENTER again: replace "..name) then
+        self:save(name)
+      end
+    elseif k=="ESC" and v==1 then
+      self.mode="menu"
+      self.after_save=nil
+    elseif k=="BACKSPACE" then
+      self.text=self.text:sub(1,-2)
+      self.confirm=nil
+    elseif v==1 then
+      local c=typed_char(k)
+      if c~=nil and #self.text<projectfile_.NAME_MAX then
+        self.text=self.text..c
+        self.confirm=nil
+      end
+    end
+  elseif self.mode=="list" then
+    if k=="PAGEUP" or k=="PAGEDOWN" then
+      if v==1 then
+        self.pick=util.clamp(self.pick+(k=="PAGEUP" and -PAGE_ROWS or PAGE_ROWS),1,#self.names)
+        self.confirm=nil
+      end
+    elseif k=="UP" then
+      self.pick=util.clamp(self.pick-1,1,#self.names)
+      self.confirm=nil
+    elseif k=="DOWN" then
+      self.pick=util.clamp(self.pick+1,1,#self.names)
+      self.confirm=nil
+    elseif (k=="ENTER" or k=="RIGHT") and v==1 then
+      local name=self.names[self.pick]
+      if name~=nil and self:confirmed("load",name,"ENTER again: load "..name) then
+        if self.list_kind=="bundles" then
+          local ok,why=bundle_.open(name)
+          if ok then
+            show_message("opening "..name.."...",3)
+            self.mode="menu"
+          else
+            show_message(why)
+          end
+        else
+          local ok,why=projectfile_.load(name)
+          if ok then
+            show_message(why~=nil and ("loaded "..name..", "..why) or ("loaded "..name),why~=nil and 4 or nil)
+            back_to_project()
+          else
+            show_message(why)
+          end
+        end
+      end
+    elseif (k=="ESC" or k=="BACKSPACE") and v==1 then
+      self.mode="menu"
+    end
+  else
+    local r=ROWS[self.row]
+    if k=="UP" then
+      self:select_row(-1)
+    elseif k=="DOWN" then
+      self:select_row(1)
+    elseif k=="PAGEUP" or k=="PAGEDOWN" then
+      if v==1 then
+        for i=1,PAGE_ROWS do self:select_row(k=="PAGEUP" and -1 or 1) end
+      end
+    elseif r.param~=nil and (k=="LEFT" or k=="RIGHT") then
+      self:change(r,k=="RIGHT" and 1 or -1)
+    elseif r.id~=nil and (k=="ENTER" or k=="RIGHT") and v==1 then
+      self:do_row()
+    end
+  end
+end
+
+function projectmenu:enc(k,d)
+  if k==2 and d~=0 then
+    self:keyboard(d>0 and "DOWN" or "UP",1)
+  elseif k==3 and d~=0 and self.mode=="menu" then
+    self:change(ROWS[self.row],d>0 and 1 or -1)
+  end
+end
+
+function projectmenu:key(k,z)
+  if z~=1 then
+    return
+  end
+  if k==3 then
+    self:keyboard("ENTER",1)
+  elseif k==2 then
+    if self.mode~="menu" then
+      self.mode="menu"
+    end
+  end
+end
+
+function projectmenu:help_rows()
+  return help_.project_menu_rows(),"HELP project settings"
+end
+
+local function draw_row(i,y,label,value,selected,dim)
+  if selected then
+    screen.level(look.row_bg)
+    screen.rect(0,y-6,128,8)
+    screen.fill()
+  end
+  screen.level(dim and (selected and look.off_selected or look.off) or (selected and look.selected or look.text))
+  screen.move(4,y)
+  screen.text(label)
+  if value~=nil then
+    screen.move(127,y)
+    screen.text_right(value)
+  end
+end
+
+function projectmenu:redraw()
+  screen.level(look.bar)
+  screen.rect(0,0,128,7)
+  screen.fill()
+  screen.level(look.bar_text)
+  screen.move(1,6)
+  local title="PROJECT"
+  if self.mode=="name" then
+    title=self.after_save=="bundle" and "BUNDLE: NAME" or "SAVE AS"
+  elseif self.mode=="list" then
+    title=self.list_kind=="bundles" and "LOAD BUNDLE" or "LOAD"
+  end
+  screen.text(title)
+  screen.move(127,6)
+  screen.text_right(bundle_.status() or projectfile_.current or "not saved")
+
+  if self.mode=="name" then
+    screen.level(look.text)
+    screen.move(4,20)
+    screen.text("name")
+    screen.level(look.selected)
+    screen.move(4,32)
+    local blink=math.floor(util.time()*2)%2==0
+    screen.text(self.text..(blink and "_" or ""))
+    screen.level(look.text)
+    screen.move(64,50)
+    screen.text_center("letters, 0-9, - and _")
+    screen.move(64,60)
+    screen.text_center("ENTER: save  ESC: back")
+  elseif self.mode=="list" then
+    local top=util.clamp(self.pick-math.floor(VISIBLE/2),1,math.max(1,#self.names-VISIBLE+1))
+    for i=top,math.min(#self.names,top+VISIBLE-1) do
+      local name=self.names[i]
+      local label=self.list_kind=="bundles" and name:gsub("%.zip$","") or name
+      local value=self.list_kind=="projects" and name==projectfile_.current and "current" or nil
+      draw_row(i,8*(i-top+1)+8,label,value,i==self.pick,false)
+    end
+  else
+    for i=self.top,math.min(#ROWS,self.top+VISIBLE-1) do
+      local r=ROWS[i]
+      local y=8*(i-self.top+1)+8
+      if r.heading~=nil then
+        screen.level(look.label)
+        screen.move(1,y)
+        screen.text(r.heading)
+        local x=screen.text_extents(r.heading)+4
+        screen.rect(x,y-3,127-x,1)
+        screen.fill()
+      else
+        local value=nil
+        if r.id=="quick" then
+          value=projectfile_.current or "asks a name"
+        elseif r.id=="make_bundle" and bundle_.busy() then
+          value=bundle_.status()
+        elseif r.param~=nil then
+          value=params:string(r.param)
+        end
+        draw_row(i,y,r.label,value,i==self.row,bundle_.busy() and (r.id=="make_bundle" or r.id=="load_bundle" or r.id=="load"))
+      end
+    end
+  end
+end
+
+return projectmenu

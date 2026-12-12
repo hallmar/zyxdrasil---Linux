@@ -3,7 +3,7 @@
  *
  * the Zyxdrasil window: the screen on the left, as large as the window allows, and a narrow
  * column of quiet controls on its right: K1-K3 and E1-E3, the toggles (GRID ARC KEYS CROW,
- * MIC, MAIDEN), the OUT level, MUTE and the look switch (NORNS | TERM). two looks, the same
+ * MIC), the OUT level, MUTE and the look switch (NORNS | TERM). two looks, the same
  * layout and hit areas:
  *   NORNS: dark and flat, greys and one muted accent, no gradients, bevels or glow;
  *   TERM:  a terminal: the screen as phosphor (green, amber or modern), an optional glow,
@@ -29,8 +29,8 @@ extern "C" {
 #define SKIN_MARGIN 0 // the layout has its own padding
 
 // controls: 1-3 = K1-K3, 4-6 = E1-E3, then the toggles in the column (MIC: the input, GRID
-// ARC KEYS CROW: the virtual device windows, MAIDEN: opens it), the OUT level and MUTE.
-// (7-10 were the menu page buttons: K1 opens the menu now, as on a norns)
+// ARC KEYS CROW: the virtual device windows), the OUT level and MUTE.
+// (7-10 were the menu page buttons: K1 opens the menu now, as on a norns; 16 was MAIDEN)
 enum {
     SKIN_NONE = 0,
     SKIN_K1 = 1,
@@ -42,7 +42,6 @@ enum {
     SKIN_ARC = 13,
     SKIN_KEYS = 14,
     SKIN_CROW = 15,
-    SKIN_MAIDEN = 16,
     SKIN_FADER = 18, // norns' output level
     SKIN_MUTE = 19,  // output off and back
     SKIN_LOOK_NORNS = 20, // the look switch, under MUTE

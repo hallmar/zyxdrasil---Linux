@@ -3,7 +3,7 @@
 #   linux/tests/run.sh
 # needs: a C compiler, pkg-config, lua5.3 (with liblua5.3-dev), libcairo2-dev and
 # libsamplerate0-dev, libudev-dev. the grid test also needs libmonome (linux/setup-deps.sh installs it),
-# the CLAP and ws_origin tests the build (linux/build.sh): each is skipped without it.
+# the CLAP test the build (linux/build.sh), the Zyxdrasil build go: each is skipped without it.
 # CI runs this too (.github/workflows/linux-test.yml).
 
 set -u
@@ -68,12 +68,18 @@ else
     echo "  skip  plugin_clap          (no build/plugin/Zyxdrasil.clap)"
 fi
 
-echo "network:"
-# the REPL websockets refuse web pages other than maiden (needs the built ws-wrapper)
-if [ -x build/ws-wrapper/ws-wrapper ]; then
-    run ws_origin python3 linux/tests/ws_origin_test.py build/ws-wrapper/ws-wrapper
+echo "zyxdrasil:"
+# the import from a Zyxdrasil checkout, and the oscnotify wrapper
+run zyxdrasil_ship bash linux/tests/zyxdrasil_ship_test.sh
+# the shipped script's programs, built (needs go, and the Go modules: the module proxy or Go's
+# cache)
+if command -v go >/dev/null; then
+    run zyxdrasil_build bash -c 'linux/build-zyxdrasil.sh "$1/zyxdrasil" &&
+        for h in aubiogo/aubiogo acrostic/acrostic oscconnect/oscconnect osccpu/osccpu oscnotify/oscnotify oscnotify/oscnotify.bin; do
+            [ -x "$1/zyxdrasil/lib/$h" ] || { echo "no $h"; exit 1; }
+        done && echo "5 programs and the oscnotify wrapper"' _ "$T"
 else
-    echo "  skip  ws_origin            (no build/ws-wrapper/ws-wrapper)"
+    echo "  skip  zyxdrasil_build      (no go)"
 fi
 
 echo "lua:"

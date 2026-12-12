@@ -4,7 +4,8 @@ This repository is the framework that runs Zyxdrasil on a Linux computer, on the
 engine. It was built and tested on Linux Mint 22 (Ubuntu noble), x86_64, with PipeWire. It
 gives you a window with the screen, keys and encoders, a virtual grid, arc, MIDI keyboard and
 crow, and the MIC / SYS / OFF input switch, plus the norns engine (matron, crone, softcut,
-SuperCollider), maiden, and a VST3 / CLAP / LV2 plugin that puts Zyxdrasil into a DAW track.
+SuperCollider), the Zyxdrasil script itself, and a VST3 / CLAP / LV2 plugin that puts
+Zyxdrasil into a DAW track.
 
 ## Install a release
 
@@ -30,18 +31,18 @@ with `linux/install.sh` (`linux/install.sh --uninstall`), or the DAW finds Zyxdr
 
 ```
 linux/setup-deps.sh            # apt packages (sudo), submodules, waf 2.1, libmonome
-linux/setup-deps.sh --maiden   # the same, plus maiden (go, node 16)
-linux/build.sh                 # waf configure (the first time), build, then the plugins
+linux/build.sh                 # waf configure (the first time), build, the plugins, then
+                               # Zyxdrasil with its programs (build/zyxdrasil)
 linux/install.sh               # plugins to ~/.vst3 ~/.clap ~/.lv2, plus a menu launcher
 ```
 
 `setup-deps.sh` installs the build packages, SuperCollider, `jackd2` and `pipewire-jack`.
 Pass `--no-apt` to skip apt. waf goes into `deps/linux`, because the waf bundled with the
-repo does not run on Python 3.12. The libmonome and maiden versions are pinned at the top of
+repo does not run on Python 3.12. The libmonome version is pinned at the top of
 `linux/setup-deps.sh`.
 
 `setup-deps.sh` also installs the programs Zyxdrasil calls: `aubio-tools`, `sox` and
-audiowaveform, and `golang-go`, which builds maiden. Ubuntu has no audiowaveform package,
+audiowaveform, and `golang-go`, which builds Zyxdrasil's programs. Ubuntu has no audiowaveform package,
 and BBC's release page has no Ubuntu 24.04 build, so setup-deps installs BBC's Debian 13
 `.deb` (pinned, checked with sha256). That build uses the same library versions as Ubuntu 24.04.
 
@@ -56,14 +57,20 @@ SSD1322 OLED, the battery and i2c).
 ## Run
 
 ```
-linux/zyxdrasil.sh              # maiden at http://127.0.0.1:5000/maiden, if installed
+linux/zyxdrasil.sh              # logs in ~/zyxdrasil/norns.log and sclang.log
 linux/zyxdrasil.sh --terminal   # matron's REPL and log in this terminal
 ```
 
 Zyxdrasil's home is `~/zyxdrasil`; set `NORNS_HOME` to use another folder. Inside it, the
 norns engine sees the same layout as `/home/we` on a norns: `norns` (a link to this repository, made on
-the first start), `dust`, `matronrc.lua` and the logs (`norns.log`, `maiden.log`,
-`plugin_bridge.log`).
+the first start), `dust`, `matronrc.lua` and the logs (`norns.log`, `sclang.log`,
+`plugin_bridge.log`; the previous run's as `norns.log.1` and `sclang.log.1`). There is no
+REPL besides `--terminal`'s, and nothing to open in a browser.
+
+`dust/code/zyxdrasil` is a link to the Zyxdrasil this framework ships: `build/zyxdrasil` in
+a checkout, `/opt/zyxdrasil/zyxdrasil` (read-only) from the package. A folder found there
+instead (a copy from before) is moved to `~/zyxdrasil/zyxdrasil-old-<date>`, out of `dust`,
+so SuperCollider doesn't compile its engine twice.
 
 SYSTEM > RESTART and SYSTEM > AUDIO restart norns, and SLEEP quits it.
 
@@ -89,7 +96,6 @@ the knobs:
 |---|---|
 | MIC | what norns' input hears, in turn: **MIC** the desktop's default input (microphone or interface), **SYS** the sound of every other app (a video in the browser, a synth), **OFF** nothing. SYS needs no loopback driver: norns links the other apps' PipeWire streams to its input. They still play through the speakers as usual, so norns' monitor of them goes to TAPE only. The choice is kept for the next start |
 | GRID, ARC, KEYS, CROW | open or close a virtual device in a window of its own (also F6, F8, F7, F9). Scripts see them as a real grid, arc, MIDI device ("virtual") and crow |
-| MAIDEN | open maiden in the browser |
 | OUT, MUTE | the output level, as on the MIX page |
 | NORNS, TERM | the window's look (below) |
 
@@ -158,28 +164,37 @@ and MIDI to norns, and norns' output comes back into the track. Use it like this
 - **MIDI:** the track's MIDI reaches scripts as the MIDI device "virtual". The bridge
   subscribes the ALSA sequencer port "Zyxdrasil plugin:DAW" to norns' virtual port.
 
-## zyxdrasil on the first start
+## The Zyxdrasil script
 
-On the very first start, `zyxdrasil.sh` installs the scripts listed in
-[linux/first-start-scripts](linux/first-start-scripts), for now
-[zyxdrasil](https://github.com/hallmar/zyxdrasil). It does what typing
-`;install https://github.com/hallmar/zyxdrasil` in maiden does: maiden clones the repository
-into `~/zyxdrasil/dust/code`, so it always gets the newest version, and maiden can update it
-later from its project list. This happens before SuperCollider starts, so the script's engine
-is there right away.
+The script is part of this repository: [zyxdrasil/](zyxdrasil) is a copy of
+[hallmar/zyxdrasil](https://github.com/hallmar/zyxdrasil), exactly as it runs on a norns.
+Don't edit it here; change Zyxdrasil, commit there, and copy it again:
 
-Each script is installed once. `~/zyxdrasil/.zyxdrasil-first-start` lists the ones done, so a
-script you remove stays removed, and one already in `dust/code` is left as it is. Without a
-network connection the start goes on without it, and it is tried again on the next start.
+```
+linux/import-zyxdrasil.sh ../zyxdrasil   # your Zyxdrasil checkout: its last commit
+linux/build.sh                           # or just linux/build-zyxdrasil.sh
+git add -A zyxdrasil && git commit       # then a release
+```
 
-The package doesn't contain the script, so a new zyxdrasil needs no new framework release. It
-does contain audiowaveform, which zyxdrasil draws its waveforms with (Ubuntu has no package of
-it), in `/opt/zyxdrasil/bin`; an audiowaveform installed on the system is used first.
+The import:
+- copies the last commit: only files git tracks, never local leftovers. Uncommitted changes
+  stay behind (it says so).
+- leaves out what [linux/zyxdrasil-ignore.txt](linux/zyxdrasil-ignore.txt) lists: the
+  norns' installer (`lib/install.sh`) and every prebuilt program;
+- stops if another program would come along, and replaces `zyxdrasil/` as a whole;
+- records the commit in `zyxdrasil/.source`.
 
-zyxdrasil's other helpers (auto slices, the CPU meter, reloading pages) are Go programs.
-zyxdrasil's repository has them built for the norns' ARM chip and for a PC
-(`lib/<helper>/<helper>.x86_64`, made by its `lib/build-pc.sh`), and uses the one that runs.
-Auto slices also need `aubioonset`, from `aubio-tools`, which the package depends on.
+On a norns, Zyxdrasil's installer downloads what it needs. Here the framework provides it:
+- **its programs** (auto slices, the CPU meter, the peer link, reloading pages):
+  `linux/build-zyxdrasil.sh` builds `aubiogo`, `acrostic`, `oscconnect`, `osccpu` and
+  `oscnotify` from their Go source in the copy, into `build/zyxdrasil/lib/<name>/<name>`,
+  where Zyxdrasil looks for them. `oscnotify` gets a small wrapper: `run.sh` gives it the
+  norns' paths (`/home/we/...`), which the wrapper turns into this home's. (Lua's own
+  `/home/we` paths are handled by `lua/core/virtual_home.lua`, and `require("cjson")` gets
+  the cjson built into matron.)
+- **audiowaveform**, which Zyxdrasil draws its waveforms with (Ubuntu has no package of it),
+  in `/opt/zyxdrasil/bin`; an audiowaveform installed on the system is used first.
+- **aubio** (`aubioonset`, for auto slices) and **sox**, from Ubuntu (package dependencies).
 
 ## Making a release
 
@@ -193,8 +208,9 @@ The version is `linux/VERSION`; the plugin reports the same one. The script conf
 builds again, then packs the files. Binaries are stripped and carry no build paths: the
 script stops if any file contains the checkout's path or your home folder. Package
 dependencies come from the libraries the binaries load. A library it doesn't know stops
-the script; add it to `PKG_OF`. maiden comes from `~/zyxdrasil/maiden`
-(`linux/setup-deps.sh --maiden`) and is always included: it fetches and updates Zyxdrasil.
+the script; add it to `PKG_OF`. Zyxdrasil goes in as built (`build/zyxdrasil`, which must
+be from the copy in `zyxdrasil/` as it is), read-only in `/opt/zyxdrasil/zyxdrasil`; the
+licences of its Go modules go into `/usr/share/doc/zyxdrasil/licenses`.
 
 The usual way is GitHub Actions: [.github/workflows/linux-release.yml](.github/workflows/linux-release.yml)
 builds on a clean Ubuntu 24.04. Pushing a tag `v<version>` that matches `linux/VERSION`
@@ -213,7 +229,7 @@ linux/tests/run.sh
 
 runs every test that needs no running Zyxdrasil: the window's drawing and keys, the
 virtual grid, arc and crow, importing into dust, the plugin adapter, the Zyxdrasil-only
-lock, the menus and norns' own lua tests. CI runs it on every push. Each test also says in
+lock, the menus, norns' own lua tests, and the import and build of the Zyxdrasil script. CI runs it on every push. Each test also says in
 its first lines how to run it alone.
 
 ## Hardware
@@ -241,7 +257,7 @@ TERM without glow, with the whole screen changing in full screen: 12 %.
 
 Most of the memory is matron with softcut's sample buffers (280 MB) and sclang (130 MB).
 The release is built for any 64-bit PC: `make-release.sh` stops if a binary uses AVX, or
-if maiden is not built for the x86-64 baseline (`GOAMD64=v1`).
+if Zyxdrasil's programs are not built for the x86-64 baseline (`GOAMD64=v1`).
 
 ## Names
 

@@ -13,11 +13,10 @@ cd /tmp && curl -fLO https://github.com/hallmar/zyxdrasil---Linux/releases/lates
 Then start **Zyxdrasil** from the menu, or run `zyxdrasil` in a terminal. Your projects and
 samples are kept in `~/zyxdrasil`.
 
-**The Zyxdrasil script** is fetched from its own repository
-(https://github.com/hallmar/zyxdrasil) on the first start, so you always get its newest
-version. Update it later from maiden (http://127.0.0.1:5000/maiden). This package is the
-framework it runs on; a new script version never needs a new package. The package brings
-audiowaveform, which Zyxdrasil draws its waveforms with, and aubio for its auto slices.
+**The Zyxdrasil script** (https://github.com/hallmar/zyxdrasil) comes in the package, with
+its programs built from their source: a new version of Zyxdrasil comes with a new package.
+The app never downloads anything. The package also brings audiowaveform, which Zyxdrasil
+draws its waveforms with, and aubio for its auto slices.
 
 **The window** has the screen, the keys and encoders, a virtual grid, arc, MIDI keyboard and
 crow, and MIC / SYS / OFF: record the microphone or interface, or the sound of every other

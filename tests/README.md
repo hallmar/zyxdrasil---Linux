@@ -1,6 +1,6 @@
 # norns c/c++ testing
 
-a shared test infrastructure for matron, crone, ws-wrapper, maiden-repl, etc.
+a shared test infrastructure for matron, crone, etc.
 
 discovery, build, and execution of c/c++ tests across all of norns components.
 
@@ -23,7 +23,7 @@ this is an example layout for the `tests/` directory structure to illustrate the
 tests/
   common/
     test_main.cpp          # doctest main (shared across all tests)
-  <proj>/                  # matron, crone, ws-wrapper, maiden-repl, etc.
+  <proj>/                  # matron, crone, etc.
     test_*.cpp             # project-root tests (auto-map to src/*.{c,cpp})
     common/                # optional: helper files and stubs (auto-included)
       helpers.{c,cpp}

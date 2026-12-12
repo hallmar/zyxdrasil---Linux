@@ -1,6 +1,7 @@
 #!/bin/bash
 # build.sh: build Zyxdrasil for linux: norns, the plugin bridge (waf; configure when
-# needed) and the plugin (VST3, CLAP, LV2; DPF's make). see readme-linux.md.
+# needed), the plugin (VST3, CLAP, LV2; DPF's make), and the Zyxdrasil script with its
+# programs (linux/build-zyxdrasil.sh, into build/zyxdrasil). see readme-linux.md.
 #
 # usage: linux/build.sh [configure]   (configure: configure again first)
 
@@ -17,4 +18,5 @@ if [ "${1:-}" = "configure" ] || [ ! -f build/c4che/_cache.py ]; then
 fi
 python3 "$WAF" -j "$(nproc)"
 make -C linux/plugin -j "$(nproc)"
+"$REPO/linux/build-zyxdrasil.sh"
 echo "build.sh: done. run: linux/zyxdrasil.sh   plugin: linux/install.sh"

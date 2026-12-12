@@ -6,18 +6,16 @@
 #     norns links, SuperCollider with sc3-plugins, PipeWire's jack library
 #   - waf 2.1 (the bundled waf 2.0 needs python's removed `imp` module) in deps/linux/bin
 #   - libmonome (not packaged), if it is not installed yet: into /usr/local
-#   - with --maiden: maiden (the web editor, REPLs), into <norns home>/maiden, patched to
-#     listen on 127.0.0.1 only and to install nothing but zyxdrasil (no script catalog); needs go (apt) and node 16 (downloaded, pinned by sha256)
 #   - the submodules (DPF for the plugin, softcut, link, ...)
-#   - for scripts that call helper programs (zyxdrasil: waveforms, auto slices, cpu meter):
-#     aubio-tools, sox and go (apt), audiowaveform (BBC's .deb, checked); linux/build.sh then
-#     builds the scripts' Go helpers for this computer
+#   - for Zyxdrasil's programs (waveforms, auto slices, cpu meter, live reload): aubio-tools,
+#     sox and go (apt), audiowaveform (BBC's .deb, checked); linux/build.sh then builds
+#     Zyxdrasil's Go programs for this computer (linux/build-zyxdrasil.sh)
 #
-# usage: linux/setup-deps.sh [--maiden] [--no-apt]
+# usage: linux/setup-deps.sh [--no-apt]
 
 set -eu
 # as yourself: it asks for your password (sudo) only for apt and /usr/local. run as root, it
-# leaves the checkout's files (submodules, deps/) owned by root and maiden in /root/norns
+# leaves the checkout's files (submodules, deps/) owned by root
 if [ "$(id -u)" -eq 0 ]; then
     echo "setup-deps.sh: run it as yourself, without sudo (it asks for your password when it needs to)"
     exit 1
@@ -25,16 +23,13 @@ fi
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DEPS="$REPO/deps/linux"
 SRC="$DEPS/src"
-NORNS_HOME="${NORNS_HOME:-$HOME/zyxdrasil}"
 J=$(nproc)
 
-MAIDEN=0
 APT=1
 for a in "$@"; do
     case "$a" in
-    --maiden) MAIDEN=1 ;;
     --no-apt) APT=0 ;;
-    *) echo "usage: $0 [--maiden] [--no-apt]"; exit 1 ;;
+    *) echo "usage: $0 [--no-apt]"; exit 1 ;;
     esac
 done
 
@@ -42,13 +37,6 @@ done
 WAF_VERSION=2.1.9
 WAF_SHA256=e235eeac6d34f039834e355a738298416a92a17defd1b6e1eae48488ba4a6864 # waf-2.1.9
 LIBMONOME_COMMIT=9055ea22fd824839be821c10f6e9b13e9d2aa3cd
-MAIDEN_COMMIT=2e64f7d59284962ac68055dd556e3fd8515462f8
-# maiden's web app (react-scripts 1.x) needs the node its own tooling pins
-NODE_VERSION=v16.20.2
-# node's tarballs, pinned: from nodejs.org/dist/v16.20.2/SHASUMS256.txt, whose signature checks
-# against node's release keys (github.com/nodejs/release-keys), key 890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4
-NODE_SHA256_x64=874463523f26ed528634580247f403d200ba17a31adf2de98a7b124c6eb33d87
-NODE_SHA256_arm64=e88d86154d1ce53dc52fd74d79d4bfdf0b05f58c0bb2639adfa36e9378b770c4
 
 mkdir -p "$DEPS/bin" "$SRC"
 
@@ -134,44 +122,6 @@ else
     python3 ./waf -j "$J"
     sudo python3 ./waf install
     sudo ldconfig
-fi
-
-if [ $MAIDEN -eq 1 ]; then
-    echo "== maiden"
-    M="$NORNS_HOME/maiden"
-    if [ ! -x "$M/maiden" ]; then
-        cd "$SRC"
-        if [ ! -x node16/bin/node ]; then
-            case "$(uname -m)" in aarch64) NODE_ARCH=arm64 ;; *) NODE_ARCH=x64 ;; esac
-            F="node-$NODE_VERSION-linux-$NODE_ARCH.tar.xz"
-            SUM_VAR="NODE_SHA256_$NODE_ARCH"
-            curl -sSfLO "https://nodejs.org/dist/$NODE_VERSION/$F"
-            echo "${!SUM_VAR}  $F" | sha256sum -c - || { rm -f "$F"; exit 1; }
-            mkdir -p node16 && tar xJf "$F" -C node16 --strip-components 1 && rm "$F"
-        fi
-        [ -d maiden ] || clone_at https://github.com/monome/maiden.git maiden "$MAIDEN_COMMIT"
-        # a patch to maiden: applied once; one that is neither applied nor applies stops here
-        maiden_patch() {
-            local p="$REPO/linux/patches/$1"
-            if git -C maiden apply --reverse --check "$p" 2>/dev/null; then
-                return 0
-            fi
-            git -C maiden apply "$p" || { echo "setup-deps.sh: $1 does not apply to maiden $MAIDEN_COMMIT"; exit 1; }
-        }
-        # --host: listen on 127.0.0.1 only (maiden edits files and fronts code-running REPLs)
-        maiden_patch maiden-host-flag.patch
-        # only zyxdrasil can be installed (updates still work); no script catalog downloads
-        maiden_patch maiden-lock.patch
-        # no web page but maiden's own may use its API: other sites and DNS rebinding refused
-        maiden_patch maiden-page-only.patch
-        (cd maiden && GOFLAGS=-mod=mod go build -trimpath -ldflags="-X github.com/monome/maiden/cmd.version=$(git describe --tags 2>/dev/null || echo head)-linux" -o maiden .)
-        (cd maiden/web && PATH="$SRC/node16/bin:$PATH" npx -y yarn@1.22.22 install --frozen-lockfile &&
-            PATH="$SRC/node16/bin:$PATH" npx -y yarn@1.22.22 build)
-        mkdir -p "$M/app"
-        cp maiden/maiden maiden/maiden.yaml "$M/"
-        rm -rf "$M/app/build" && cp -R maiden/web/build "$M/app/"
-        # no catalog sources: the script catalog is off (maiden-lock.patch)
-    fi
 fi
 
 echo "== done. build: $REPO/linux/build.sh"

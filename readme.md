@@ -3,13 +3,14 @@
 **The framework that runs [Zyxdrasil](https://github.com/hallmar/zyxdrasil) on Linux.**
 Zyxdrasil is a tracker for the norns sound computer. This repository is everything it
 needs to run on a Linux PC: the norns engine underneath (matron, crone, softcut,
-SuperCollider), maiden, and a window with the screen, keys and encoders. It runs Zyxdrasil
-and nothing else.
+SuperCollider), and a window with the screen, keys and encoders. It runs Zyxdrasil and
+nothing else.
 
-The Zyxdrasil script is not part of this repository. On the first start it is fetched from
-its own repository, [hallmar/zyxdrasil](https://github.com/hallmar/zyxdrasil), and later
-updates come from there too, through maiden. A new Zyxdrasil never needs a new release of
-this framework.
+The Zyxdrasil script comes with it: [zyxdrasil/](zyxdrasil) is a copy of
+[hallmar/zyxdrasil](https://github.com/hallmar/zyxdrasil), made by
+`linux/import-zyxdrasil.sh` (see [readme-linux.md](readme-linux.md)). The app never
+downloads anything; a new version of Zyxdrasil comes with a new release of this framework.
+[SECURITY.md](SECURITY.md) has what the app does on your network.
 
 **Support:** ask in the [GitHub issues](../../issues) here for the framework, and at
 [hallmar/zyxdrasil](https://github.com/hallmar/zyxdrasil) for the script. Not on lines or
@@ -35,8 +36,8 @@ For a grid, arc or crow over USB, add yourself to two groups once, then log out 
 sudo usermod -aG dialout,input $USER
 ```
 
-- **Update the script:** in maiden (http://127.0.0.1:5000/maiden), from its project list.
-- **Update the framework:** run the install line again.
+- **Update:** run the install line again. It brings the newest Zyxdrasil and the framework
+  together.
 - **Remove:** `sudo apt remove zyxdrasil`. Your projects and samples in `~/zyxdrasil` stay.
 
 ## What you get
@@ -70,7 +71,6 @@ own license. `/usr/share/doc/zyxdrasil/copyright` lists them.
   [readme-norns.md](readme-norns.md).
 - **[Verdandi](https://github.com/ha1dcre/verdandi)**, the macOS port of norns, by its
   contributors. The desktop window, the virtual devices and the plugin began there.
-- **Skuld**, the Linux port of Verdandi, which this framework is built from.
 - **[Zyxdrasil](https://github.com/hallmar/zyxdrasil)** and its authors.
 - [SuperCollider](https://supercollider.github.io), [DPF](https://github.com/DISTRHO/DPF),
   [libmonome](https://github.com/monome/libmonome) and

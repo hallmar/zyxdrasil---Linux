@@ -1,7 +1,8 @@
 name: linux test
 
 # the tests that need no build of Zyxdrasil (linux/tests/run.sh): the window's drawing and
-# keys, the virtual crow, the Zyxdrasil-only lock, the menus and norns' own lua tests.
+# keys, the virtual crow, the Zyxdrasil-only lock, the menus, norns' own lua tests, and the
+# import and build of the shipped Zyxdrasil script (its Go programs: golang-go).
 # actions are pinned by commit (the tag in the comment).
 
 on:
@@ -23,7 +24,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y build-essential pkg-config lua5.3 liblua5.3-dev \
-            libcairo2-dev libsamplerate0-dev libudev-dev
+            libcairo2-dev libsamplerate0-dev libudev-dev golang-go
 
       - name: tests
         run: linux/tests/run.sh

@@ -6,7 +6,7 @@
  *    from dust/audio/mac (the originals stay where they are; deleting a link loses nothing),
  *    or copied into dust/audio
  *  - a script folder (a .lua file at its top) is copied to dust/code, a lone .lua file to
- *    dust/code/<name>: scripts belong to norns (maiden updates them, norns resumes them)
+ *    dust/code/<name>: scripts belong to norns (the package ships Zyxdrasil, norns resumes it)
  * nothing is overwritten: a name already there gets " 2", " 3" ... before the extension. a
  * link that is already there for the same original is used again; links whose original is
  * gone are removed.

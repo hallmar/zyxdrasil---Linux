@@ -1,13 +1,14 @@
 #!/bin/bash
-# Zyxdrasil on a linux computer: its norns engine (matron, crone, sclang), maiden and the
-# plugin bridge, with HOME set to Zyxdrasil's home. see readme-linux.md.
+# Zyxdrasil on a linux computer: its norns engine (matron, crone, sclang) and the plugin
+# bridge, with HOME set to Zyxdrasil's home. see readme-linux.md.
 #
 # layout of the home (inside it the same as /home/we on a norns, which the engine expects):
 #   <home>/norns          this framework's tree (a link to it, made on first start)
-#   <home>/dust           dust/code/zyxdrasil (the script), audio, data
+#   <home>/dust           audio, data, and code/zyxdrasil: a link to the Zyxdrasil script this
+#                         framework ships (read-only in the package, see linux/build-zyxdrasil.sh)
 #   <home>/matronrc.lua   written on first start (the window)
 #   <home>/.config/SuperCollider/sclang_conf.yaml   written on first start
-#   <home>/maiden         maiden (web editor, REPLs), if installed
+#   <home>/norns.log, sclang.log   the logs (the previous run's: norns.log.1, sclang.log.1)
 #
 # the home is $NORNS_HOME, ~/zyxdrasil if not set.
 #
@@ -19,10 +20,9 @@
 # ALSA itself (the card is then norns' alone; device in NORNS_JACK_DEVICE, default hw:0).
 #
 # usage: linux/zyxdrasil.sh [--terminal]
-#   default: like the device, matron and sclang REPLs are websockets (127.0.0.1:5555/5556)
-#            used by maiden at http://127.0.0.1:5000/maiden; matron logs to norns.log
+#   default: matron logs to norns.log, sclang to sclang.log (no REPL)
 #   --terminal: matron's lua REPL and log are this terminal
-#   everything listens on 127.0.0.1 only: these REPLs run arbitrary code.
+# what listens on the network, and why: SECURITY.md.
 
 set -u
 
@@ -35,15 +35,18 @@ mkdir -p "$NORNS_HOME"
 NORNS_HOME="$(cd "$NORNS_HOME" && pwd)"
 
 # installed from the package (linux/make-release.sh): the tree is /opt/zyxdrasil/norns, with
-# libmonome in /opt/zyxdrasil/lib, maiden in /opt/zyxdrasil/maiden and audiowaveform (scripts draw
-# waveforms with it; Ubuntu has no package of it) in /opt/zyxdrasil/bin: last in PATH, so an
-# audiowaveform of the system's own comes first
+# the Zyxdrasil script in /opt/zyxdrasil/zyxdrasil, libmonome in /opt/zyxdrasil/lib and
+# audiowaveform (Zyxdrasil draws waveforms with it; Ubuntu has no package of it) in
+# /opt/zyxdrasil/bin: last in PATH, so an audiowaveform of the system's own comes first
 PACKAGED=0
 if [ -f "$REPO/linux/packaged" ]; then
     PACKAGED=1
     PKG_ROOT="$(dirname "$REPO")"
     export LD_LIBRARY_PATH="$PKG_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export PATH="${PATH:+$PATH:}$PKG_ROOT/bin"
+    SCRIPT="$PKG_ROOT/zyxdrasil"
+else
+    SCRIPT="$REPO/build/zyxdrasil"
 fi
 
 # the lua core and sclang find norns at $HOME/norns: a link to this tree. a link to another
@@ -67,7 +70,10 @@ if [ ! -x "$NORNS_BIN" ]; then
     echo "zyxdrasil: no norns binary, run linux/build.sh first"
     exit 1
 fi
-WS="$REPO/build/ws-wrapper/ws-wrapper"
+if [ ! -f "$SCRIPT/zyxdrasil.lua" ]; then
+    echo "zyxdrasil: no Zyxdrasil script in $SCRIPT, run linux/build.sh first"
+    exit 1
+fi
 
 export HOME="$NORNS_HOME"
 # we start (or join) the jack server ourselves; clients must not autostart a second one
@@ -89,44 +95,20 @@ cd "$NORNS_HOME"
 
 mkdir -p dust/code dust/audio dust/data
 
-# maiden (the web editor): from the package, or what linux/setup-deps.sh --maiden built
-if [ $PACKAGED -eq 1 ]; then
-    MAIDEN="${NORNS_MAIDEN:-$PKG_ROOT/maiden}"
+# the script: dust/code/zyxdrasil is a link to the one this framework ships (the package's,
+# or this checkout's build). a folder there (a clone from before) is moved out of dust, so
+# that SuperCollider doesn't compile its engine twice; nothing in it is deleted
+LINK="dust/code/zyxdrasil"
+if [ -L "$LINK" ]; then
+    [ "$(readlink "$LINK")" = "$SCRIPT" ] || ln -sfn "$SCRIPT" "$LINK"
 else
-    MAIDEN="${NORNS_MAIDEN:-$NORNS_HOME/maiden}"
+    if [ -e "$LINK" ]; then
+        old="$NORNS_HOME/zyxdrasil-old-$(date +%Y%m%d-%H%M%S)"
+        mv "$LINK" "$old"
+        echo "zyxdrasil: $NORNS_HOME/$LINK was a folder: moved to $old (Zyxdrasil comes with the app now)"
+    fi
+    ln -s "$SCRIPT" "$LINK"
 fi
-
-# the scripts linux/first-start-scripts lists (zyxdrasil) are installed on the very first
-# start, as maiden's ;install <url> does: cloned into dust/code, so maiden can update them.
-# each one once: .zyxdrasil-first-start lists those done, so a script you remove stays removed.
-# when it can't be installed (offline), it is tried again on the next start. before sclang
-# starts, so the script's engine is there when SuperCollider compiles dust
-FIRST_START_SCRIPTS="$REPO/linux/first-start-scripts"
-FIRST_START_DONE="$NORNS_HOME/.zyxdrasil-first-start"
-install_first_start_scripts() {
-    local url name
-    [ -f "$FIRST_START_SCRIPTS" ] && [ -x "$MAIDEN/maiden" ] || return 0
-    while read -r url; do
-        case "$url" in "" | "#"*) continue ;; esac
-        grep -qxF "$url" "$FIRST_START_DONE" 2> /dev/null && continue
-        name="$(basename "${url%.git}")"
-        if [ -e "dust/code/$name" ]; then
-            # there already (installed before, or a copy of your own)
-            echo "$url" >> "$FIRST_START_DONE"
-            continue
-        fi
-        echo "zyxdrasil: installing $name ($url)"
-        if (cd "$MAIDEN" && timeout 300 ./maiden project install "$url") >> "$NORNS_HOME/maiden.log" 2>&1 &&
-            [ -d "dust/code/$name/.git" ]; then
-            echo "$url" >> "$FIRST_START_DONE"
-        else
-            # a half clone would stop the next try (maiden installs into a new folder only)
-            rm -rf "dust/code/$name"
-            echo "zyxdrasil: $name could not be installed (offline?), trying again on the next start"
-        fi
-    done < "$FIRST_START_SCRIPTS"
-}
-install_first_start_scripts
 # the norns release this is (update/version.txt): scripts check it (norns.version.update)
 if [ -f "$REPO/update/version.txt" ] && ! cmp -s "$REPO/update/version.txt" version.txt; then
     cp "$REPO/update/version.txt" version.txt
@@ -156,7 +138,7 @@ postInlineWarnings: false
 EOF
 fi
 
-# one norns at a time: a second one finds the OSC / REPL ports taken
+# one norns at a time: a second one finds the OSC ports taken
 if pgrep -x norns >/dev/null; then
     echo "zyxdrasil: Zyxdrasil is already running (close its window first)"
     exit 1
@@ -165,7 +147,7 @@ fi
 # processes we started
 PIDS=""
 
-# a process and everything below it (ws-wrapper -> sclang -> scsynth), children first.
+# a process and everything below it (sclang -> scsynth), children first.
 # by parent pid, so a SuperCollider of your own is never touched
 tree() {
     local c
@@ -300,16 +282,20 @@ start_audio || exit 1
 RESTART_MARK="$NORNS_HOME/.norns-restart"
 rm -f "$RESTART_MARK"
 
-# the REPL websockets refuse web pages other than maiden's own (ws-wrapper): maiden's address
-# below (--host 127.0.0.1 --port 5000), by either name
-export WS_ALLOWED_ORIGINS="http://127.0.0.1:5000 http://localhost:5000"
+# a log, and the previous run's as <log>.1
+new_log() {
+    [ -f "$1" ] && mv -f "$1" "$1.1"
+    : > "$1"
+}
 
 start_norns() {
     if [ $TERMINAL -eq 1 ]; then
         # explicit <&0: a non-interactive shell gives background jobs /dev/null as stdin
         "$NORNS_BIN" <&0 &
     else
-        "$WS" "ws://127.0.0.1:5555" "$NORNS_BIN" < /dev/null > "$NORNS_HOME/norns.log" 2>&1 &
+        # no REPL: matron's input ends at once (matron/src/input.cc)
+        new_log "$NORNS_HOME/norns.log"
+        "$NORNS_BIN" < /dev/null >> "$NORNS_HOME/norns.log" 2>&1 &
     fi
     NORNS_PID=$!
     PIDS="$PIDS $NORNS_PID"
@@ -323,7 +309,9 @@ start_norns() {
         fi
         sleep 0.2
     done
-    "$WS" "ws://127.0.0.1:5556" sclang -i maiden < /dev/null > "$NORNS_HOME/sclang.log" 2>&1 &
+    # -D: no REPL (without it sclang quits when its input ends)
+    new_log "$NORNS_HOME/sclang.log"
+    sclang -D < /dev/null >> "$NORNS_HOME/sclang.log" 2>&1 &
     SCLANG_PID=$!
     PIDS="$PIDS $SCLANG_PID"
 }
@@ -346,14 +334,6 @@ start_bridge() {
 }
 start_bridge
 
-if [ -x "$MAIDEN/maiden" ]; then
-    # no catalog sources are set up: the script catalog is off, maiden installs and updates
-    # zyxdrasil only (linux/patches/maiden-lock.patch)
-    (cd "$MAIDEN" && exec ./maiden server --host 127.0.0.1 --port 5000 --app ./app/build \
-        --data "$NORNS_HOME/dust" --doc "$NORNS_HOME/norns/doc" < /dev/null > "$NORNS_HOME/maiden.log" 2>&1) &
-    PIDS="$PIDS $!"
-    echo "zyxdrasil: maiden at http://127.0.0.1:5000/maiden"
-fi
 [ $TERMINAL -eq 0 ] && echo "zyxdrasil: matron log in $NORNS_HOME/norns.log (close the Zyxdrasil window or ctrl-c to stop)"
 
 AUDIO_MARK="$NORNS_HOME/.norns-restart-audio"

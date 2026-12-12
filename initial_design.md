@@ -8,6 +8,6 @@ goals
 - [ ] I want the Manual button to disappear
 - [ ] I want the home, mixer etc buttons to disappear (help me elaborate)
 - [ ] I want this to be able to run on as low cost hardware as we can
-- [ ] I want the installation to be as it was with Skuld
+- [ ] I want a one-line .deb installation
 - [ ] I want you to go through all the packages and code that are installed and make sure none of them are malware or packages that send something to the internet for tracking. Privacy and security is of the utmost importance 
 - [ ] i want to check the feasability to change the Norns screen to a terminal based UI with a higher resolution without any changes to Zyxdrasil

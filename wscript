@@ -51,7 +51,6 @@ def options(opt):
         help='skip test runner self-test validation',
     )
 
-    opt.recurse('maiden-repl')
 
 def configure(conf):
     conf.load('compiler_c compiler_cxx waf_unit_test')
@@ -127,8 +126,6 @@ def configure(conf):
     conf.env.ENABLE_LUA_CJSON = conf.options.enable_lua_cjson
     conf.define('HAVE_LUA_CJSON', conf.options.enable_lua_cjson)
 
-    conf.recurse('maiden-repl')
-
 def configure_linux_pc(conf):
     # the window is always there (screen:sdl), see readme-linux.md
     conf.options.desktop = True
@@ -148,8 +145,6 @@ def configure_linux_pc(conf):
 
 def build(bld):
     #bld.recurse('matron')
-    bld.recurse('maiden-repl')
-    bld.recurse('ws-wrapper')
     #bld.recurse('crone')
     bld.recurse('third-party')
     if bld.env.NORNS_LINUX_PC:

@@ -81,7 +81,7 @@ static void capture_null_terminate(capture_t *cap) {
 }
 
 // FIXME the settings password change passes a plaintext password through here,
-// and stderr reaches the journal and maiden. fixing it needs a way to pass a
+// and stderr reaches the journal and norns.log. fixing it needs a way to pass a
 // secret on stdin rather than in the command string
 static void log_cmd_failure(const char *label, const char *cmd, const char *err) {
     fprintf(stderr, "%s: command (%s) failed: %s\n", label, cmd != NULL ? cmd : "", err != NULL ? err : "unknown error");
@@ -148,7 +148,7 @@ typedef struct {
 static const system_action_t system_actions[] = {
     {"shutdown", "sleep 0.5; pkill -TERM -x norns", "norns-shutdown"},
     {"reset", "touch \"$HOME/.norns-restart\"; sleep 0.5; pkill -TERM -x norns", "norns-reset"},
-    {"update", "echo 'Zyxdrasil: update the script in maiden; the framework with a new release (.deb), or git pull and linux/build.sh'", "norns-update"},
+    {"update", "echo 'Zyxdrasil: updates come with a new release (.deb), or git pull and linux/build.sh'", "norns-update"},
 };
 #else
 static const system_action_t system_actions[] = {

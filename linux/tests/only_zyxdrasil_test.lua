@@ -1,5 +1,6 @@
 -- only Zyxdrasil runs: lua/core/script.lua refuses every other script, whatever asks for
--- it. run from the repo root:
+-- it. the paths are compared as text: dust/code/zyxdrasil is a link to the shipped script
+-- (linux/zyxdrasil.sh), and it is never followed. run from the repo root:
 --   <lua 5.3> linux/tests/only_zyxdrasil_test.lua
 package.path = "lua/?.lua;lua/lib/?.lua;lua/core/?.lua;" .. package.path
 _path = {dust = "/home/we/dust/", code = "/home/we/dust/code/"}
@@ -15,7 +16,7 @@ end
 
 local allowed = {
   "/home/we/dust/code/zyxdrasil/zyxdrasil.lua",
-  "code/zyxdrasil/zyxdrasil.lua",               -- maiden and the menu: relative to dust
+  "code/zyxdrasil/zyxdrasil.lua",               -- the menu: relative to dust
   "/home/we/dust/code//zyxdrasil/zyxdrasil.lua",
   "/home/we/dust/code/./zyxdrasil/zyxdrasil.lua",
 }
