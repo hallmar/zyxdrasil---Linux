@@ -17,8 +17,9 @@ at monome: they have nothing to do with it.
 
 ## Install
 
-For Linux Mint 22 or Ubuntu 24.04 on a 64-bit Intel or AMD PC. Open a terminal (on Mint:
-Ctrl+Alt+T), paste this line and press Enter:
+For Linux Mint 22 or Ubuntu 24.04 on a 64-bit Intel or AMD PC. Any such PC will do, however
+old: Zyxdrasil uses about 520 MB of memory, so 4 GB in all is plenty, and 2 cores are enough.
+Open a terminal (on Mint: Ctrl+Alt+T), paste this line and press Enter:
 
 ```
 cd /tmp && curl -fLO https://github.com/hallmar/zyxdrasil---Linux/releases/latest/download/zyxdrasil_amd64.deb && sudo apt install ./zyxdrasil_amd64.deb

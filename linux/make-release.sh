@@ -142,6 +142,19 @@ find "$ROOT" -type f | while read -r f; do
     fi
 done
 
+# any 64-bit PC, however old (cheap thin clients): no AVX in the C/C++ binaries (nothing is
+# built with -march), and maiden (Go, which picks AVX at run time) built for the baseline
+if [ "$ARCH" = amd64 ]; then
+    AVX="$(find "$ROOT" -type f ! -path "$OPT/maiden/*" | while read -r f; do
+        if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' ')" = 7f454c46 ] &&
+            objdump -d --no-show-raw-insn "$f" | grep -qE '%[yz]mm'; then
+            echo "$f"
+        fi
+    done)"
+    [ -z "$AVX" ] || fail "AVX instructions (not every x86-64 PC has them) in: $AVX"
+    go version -m "$OPT/maiden/maiden" | grep -q 'GOAMD64=v1' || fail "maiden not built for GOAMD64=v1"
+fi
+
 # no build paths (with the user name in them) in what goes out
 LEAKS="$(grep -rlaF -e "$REPO" -e "$HOME/" "$ROOT" || true)"
 [ -z "$LEAKS" ] || fail "build paths in: $LEAKS"

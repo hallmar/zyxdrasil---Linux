@@ -192,16 +192,27 @@ needs the Linux files, or that link stops working.
 ## Tests
 
 ```
-# the adapter: clock drift and sample rate conversion, offline
-cc -std=gnu11 -O2 -I linux linux/tests/nb_adapter_test.c linux/nb_adapter.c -lsamplerate -lm
-# the plugin in a minimal CLAP host: a sine and MIDI notes in, real time (start norns first)
-cc -std=c11 -O2 -I third-party/DPF/distrho/src linux/tests/plugin_clap_test.c -ldl -lm
-./a.out build/plugin/Zyxdrasil.clap
+linux/tests/run.sh
 ```
 
-The other tests in `linux/tests` say how to run them in their first lines: the lua tests
-(menu pages, MIC modes, the fader, the keyboard as keys, the virtual home), the window's
-drawing and keys, the virtual grid, arc and crow, and importing into dust.
+runs every test that needs no running Zyxdrasil: the window's drawing and keys, the
+virtual grid, arc and crow, importing into dust, the plugin adapter, the Zyxdrasil-only
+lock, the menus and norns' own lua tests. CI runs it on every push. Each test also says in
+its first lines how to run it alone.
+
+## Hardware
+
+Measured with Zyxdrasil running and its window open (Ubuntu 24.04, on a fast desktop CPU,
+so a cheap PC needs a few times more CPU than shown):
+
+| | CPU (of one core) | memory (PSS) |
+|---|---|---|
+| idle | 5 % | 520 MB |
+| 8 tracks, a note each every 1/8 s | 12 % | 520 MB |
+
+Most of the memory is matron with softcut's sample buffers (280 MB) and sclang (130 MB).
+The release is built for any 64-bit PC: `make-release.sh` stops if a binary uses AVX, or
+if maiden is not built for the x86-64 baseline (`GOAMD64=v1`).
 
 ## Names
 
