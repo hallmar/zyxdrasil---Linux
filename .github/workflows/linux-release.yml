@@ -1,0 +1,69 @@
+name: linux release
+
+# Skuld for Linux: the installer (.deb) and the plugins (VST3, CLAP, LV2), built on a clean
+# Ubuntu 24.04 (what Linux Mint 22 is based on) with linux/setup-deps.sh --maiden and
+# linux/make-release.sh.
+#
+# - a tag v<version> (linux/VERSION, e.g. v0.1.9) pushed: the files are attached to that
+#   tag's release; it is created (from linux/release-notes.md) when there is none yet,
+#   e.g. before the macOS .dmg is added by hand
+# - run by hand (Actions > linux release > Run workflow): the files are only kept as the
+#   run's artifact, nothing is published
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: tag matches linux/VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          v="v$(tr -d ' \n' < linux/VERSION)"
+          if [ "$v" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME, but linux/VERSION says $v"
+            exit 1
+          fi
+
+      - name: dependencies
+        run: |
+          sudo apt-get update
+          # jackd2 asks whether to allow realtime priority: no question here
+          echo 'jackd2 jackd/tweak_rt_limits boolean false' | sudo debconf-set-selections
+          linux/setup-deps.sh --maiden
+
+      - name: release files
+        run: linux/make-release.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skuld-linux
+          path: |
+            dist/skuld_amd64.deb
+            dist/Skuld-linux-x86_64-plugins.tar.gz
+            dist/SHA256SUMS-linux.txt
+
+      - name: attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+              --notes-file linux/release-notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            dist/skuld_amd64.deb dist/Skuld-linux-x86_64-plugins.tar.gz dist/SHA256SUMS-linux.txt

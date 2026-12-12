@@ -1,0 +1,14 @@
+top = '..'
+
+def build(bld):
+    # the norns side of the plugin (linux/plugin, VST3 / CLAP / LV2): the AUv3's bridge
+    # (linux/bridge/plugin_bridge.c). needs libsamplerate (wscript configure)
+    if not bld.env.LIB_SAMPLERATE:
+        bld.msg('plugin bridge', 'not built: libsamplerate missing (sudo apt install libsamplerate0-dev)', color='YELLOW')
+        return
+    bld.program(features='c cprogram',
+        source=['bridge/plugin_bridge.c', 'nb_adapter.c'],
+        target='plugin_bridge',
+        includes=['.', 'bridge'],
+        use=['JACK', 'ALSA', 'SAMPLERATE'],
+        lib=['m'])
