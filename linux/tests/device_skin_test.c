@@ -101,19 +101,19 @@ static void test_geom(int w, int h) {
           "%dx%d: off the oled", w, h);
     CHECK(skin_hit(&g, px(&g, 500), py(&g, 170)) == SKIN_NONE, "%dx%d: top hits a control", w, h);
     CHECK(skin_hit(&g, 1, 1) == SKIN_NONE, "%dx%d: corner hits a control", w, h);
-    // the button row: pages, mic, grid, arc, keys, crow, maiden, manual, left to right
-    static const double bx[11] = {77, 146, 215, 284, 370.5, 439.5, 508.5, 577.5, 646.5, 733, 802};
-    for (int i = 0; i < 11; i++) {
+    // the button row: pages, mic, grid, arc, keys, crow, maiden, left to right
+    static const double bx[10] = {77, 146, 215, 284, 370.5, 439.5, 508.5, 577.5, 646.5, 733};
+    for (int i = 0; i < 10; i++) {
         int hb = skin_hit(&g, px(&g, bx[i] + 31), py(&g, 90));
         CHECK(hb == SKIN_PAGE1 + i, "%dx%d: button %d hits %d", w, h, i, hb);
     }
     CHECK(skin_hit(&g, px(&g, 577.5 + 31), py(&g, 90)) == SKIN_KEYS, "%dx%d: KEYS", w, h);
     CHECK(skin_hit(&g, px(&g, 646.5 + 31), py(&g, 90)) == SKIN_CROW, "%dx%d: CROW", w, h);
-    CHECK(skin_hit(&g, px(&g, 802 + 31), py(&g, 90)) == SKIN_MANUAL, "%dx%d: MANUAL is last", w, h);
+    CHECK(skin_hit(&g, px(&g, 802 + 31), py(&g, 90)) == SKIN_NONE, "%dx%d: no button after MAIDEN", w, h);
     CHECK(skin_hit(&g, px(&g, 359), py(&g, 90)) == SKIN_NONE, "%dx%d: gap between button groups", w, h);
     CHECK(skin_hit(&g, px(&g, 721), py(&g, 90)) == SKIN_NONE, "%dx%d: gap before maiden", w, h);
     // nothing reaches past the last knob (the box edge)
-    CHECK(802 + 63 <= 865 + 0.01, "buttons end at E3's edge");
+    CHECK(733 + 63 <= 865 + 0.01, "buttons end before E3's edge");
     CHECK(skin_hit(&g, px(&g, 125), py(&g, 160)) == SKIN_NONE, "%dx%d: below the buttons", w, h);
     // K2 and E2 do not overlap: between them is nothing
     CHECK(skin_hit(&g, px(&g, 633), py(&g, 481)) == SKIN_NONE, "%dx%d: K2/E2 overlap", w, h);

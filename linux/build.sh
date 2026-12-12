@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh: build Skuld (norns on linux): norns, the plugin bridge (waf; configure when
+# build.sh: build Zyxdrasil for linux: norns, the plugin bridge (waf; configure when
 # needed) and the plugin (VST3, CLAP, LV2; DPF's make). see readme-linux.md.
 #
 # usage: linux/build.sh [configure]   (configure: configure again first)
@@ -17,4 +17,4 @@ if [ "${1:-}" = "configure" ] || [ ! -f build/c4che/_cache.py ]; then
 fi
 python3 "$WAF" -j "$(nproc)"
 make -C linux/plugin -j "$(nproc)"
-echo "build.sh: done. run: linux/norns.sh   plugin: linux/install.sh"
+echo "build.sh: done. run: linux/zyxdrasil.sh   plugin: linux/install.sh"

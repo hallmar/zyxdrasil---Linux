@@ -24,7 +24,7 @@ extern "C" {
 
 // controls: 1-3 = K1-K3, 4-6 = E1-E3, then the button row along the top (not on the
 // device): the menu pages MIX TAPE HOME PARAMS, MIC (input on/off), the virtual device
-// windows GRID ARC KEYS CROW, then MAIDEN, MANUAL
+// windows GRID ARC KEYS CROW, then MAIDEN
 enum {
     SKIN_NONE = 0,
     SKIN_K1 = 1,
@@ -39,7 +39,6 @@ enum {
     SKIN_KEYS = 14,
     SKIN_CROW = 15,
     SKIN_MAIDEN = 16,
-    SKIN_MANUAL = 17,
     SKIN_FADER = 18, // the OUT fader right of E3 (not on the device): norns' output level
     SKIN_MUTE = 19,  // under it: output off and back
 };

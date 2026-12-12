@@ -1,13 +1,13 @@
 /*
- * DistrhoPluginInfo.h: the Skuld plugin (VST3 / CLAP / LV2, linux/plugin/SkuldPlugin.cpp)
+ * DistrhoPluginInfo.h: the Zyxdrasil plugin (VST3 / CLAP / LV2, linux/plugin/ZyxdrasilPlugin.cpp)
  */
 
 #pragma once
 
-#define DISTRHO_PLUGIN_BRAND "Skuld"
-#define DISTRHO_PLUGIN_NAME "Skuld"
-#define DISTRHO_PLUGIN_URI "urn:skuld:norns-plugin"
-#define DISTRHO_PLUGIN_CLAP_ID "skuld.norns-plugin"
+#define DISTRHO_PLUGIN_BRAND "Zyxdrasil"
+#define DISTRHO_PLUGIN_NAME "Zyxdrasil"
+#define DISTRHO_PLUGIN_URI "urn:zyxdrasil:norns-plugin"
+#define DISTRHO_PLUGIN_CLAP_ID "zyxdrasil.norns-plugin"
 
 // VST3 ids: four characters each
 #define DISTRHO_PLUGIN_BRAND_ID Skld

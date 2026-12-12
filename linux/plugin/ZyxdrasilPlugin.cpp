@@ -1,12 +1,12 @@
 /*
- * SkuldPlugin.cpp
+ * ZyxdrasilPlugin.cpp
  *
- * the Skuld plugin for linux DAWs (VST3, CLAP, LV2; built with DPF): stereo audio in/out and
- * MIDI in (it began as Verdandi's AUv3 on macOS). it carries the DAW's
- * audio to Skuld and back (build/linux/plugin_bridge, started by linux/norns.sh) and passes
+ * the Zyxdrasil plugin for linux DAWs (VST3, CLAP, LV2; built with DPF): stereo audio in/out and
+ * MIDI in. it carries the DAW's
+ * audio to Zyxdrasil and back (build/linux/plugin_bridge, started by linux/zyxdrasil.sh) and passes
  * the DAW's MIDI on, to norns' virtual MIDI device. norns keeps running in its own window;
  * while the plugin plays, norns hears the DAW instead of the audio input and plays into the
- * DAW instead of the speakers. without Skuld running the plugin passes audio through.
+ * DAW instead of the speakers. without Zyxdrasil running the plugin passes audio through.
  *
  * the network side: linux/bridge/bridge_client.h.
  */
@@ -18,29 +18,29 @@
 START_NAMESPACE_DISTRHO
 
 enum {
-    kParamConnected = 0, // output: 1 while Skuld answers
+    kParamConnected = 0, // output: 1 while Zyxdrasil answers
     kParamCount
 };
 
-class SkuldPlugin : public Plugin {
+class ZyxdrasilPlugin : public Plugin {
   public:
-    SkuldPlugin() : Plugin(kParamCount, 0, 0) {
+    ZyxdrasilPlugin() : Plugin(kParamCount, 0, 0) {
         // what the bridge adds: one network block, and what is buffered before playing
         setLatency(NB_BLOCK + Bridge::kPrime);
     }
 
   protected:
     const char *getLabel() const override {
-        return "Skuld";
+        return "Zyxdrasil";
     }
 
     const char *getDescription() const override {
-        return "norns in a DAW track: the track's audio and MIDI go into Skuld (norns on linux), "
-               "Skuld's sound comes back.";
+        return "Zyxdrasil in a DAW track: the track's audio and MIDI go into Zyxdrasil, "
+               "its sound comes back.";
     }
 
     const char *getMaker() const override {
-        return "Skuld";
+        return "Zyxdrasil";
     }
 
     const char *getLicense() const override {
@@ -48,7 +48,7 @@ class SkuldPlugin : public Plugin {
     }
 
     uint32_t getVersion() const override {
-        return d_version(SKULD_VERSION_MAJOR, SKULD_VERSION_MINOR, SKULD_VERSION_PATCH);
+        return d_version(ZYXDRASIL_VERSION_MAJOR, ZYXDRASIL_VERSION_MINOR, ZYXDRASIL_VERSION_PATCH);
     }
 
     int64_t getUniqueId() const override {
@@ -103,11 +103,11 @@ class SkuldPlugin : public Plugin {
   private:
     Bridge bridge_;
 
-    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SkuldPlugin)
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ZyxdrasilPlugin)
 };
 
 Plugin *createPlugin() {
-    return new SkuldPlugin();
+    return new ZyxdrasilPlugin();
 }
 
 END_NAMESPACE_DISTRHO

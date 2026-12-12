@@ -1,10 +1,10 @@
-# Skuld: norns on Linux
+# Zyxdrasil for Linux: building and running
 
-Skuld runs norns on a Linux computer. It was built and tested on Linux Mint 22 (Ubuntu
-noble), x86_64, with PipeWire. It gives you the same window as Verdandi on the Mac: the
-norns device with its screen, keys and encoders, a virtual grid, arc, MIDI keyboard and
-crow, and the MIC / SYS / OFF input switch. You also get the same scripts, engines and
-softcut, maiden, and a VST3 / CLAP / LV2 plugin that puts norns into a DAW track.
+This repository is the framework that runs Zyxdrasil on a Linux computer, on the norns
+engine. It was built and tested on Linux Mint 22 (Ubuntu noble), x86_64, with PipeWire. It
+gives you a window with the screen, keys and encoders, a virtual grid, arc, MIDI keyboard and
+crow, and the MIC / SYS / OFF input switch, plus the norns engine (matron, crone, softcut,
+SuperCollider), maiden, and a VST3 / CLAP / LV2 plugin that puts Zyxdrasil into a DAW track.
 
 ## Install a release
 
@@ -12,25 +12,25 @@ To install or update to the newest release, paste this line into a terminal (on 
 Ctrl+Alt+T) and press Enter:
 
 ```
-cd /tmp && curl -fLO https://github.com/hallmar/Skuld/releases/latest/download/skuld_amd64.deb && sudo apt install ./skuld_amd64.deb
+cd /tmp && curl -fLO https://github.com/hallmar/zyxdrasil---Linux/releases/latest/download/zyxdrasil_amd64.deb && sudo apt install ./zyxdrasil_amd64.deb
 ```
 
-apt also installs what Skuld needs. To check the download first, fetch
+apt also installs what Zyxdrasil needs. To check the download first, fetch
 `SHA256SUMS-linux.txt` from the same address and run
 `sha256sum -c --ignore-missing SHA256SUMS-linux.txt`.
-Start **Skuld** from the menu, or run `skuld` in a terminal. The package puts norns in
-`/opt/skuld` and the plugins in `/usr/lib/vst3`, `/usr/lib/clap` and `/usr/lib/lv2`. Your
-norns home is still `~/norns`. Remove it all with `sudo apt remove skuld`.
+Start **Zyxdrasil** from the menu, or run `zyxdrasil` in a terminal. The package puts the framework in
+`/opt/zyxdrasil` and the plugins in `/usr/lib/vst3`, `/usr/lib/clap` and `/usr/lib/lv2`.
+Zyxdrasil's home is `~/zyxdrasil`. Remove it all with `sudo apt remove zyxdrasil`.
 
-The package and a checkout can share `~/norns`. Whichever one you start moves the
-`~/norns/norns` link to its own tree. If you use the package, uninstall plugins you copied
-with `linux/install.sh` (`linux/install.sh --uninstall`), or the DAW finds Skuld twice.
+The package and a checkout can share `~/zyxdrasil`. Whichever one you start moves the
+`~/zyxdrasil/norns` link to its own tree. If you use the package, uninstall plugins you copied
+with `linux/install.sh` (`linux/install.sh --uninstall`), or the DAW finds Zyxdrasil twice.
 
 ## Setup and build
 
 ```
 linux/setup-deps.sh            # apt packages (sudo), submodules, waf 2.1, libmonome
-linux/setup-deps.sh --maiden   # the same, plus maiden (go, node 16, the catalog, blocks)
+linux/setup-deps.sh --maiden   # the same, plus maiden (go, node 16)
 linux/build.sh                 # waf configure (the first time), build, then the plugins
 linux/install.sh               # plugins to ~/.vst3 ~/.clap ~/.lv2, plus a menu launcher
 ```
@@ -56,12 +56,12 @@ SSD1322 OLED, the battery and i2c).
 ## Run
 
 ```
-linux/norns.sh              # maiden at http://127.0.0.1:5000/maiden, if installed
-linux/norns.sh --terminal   # matron's REPL and log in this terminal
+linux/zyxdrasil.sh              # maiden at http://127.0.0.1:5000/maiden, if installed
+linux/zyxdrasil.sh --terminal   # matron's REPL and log in this terminal
 ```
 
-The norns home is `~/norns`; set `NORNS_HOME` to use another folder. Inside it, norns sees
-the same layout as `/home/we` on the device: `norns` (a link to this repository, made on
+Zyxdrasil's home is `~/zyxdrasil`; set `NORNS_HOME` to use another folder. Inside it, the
+norns engine sees the same layout as `/home/we` on a norns: `norns` (a link to this repository, made on
 the first start), `dust`, `matronrc.lua` and the logs (`norns.log`, `maiden.log`,
 `plugin_bridge.log`).
 
@@ -88,7 +88,7 @@ along the top:
 | MIX, TAPE, HOME, PARAMS | the menu pages (the page that is up goes back to the script) |
 | MIC | what norns' input hears, in turn: **MIC** the desktop's default input (microphone or interface), **SYS** the sound of every other app (a video in the browser, a synth), **OFF** nothing. SYS needs no loopback driver: norns links the other apps' PipeWire streams to its input. They still play through the speakers as usual, so norns' monitor of them goes to TAPE only. The choice is kept for the next start |
 | GRID, ARC, KEYS, CROW | open or close a virtual device in a window of its own (also F6, F8, F7, F9). Scripts see them as a real grid, arc, MIDI device ("virtual") and crow |
-| MAIDEN, MANUAL | open maiden, or the norns docs, in the browser |
+| MAIDEN | open maiden in the browser |
 | OUT, MUTE | the output level, as on the MIX page |
 
 **F10** shows the screen only and back (kept for the next start). **F11** switches to full
@@ -120,12 +120,12 @@ Do not run serialosc at the same time: it takes the grid away from norns.
 
 ## The plugin
 
-`build/plugin` contains `Skuld.vst3`, `Skuld.clap` and `Skuld.lv2`: a stereo effect with
-MIDI input. It works the same way as Verdandi's AUv3. The plugin sends the track's audio
+`build/plugin` contains `Zyxdrasil.vst3`, `Zyxdrasil.clap` and `Zyxdrasil.lv2`: a stereo effect with
+MIDI input. The plugin sends the track's audio
 and MIDI to norns, and norns' output comes back into the track. Use it like this:
 
-1. Start norns (`linux/norns.sh`). This also starts `build/linux/plugin_bridge`.
-2. Put Skuld on a track in the DAW. Its "norns connected" output turns 1 once the bridge
+1. Start norns (`linux/zyxdrasil.sh`). This also starts `build/linux/plugin_bridge`.
+2. Put Zyxdrasil on a track in the DAW. Its "norns connected" output turns 1 once the bridge
    answers. While norns is not running, the plugin passes the track's audio through
    unchanged.
 
@@ -136,25 +136,25 @@ and MIDI to norns, and norns' output comes back into the track. Use it like this
   `plugin_bridge.log` reports how far apart the two clocks are.
 - **Latency:** the plugin reports its latency to the DAW, so tracks stay aligned.
 - **MIDI:** the track's MIDI reaches scripts as the MIDI device "virtual". The bridge
-  subscribes the ALSA sequencer port "Skuld plugin:DAW" to norns' virtual port.
+  subscribes the ALSA sequencer port "Zyxdrasil plugin:DAW" to norns' virtual port.
 
 ## zyxdrasil on the first start
 
-On the very first start, `norns.sh` installs the scripts listed in
+On the very first start, `zyxdrasil.sh` installs the scripts listed in
 [linux/first-start-scripts](linux/first-start-scripts), for now
 [zyxdrasil](https://github.com/hallmar/zyxdrasil). It does what typing
 `;install https://github.com/hallmar/zyxdrasil` in maiden does: maiden clones the repository
-into `~/norns/dust/code`, so it always gets the newest version, and maiden can update it
+into `~/zyxdrasil/dust/code`, so it always gets the newest version, and maiden can update it
 later from its project list. This happens before SuperCollider starts, so the script's engine
 is there right away.
 
-Each script is installed once. `~/norns/.skuld-first-start` lists the ones done, so a
+Each script is installed once. `~/zyxdrasil/.zyxdrasil-first-start` lists the ones done, so a
 script you remove stays removed, and one already in `dust/code` is left as it is. Without a
 network connection the start goes on without it, and it is tried again on the next start.
 
-The package doesn't contain the script, so a new zyxdrasil needs no new Skuld release. It
+The package doesn't contain the script, so a new zyxdrasil needs no new framework release. It
 does contain audiowaveform, which zyxdrasil draws its waveforms with (Ubuntu has no package of
-it), in `/opt/skuld/bin`; an audiowaveform installed on the system is used first.
+it), in `/opt/zyxdrasil/bin`; an audiowaveform installed on the system is used first.
 
 zyxdrasil's other helpers (auto slices, the CPU meter, reloading pages) are Go programs.
 zyxdrasil's repository has them built for the norns' ARM chip and for a PC
@@ -164,8 +164,8 @@ Auto slices also need `aubioonset`, from `aubio-tools`, which the package depend
 ## Making a release
 
 ```
-linux/make-release.sh               # dist/skuld_amd64.deb
-                                    # dist/Skuld-linux-x86_64-plugins.tar.gz
+linux/make-release.sh               # dist/zyxdrasil_amd64.deb
+                                    # dist/Zyxdrasil-linux-x86_64-plugins.tar.gz
                                     # dist/SHA256SUMS-linux.txt
 ```
 
@@ -173,7 +173,7 @@ The version is `linux/VERSION`; the plugin reports the same one. The script conf
 builds again, then packs the files. Binaries are stripped and carry no build paths: the
 script stops if any file contains the checkout's path or your home folder. Package
 dependencies come from the libraries the binaries load. A library it doesn't know stops
-the script; add it to `PKG_OF`. maiden comes from `~/norns/maiden`
+the script; add it to `PKG_OF`. maiden comes from `~/zyxdrasil/maiden`
 (`linux/setup-deps.sh --maiden`); `--no-maiden` leaves it out.
 
 The usual way is GitHub Actions: [.github/workflows/linux-release.yml](.github/workflows/linux-release.yml)
@@ -181,7 +181,7 @@ builds on a clean Ubuntu 24.04. Pushing a tag `v<version>` that matches `linux/V
 attaches the three files to that tag's release. If the release doesn't exist yet, the
 workflow creates it with [linux/release-notes.md](linux/release-notes.md) as its notes.
 Running the workflow by hand only keeps the files as the run's artifact. The file names carry
-no version, so `releases/latest/download/skuld_amd64.deb` always points at the newest
+no version, so `releases/latest/download/zyxdrasil_amd64.deb` always points at the newest
 release. That is the newest release that isn't a draft or pre-release, so every release
 needs the Linux files, or that link stops working.
 
@@ -192,7 +192,7 @@ needs the Linux files, or that link stops working.
 cc -std=gnu11 -O2 -I linux linux/tests/nb_adapter_test.c linux/nb_adapter.c -lsamplerate -lm
 # the plugin in a minimal CLAP host: a sine and MIDI notes in, real time (start norns first)
 cc -std=c11 -O2 -I third-party/DPF/distrho/src linux/tests/plugin_clap_test.c -ldl -lm
-./a.out build/plugin/Skuld.clap
+./a.out build/plugin/Zyxdrasil.clap
 ```
 
 The other tests in `linux/tests` say how to run them in their first lines: the lua tests
@@ -201,7 +201,6 @@ drawing and keys, the virtual grid, arc and crow, and importing into dust.
 
 ## Names
 
-norns is monome's, so this port has a name of its own. The name is set in
-`matron/src/platform/linux/product.h`, and the plugin's names in
-`linux/plugin/DistrhoPluginInfo.h`. Skuld is the norn of what is to come; Verdandi is the
-norn of the present.
+Everything the user sees is named Zyxdrasil: the framework only exists to run it. The name
+is set in `matron/src/platform/linux/product.h`, and the plugin's names in
+`linux/plugin/DistrhoPluginInfo.h`. norns, the engine inside, is monome's.

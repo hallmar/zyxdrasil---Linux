@@ -40,8 +40,7 @@ static const button_t buttons[] = {
     {508.5, "ARC"},
     {577.5, "KEYS"},
     {646.5, "CROW"}, // SKIN_MIC..CROW
-    {733, "MAIDEN"},
-    {802, "MANUAL"}, // SKIN_MAIDEN, MANUAL
+    {733, "MAIDEN"}, // SKIN_MAIDEN
 };
 #define NBUTTONS ((int)(sizeof buttons / sizeof buttons[0]))
 static const double button_y = 70, button_w = 63, button_h = 40;

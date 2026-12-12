@@ -1,3 +1,3 @@
-# the norns scripts Skuld installs on its very first start (linux/norns.sh), as maiden's
+# the norns scripts Zyxdrasil installs on its very first start (linux/zyxdrasil.sh), as maiden's
 # ;install <url> does: one repository address per line
 https://github.com/hallmar/zyxdrasil

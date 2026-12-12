@@ -7,12 +7,11 @@
  * no adapter), and answers each block with norns' output. while a plugin is playing, crone's
  * inputs come from the DAW instead of the audio interface and crone's main output goes to the
  * DAW instead of the speakers; when it stops (bye or 1 s of silence) the original connections
- * come back. the DAW's MIDI goes out of the ALSA sequencer port "Skuld plugin:DAW", which
+ * come back. the DAW's MIDI goes out of the ALSA sequencer port "Zyxdrasil plugin:DAW", which
  * subscribes itself to norns' virtual MIDI port (matron's "virtual" device), so scripts see
  * it there.
  *
- * build/linux/plugin_bridge, started by linux/norns.sh; idle until a plugin connects. (it
- * began as the bridge of Verdandi's AUv3 on macOS.)
+ * build/linux/plugin_bridge, started by linux/zyxdrasil.sh; idle until a plugin connects.
  */
 
 #include <arpa/inet.h>
@@ -36,7 +35,7 @@
 #include "../../matron/src/platform/linux/product.h"
 #include "nb_adapter.h"
 #define BRIDGE "plugin_bridge"
-#define CLIENT_NAME "skuld-plugin"
+#define CLIENT_NAME "zyxdrasil-plugin"
 #define PLUGIN "plugin"
 
 #define IDLE_TIMEOUT_MS 1000

@@ -1,5 +1,5 @@
 -- SYSTEM > AUDIO (computers only, see core/menu/system.lua): audio device, sample rate and
--- buffer for jackd. the choice goes to ~/audio.conf, and the launcher (macos/norns.sh)
+-- buffer for jackd. the choice goes to ~/audio.conf, and the launcher (linux/zyxdrasil.sh)
 -- restarts jackd with it; if it does not start, the launcher falls back to the macOS
 -- defaults and leaves audio.conf.failed.
 

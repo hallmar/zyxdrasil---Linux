@@ -10,14 +10,14 @@
  * receives, whatever sent it (mouse, keyboard, midi mapping): matron reports every
  * key/enc event back through sdl_bridge_show_control().
  *
- * the button row above the device opens the menu pages, maiden, the manual and four
+ * the button row above the device opens the menu pages, maiden and four
  * virtual devices, each in a window of its own:
  *  - GRID: libmonome sees a usb grid (vgrid_device.h), 64, 128 or 256 (the switch under
  *    it; the choice is kept in ~/.vgrid-size). click a key to press it, drag across keys to
  *    play them in turn, right-click (or ctrl-click) to latch a key down, for chords.
  *  - ARC: libmonome sees an arc with 4 rings. drag round a knob (or use the wheel over it)
  *    to turn it, right-click to push it.
- *  - KEYS: a two octave keyboard that norns sees as the midi device "Verdandi keys" (other
+ *  - KEYS: a two octave keyboard that norns sees as the midi device "Zyxdrasil keys" (other
  *    apps see it too). click a key, higher up for softer; with the window in front the
  *    computer keyboard plays it (vkeys_skin.h).
  *  - CROW: norns sees a crow on usb (vcrow_device.h: a pty with a crow simulator behind
@@ -73,7 +73,6 @@
 #include "dust_import.h"
 #include "gif_writer.h"
 #include "mac_menu.h"
-#include "mac_update.h"
 #include "open_url.h"
 #include "product.h"
 #include "sdl_bridge.h"
@@ -258,7 +257,7 @@ static void present(SDL_Window *window, SDL_Surface *src) {
     gif_add_frame();
 }
 
-// the window icon from the png in NORNS_ICON (set by linux/norns.sh)
+// the window icon from the png in NORNS_ICON (set by linux/zyxdrasil.sh)
 static void set_icon(SDL_Window *window) {
     const char *path = getenv("NORNS_ICON");
     if (path == NULL) {
@@ -756,7 +755,7 @@ static void grid_redraw(void) {
     pane_end(&grid_pane, cr);
 }
 
-// the size choice, in the norns home (norns.sh sets HOME)
+// the size choice, in the norns home (zyxdrasil.sh sets HOME)
 static void grid_size_path(char *buf, size_t n) {
     const char *home = getenv("HOME");
     snprintf(buf, n, "%s/.vgrid-size", home ? home : ".");
@@ -1801,7 +1800,7 @@ static std::string desktop_dir(void) {
     return stat(d.c_str(), &st) == 0 && S_ISDIR(st.st_mode) ? d : dust_dir();
 }
 
-// "Verdandi 2026-10-20 at 14.03.12.png", like a macOS screenshot
+// "Zyxdrasil 2026-10-20 at 14.03.12.png" (PRODUCT_NAME and the time)
 static std::string capture_path(const char *ext) {
     time_t now = time(NULL);
     struct tm tm;
@@ -2105,7 +2104,7 @@ static void post_enc(int n, int delta) {
     event_post(ev);
 }
 
-// a button on the device for lua (_norns.window_button): 1-4 menu page, 5 manual, 6 mic
+// a button on the device for lua (_norns.window_button): 1-4 menu page, 6 mic
 static void post_window_button(int n) {
     union event_data *ev = event_data_new(EVENT_WINDOW_BUTTON);
     ev->key.n = n;
@@ -2116,8 +2115,6 @@ static void post_window_button(int n) {
 static void button_action(int control) {
     if (control >= SKIN_PAGE1 && control <= SKIN_PAGE4) {
         post_window_button(control - SKIN_PAGE1 + 1);
-    } else if (control == SKIN_MANUAL) {
-        post_window_button(5);
     } else if (control == SKIN_MIC) {
         post_window_button(6);
     } else if (control == SKIN_MAIDEN) {
@@ -2449,7 +2446,6 @@ void sdl_bridge_init(void) {
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
     skin_set_style(mac_menu_saved_skin() == MAC_SKIN_FLAT ? SKIN_STYLE_FLAT : SKIN_STYLE_DEVICE);
     mac_menu_install(menu_item, import_path, note_toast, input_chosen);
-    mac_update_install();
 }
 
 void sdl_bridge_show_control(int kind, int n, int value) {

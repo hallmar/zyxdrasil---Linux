@@ -166,7 +166,7 @@ end
 
 -- _menu.set mode
 --- macOS window (matron/src/platform/macos/sdl_bridge.cc): the device has a button row
--- with the four pages, GRID, MAIDEN and MANUAL; the page buttons light up
+-- with the four pages, GRID and MAIDEN; the page buttons light up
 local function show_page()
   if _norns.show_control then
     local p = 0
@@ -363,8 +363,8 @@ _norns.screen_mouse = function(x, y, kind, value)
   end
 end
 
--- 1-4: menu page (clicking the page that is up goes back to the script), 5: the manual of
--- Verdandi (the macOS app), 6: the next audio input (MIC > SYS > OFF)
+-- 1-4: menu page (clicking the page that is up goes back to the script), 6: the next audio
+-- input (MIC > SYS > OFF)
 _norns.window_button = function(n)
   if n >= 1 and n <= 4 then
     if _menu.mode and _menu.page == _menu.panels[n] and not _menu.locked then
@@ -373,9 +373,6 @@ _norns.window_button = function(n)
       if not _menu.mode then _menu.set_mode(true) end
       _menu.goto_panel(n)
     end
-  elseif n == 5 and _norns.open_url then
-    local manual = os.getenv("NORNS_MANUAL")
-    if manual then _norns.open_url(manual) end
   elseif n == 6 then
     _menu.next_input()
   end

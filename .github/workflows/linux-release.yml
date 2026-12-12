@@ -1,6 +1,6 @@
 name: linux release
 
-# Skuld for Linux: the installer (.deb) and the plugins (VST3, CLAP, LV2), built on a clean
+# Zyxdrasil for Linux: the installer (.deb) and the plugins (VST3, CLAP, LV2), built on a clean
 # Ubuntu 24.04 (what Linux Mint 22 is based on) with linux/setup-deps.sh --maiden and
 # linux/make-release.sh.
 #
@@ -50,10 +50,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: skuld-linux
+          name: zyxdrasil-linux
           path: |
-            dist/skuld_amd64.deb
-            dist/Skuld-linux-x86_64-plugins.tar.gz
+            dist/zyxdrasil_amd64.deb
+            dist/Zyxdrasil-linux-x86_64-plugins.tar.gz
             dist/SHA256SUMS-linux.txt
 
       - name: attach to the release
@@ -66,4 +66,4 @@ jobs:
               --notes-file linux/release-notes.md
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber \
-            dist/skuld_amd64.deb dist/Skuld-linux-x86_64-plugins.tar.gz dist/SHA256SUMS-linux.txt
+            dist/zyxdrasil_amd64.deb dist/Zyxdrasil-linux-x86_64-plugins.tar.gz dist/SHA256SUMS-linux.txt

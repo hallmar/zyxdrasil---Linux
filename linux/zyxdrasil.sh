@@ -1,15 +1,15 @@
 #!/bin/bash
-# norns on a linux computer: norns, sclang, maiden and the plugin bridge, with HOME set to
-# the norns home. see readme-linux.md.
+# Zyxdrasil on a linux computer: its norns engine (matron, crone, sclang), maiden and the
+# plugin bridge, with HOME set to Zyxdrasil's home. see readme-linux.md.
 #
-# layout (same as /home/we on the device):
-#   <norns home>/norns          this repository (a link to it, made on first start)
-#   <norns home>/dust           scripts, audio, data
-#   <norns home>/matronrc.lua   written on first start (the norns window)
-#   <norns home>/.config/SuperCollider/sclang_conf.yaml   written on first start
-#   <norns home>/maiden         maiden (web editor, REPLs, catalog), if installed
+# layout of the home (inside it the same as /home/we on a norns, which the engine expects):
+#   <home>/norns          this framework's tree (a link to it, made on first start)
+#   <home>/dust           dust/code/zyxdrasil (the script), audio, data
+#   <home>/matronrc.lua   written on first start (the window)
+#   <home>/.config/SuperCollider/sclang_conf.yaml   written on first start
+#   <home>/maiden         maiden (web editor, REPLs), if installed
 #
-# the norns home is $NORNS_HOME, ~/norns if not set.
+# the home is $NORNS_HOME, ~/zyxdrasil if not set.
 #
 # audio: with PipeWire running (Linux Mint, Ubuntu, Fedora ...) every jack client of norns
 # (crone, scsynth, the plugin bridge, jack_connect) joins PipeWire's graph through its jack
@@ -18,7 +18,7 @@
 # (jack.default-as-system). without PipeWire, or with NORNS_JACKD=1, norns starts jackd on
 # ALSA itself (the card is then norns' alone; device in NORNS_JACK_DEVICE, default hw:0).
 #
-# usage: linux/norns.sh [--terminal]
+# usage: linux/zyxdrasil.sh [--terminal]
 #   default: like the device, matron and sclang REPLs are websockets (127.0.0.1:5555/5556)
 #            used by maiden at http://127.0.0.1:5000/maiden; matron logs to norns.log
 #   --terminal: matron's lua REPL and log are this terminal
@@ -30,13 +30,13 @@ TERMINAL=0
 [ "${1:-}" = "--terminal" ] && TERMINAL=1
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-NORNS_HOME="${NORNS_HOME:-$HOME/norns}"
+NORNS_HOME="${NORNS_HOME:-$HOME/zyxdrasil}"
 mkdir -p "$NORNS_HOME"
 NORNS_HOME="$(cd "$NORNS_HOME" && pwd)"
 
-# installed from the package (linux/make-release.sh): the tree is /opt/skuld/norns, with
-# libmonome in /opt/skuld/lib, maiden in /opt/skuld/maiden and audiowaveform (scripts draw
-# waveforms with it; Ubuntu has no package of it) in /opt/skuld/bin: last in PATH, so an
+# installed from the package (linux/make-release.sh): the tree is /opt/zyxdrasil/norns, with
+# libmonome in /opt/zyxdrasil/lib, maiden in /opt/zyxdrasil/maiden and audiowaveform (scripts draw
+# waveforms with it; Ubuntu has no package of it) in /opt/zyxdrasil/bin: last in PATH, so an
 # audiowaveform of the system's own comes first
 PACKAGED=0
 if [ -f "$REPO/linux/packaged" ]; then
@@ -53,18 +53,18 @@ if [ ! -e "$NORNS_HOME/norns" ] && [ ! -L "$NORNS_HOME/norns" ]; then
     ln -s "$REPO" "$NORNS_HOME/norns"
 elif [ "$(cd "$NORNS_HOME/norns" 2>/dev/null && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]; then
     if [ -L "$NORNS_HOME/norns" ]; then
-        echo "norns.sh: $NORNS_HOME/norns now links to $REPO (was $(readlink "$NORNS_HOME/norns"))"
+        echo "zyxdrasil: $NORNS_HOME/norns now links to $REPO (was $(readlink "$NORNS_HOME/norns"))"
         ln -sfn "$REPO" "$NORNS_HOME/norns"
     else
-        echo "norns.sh: $NORNS_HOME/norns is a folder, not a link to this tree ($REPO)."
-        echo "          set NORNS_HOME to another folder, or move that one away."
+        echo "zyxdrasil: $NORNS_HOME/norns is a folder, not a link to this tree ($REPO)."
+        echo "           set NORNS_HOME to another folder, or move that one away."
         exit 1
     fi
 fi
 
 NORNS_BIN="$REPO/build/norns/norns"
 if [ ! -x "$NORNS_BIN" ]; then
-    echo "norns.sh: no norns binary, run linux/build.sh first"
+    echo "zyxdrasil: no norns binary, run linux/build.sh first"
     exit 1
 fi
 WS="$REPO/build/ws-wrapper/ws-wrapper"
@@ -77,13 +77,12 @@ export JACK_NO_START_SERVER=1
 export NORNS_HARDWARE_KEYS=1
 # the lua core hides device-only menus (wifi, update)
 export NORNS_PLATFORM=linux
-# the device window: its icon, and the page the MANUAL button opens
-if [ -f "$REPO/linux/skuld-icon.png" ]; then
-    export NORNS_ICON="$REPO/linux/skuld-icon.png"
-elif [ -f /usr/share/icons/hicolor/256x256/apps/skuld.png ]; then
-    export NORNS_ICON=/usr/share/icons/hicolor/256x256/apps/skuld.png
+# the device window: its icon
+if [ -f "$REPO/linux/zyxdrasil-icon.png" ]; then
+    export NORNS_ICON="$REPO/linux/zyxdrasil-icon.png"
+elif [ -f /usr/share/icons/hicolor/256x256/apps/zyxdrasil.png ]; then
+    export NORNS_ICON=/usr/share/icons/hicolor/256x256/apps/zyxdrasil.png
 fi
-export NORNS_MANUAL="${NORNS_MANUAL:-https://monome.org/docs/norns/}"
 # sclang without a display of its own (no help browser, no plot windows)
 export QT_QPA_PLATFORM=offscreen
 cd "$NORNS_HOME"
@@ -99,11 +98,11 @@ fi
 
 # the scripts linux/first-start-scripts lists (zyxdrasil) are installed on the very first
 # start, as maiden's ;install <url> does: cloned into dust/code, so maiden can update them.
-# each one once: .skuld-first-start lists those done, so a script you remove stays removed.
+# each one once: .zyxdrasil-first-start lists those done, so a script you remove stays removed.
 # when it can't be installed (offline), it is tried again on the next start. before sclang
 # starts, so the script's engine is there when SuperCollider compiles dust
 FIRST_START_SCRIPTS="$REPO/linux/first-start-scripts"
-FIRST_START_DONE="$NORNS_HOME/.skuld-first-start"
+FIRST_START_DONE="$NORNS_HOME/.zyxdrasil-first-start"
 install_first_start_scripts() {
     local url name
     [ -f "$FIRST_START_SCRIPTS" ] && [ -x "$MAIDEN/maiden" ] || return 0
@@ -116,14 +115,14 @@ install_first_start_scripts() {
             echo "$url" >> "$FIRST_START_DONE"
             continue
         fi
-        echo "norns.sh: installing $name ($url)"
+        echo "zyxdrasil: installing $name ($url)"
         if (cd "$MAIDEN" && timeout 300 ./maiden project install "$url") >> "$NORNS_HOME/maiden.log" 2>&1 &&
             [ -d "dust/code/$name/.git" ]; then
             echo "$url" >> "$FIRST_START_DONE"
         else
             # a half clone would stop the next try (maiden installs into a new folder only)
             rm -rf "dust/code/$name"
-            echo "norns.sh: $name could not be installed (offline?), trying again on the next start"
+            echo "zyxdrasil: $name could not be installed (offline?), trying again on the next start"
         fi
     done < "$FIRST_START_SCRIPTS"
 }
@@ -134,7 +133,7 @@ if [ -f "$REPO/update/version.txt" ] && ! cmp -s "$REPO/update/version.txt" vers
 fi
 if [ ! -f matronrc.lua ]; then
     cat > matronrc.lua <<'EOF'
--- linux: the norns window (screen:sdl), the device with its screen, keys and encoders, and
+-- linux: the Zyxdrasil window (screen:sdl), with the screen, keys and encoders, and
 -- the buttons for GRID, ARC, KEYS, CROW and MIC (F10: the screen only, F11: full screen).
 -- keys/encoders: 1 2 3 and QW AS ZX on the keyboard (see readme-linux.md), or the mouse on
 -- the device.
@@ -159,7 +158,7 @@ fi
 
 # one norns at a time: a second one finds the OSC / REPL ports taken
 if pgrep -x norns >/dev/null; then
-    echo "norns.sh: norns is already running (close its window first)"
+    echo "zyxdrasil: Zyxdrasil is already running (close its window first)"
     exit 1
 fi
 
@@ -235,7 +234,7 @@ if [ "${NORNS_JACKD:-0}" != 1 ] && pgrep -x pipewire >/dev/null 2>&1; then
         fi
     done
     if [ -z "$PW_JACK_LIB" ]; then
-        echo "norns.sh: PipeWire runs, but its jack library is missing: sudo apt install pipewire-jack"
+        echo "zyxdrasil: PipeWire runs, but its jack library is missing: sudo apt install pipewire-jack"
         echo "          (or NORNS_JACKD=1 to give the sound card to a jackd of norns' own)"
         exit 1
     fi
@@ -254,17 +253,17 @@ start_audio() {
         export PIPEWIRE_PROPS="{ jack.default-as-system = true }"
         # norns' buffer and rate while it runs (the graph follows the smallest request)
         export PIPEWIRE_QUANTUM="$JACK_PERIOD/$JACK_RATE"
-        echo "norns.sh: audio through PipeWire (${JACK_RATE} Hz, period ${JACK_PERIOD})"
+        echo "zyxdrasil: audio through PipeWire (${JACK_RATE} Hz, period ${JACK_PERIOD})"
         jack_up && return 0
-        echo "norns.sh: PipeWire's jack server does not answer"
+        echo "zyxdrasil: PipeWire's jack server does not answer"
         return 1
     fi
     if jack_up; then
-        echo "norns.sh: using the jack server that runs"
+        echo "zyxdrasil: using the jack server that runs"
         return 0
     fi
     local dev="${NORNS_JACK_DEVICE:-hw:0}"
-    echo "norns.sh: starting jackd (alsa $dev, ${JACK_RATE} Hz, period ${JACK_PERIOD})"
+    echo "zyxdrasil: starting jackd (alsa $dev, ${JACK_RATE} Hz, period ${JACK_PERIOD})"
     jackd -d alsa -d "$dev" -r "$JACK_RATE" -p "$JACK_PERIOD" -n 2 < /dev/null > "$NORNS_HOME/jackd.log" 2>&1 &
     JACK_PID=$!
     PIDS="$PIDS $JACK_PID"
@@ -275,7 +274,7 @@ start_audio() {
         sleep 0.2
         n=$((n + 1))
     done
-    echo "norns.sh: jackd did not start, see $NORNS_HOME/jackd.log"
+    echo "zyxdrasil: jackd did not start, see $NORNS_HOME/jackd.log"
     return 1
 }
 start_audio || exit 1
@@ -298,7 +297,7 @@ start_norns() {
     until jack_lsp 2>/dev/null | grep -q '^crone:input_5$'; do
         n=$((n + 1))
         if [ $n -gt 50 ] || ! kill -0 "$NORNS_PID" 2>/dev/null; then
-            echo "norns.sh: crone did not come up, sclang not started (see $NORNS_HOME/norns.log)"
+            echo "zyxdrasil: crone did not come up, sclang not started (see $NORNS_HOME/norns.log)"
             return
         fi
         sleep 0.2
@@ -335,9 +334,9 @@ if [ -x "$MAIDEN/maiden" ]; then
     (cd "$MAIDEN" && exec ./maiden server --host 127.0.0.1 --port 5000 --app ./app/build \
         --data "$NORNS_HOME/dust" --doc "$NORNS_HOME/norns/doc" < /dev/null > "$NORNS_HOME/maiden.log" 2>&1) &
     PIDS="$PIDS $!"
-    echo "norns.sh: maiden at http://127.0.0.1:5000/maiden"
+    echo "zyxdrasil: maiden at http://127.0.0.1:5000/maiden"
 fi
-[ $TERMINAL -eq 0 ] && echo "norns.sh: matron log in $NORNS_HOME/norns.log (close the norns window or ctrl-c to stop)"
+[ $TERMINAL -eq 0 ] && echo "zyxdrasil: matron log in $NORNS_HOME/norns.log (close the Zyxdrasil window or ctrl-c to stop)"
 
 AUDIO_MARK="$NORNS_HOME/.norns-restart-audio"
 rm -f "$AUDIO_MARK"
@@ -345,7 +344,7 @@ while :; do
     wait "$NORNS_PID"
     [ -f "$RESTART_MARK" ] || break
     rm -f "$RESTART_MARK"
-    echo "norns.sh: restarting norns and sclang"
+    echo "zyxdrasil: restarting norns and sclang"
     stop_sclang
     # the old crone must be gone from jack before the new one registers
     n=0
@@ -357,7 +356,7 @@ while :; do
     # clients; a jackd of our own is started again
     if [ -f "$AUDIO_MARK" ]; then
         rm -f "$AUDIO_MARK"
-        echo "norns.sh: restarting audio"
+        echo "zyxdrasil: restarting audio"
         [ -n "$BRIDGE_PID" ] && kill_tree "$BRIDGE_PID"
         if [ -n "$JACK_PID" ]; then
             kill_tree "$JACK_PID"

@@ -1,10 +1,10 @@
 /*
  * linux_menu.c
  *
- * the menu bar functions of Verdandi's macOS window (mac_menu.h, mac_update.h, names kept)
- * for the window (sdl_bridge.cc), which has no menu bar here: what the window does through
- * them is reached from the window itself (its buttons, F10, the MIC button), or is left out
- * (import panel, updates: the package manager updates Skuld).
+ * the menu bar functions the window (sdl_bridge.cc) calls (mac_menu.h, a macOS name kept),
+ * for a window that has no menu bar here: what it does through them is reached from the
+ * window itself (its buttons, F10, the MIC button), or is left out (the import panel).
+ * updates: maiden updates the Zyxdrasil script, the package manager the framework.
  *
  * the look (device or flat) is kept in <norns home>/.skin-style ("flat").
  */
@@ -17,7 +17,6 @@
 #include <SDL2/SDL.h>
 
 #include "platform/linux/mac_menu.h"
-#include "platform/linux/mac_update.h"
 
 static void skin_path(char *buf, size_t n) {
     const char *home = getenv("HOME");
@@ -95,7 +94,4 @@ void mac_menu_choose_file(const char *dir, const char *dust, void (*done)(const 
 }
 
 void mac_menu_choose_file_close(void) {
-}
-
-void mac_update_install(void) {
 }

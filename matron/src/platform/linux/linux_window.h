@@ -5,7 +5,7 @@
  * the device window (platform/linux/sdl_bridge.h); keys typed into it go to
  * norns as the hid device "keyboard" (path LINUX_WINDOW_KEYBOARD_PATH, linux key codes),
  * where lua/core/keyboard.lua turns 1 2 3 / QW AS ZX into K1-3 / E1-3 when nothing else
- * wants them (NORNS_HARDWARE_KEYS=1, set by linux/norns.sh); Alt + those keys are always
+ * wants them (NORNS_HARDWARE_KEYS=1, set by linux/zyxdrasil.sh); Alt + those keys are always
  * the hardware, Alt+Esc forces it without Alt.
  */
 

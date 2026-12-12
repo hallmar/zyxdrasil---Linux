@@ -29,7 +29,7 @@
 
 namespace {
 
-const char *const OWN_CLIENTS[] = {"crone", "softcut", "SuperCollider", "skuld-plugin", "skuld-system-input"};
+const char *const OWN_CLIENTS[] = {"crone", "softcut", "SuperCollider", "zyxdrasil-plugin", "zyxdrasil-system-input"};
 const char *const INPUTS[2] = {"crone:input_1", "crone:input_2"};
 
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -196,7 +196,7 @@ void stop(void) {
 
 bool start(void) {
     jack_status_t status;
-    client = jack_client_open("skuld-system-input", JackNoStartServer, &status);
+    client = jack_client_open("zyxdrasil-system-input", JackNoStartServer, &status);
     if (client == nullptr) {
         fprintf(stderr, "app_audio: no jack (status 0x%x)\n", (unsigned)status);
         return false;

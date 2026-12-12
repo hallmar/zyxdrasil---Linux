@@ -143,12 +143,12 @@ typedef struct {
 } system_action_t;
 
 #if defined(NORNS_LINUX_PC)
-// a linux computer (linux/norns.sh supervises norns):
+// a linux computer (linux/zyxdrasil.sh supervises norns):
 // SLEEP quits norns and never powers off the computer; RESTART leaves the same marker
 static const system_action_t system_actions[] = {
     {"shutdown", "sleep 0.5; pkill -TERM -x norns", "norns-shutdown"},
     {"reset", "touch \"$HOME/.norns-restart\"; sleep 0.5; pkill -TERM -x norns", "norns-reset"},
-    {"update", "echo 'Skuld: update scripts in maiden; Skuld itself with a new release (.deb), or git pull and linux/build.sh'", "norns-update"},
+    {"update", "echo 'Zyxdrasil: update the script in maiden; the framework with a new release (.deb), or git pull and linux/build.sh'", "norns-update"},
 };
 #else
 static const system_action_t system_actions[] = {

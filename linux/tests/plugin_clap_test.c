@@ -1,15 +1,15 @@
 /*
- * plugin_clap_test.c: the Skuld plugin in a stand-in DAW (a minimal CLAP host).
+ * plugin_clap_test.c: the Zyxdrasil plugin in a stand-in DAW (a minimal CLAP host).
  *
- * loads build/plugin/Skuld.clap, plays a 440 Hz sine into it in real time for a few
+ * loads build/plugin/Zyxdrasil.clap, plays a 440 Hz sine into it in real time for a few
  * seconds at the DAW rate given (default 44100), with a MIDI note on/off every half second,
  * and reports what comes back: whether the plugin says norns is connected, the level and
- * pitch of its output, and the dropouts after the first second. with Skuld running
- * (linux/norns.sh) and norns' input monitor up, the sine comes back through norns; without
+ * pitch of its output, and the dropouts after the first second. with Zyxdrasil running
+ * (linux/zyxdrasil.sh) and norns' input monitor up, the sine comes back through norns; without
  * it the plugin passes the input through.
  *
  *   cc -std=c11 -O2 -I third-party/DPF/distrho/src linux/tests/plugin_clap_test.c -ldl -lm \
- *      -o /tmp/pct && /tmp/pct build/plugin/Skuld.clap [seconds] [rate]
+ *      -o /tmp/pct && /tmp/pct build/plugin/Zyxdrasil.clap [seconds] [rate]
  */
 
 #define _GNU_SOURCE
@@ -40,7 +40,7 @@ static void host_nop(const clap_host_t *h) {
 }
 
 static const clap_host_t host = {
-    CLAP_VERSION_INIT, NULL, "plugin_clap_test", "skuld", "", "1",
+    CLAP_VERSION_INIT, NULL, "plugin_clap_test", "zyxdrasil", "", "1",
     host_get_extension, host_nop, host_nop, host_nop,
 };
 
@@ -68,7 +68,7 @@ static double now(void) {
 }
 
 int main(int argc, char **argv) {
-    const char *path = argc > 1 ? argv[1] : "build/plugin/Skuld.clap";
+    const char *path = argc > 1 ? argv[1] : "build/plugin/Zyxdrasil.clap";
     double seconds = argc > 2 ? atof(argv[2]) : 6;
     double rate = argc > 3 ? atof(argv[3]) : 44100;
 

@@ -1,12 +1,12 @@
 #!/bin/bash
-# setup-deps.sh: what Skuld (norns on linux) needs to build and run, on Linux Mint 22 /
+# setup-deps.sh: what Zyxdrasil for linux needs to build and run, on Linux Mint 22 /
 # Ubuntu 24.04 (and Debian-like systems with the same packages). see readme-linux.md.
 #
 #   - the distribution's packages (apt, asks for your password): compilers, the libraries
 #     norns links, SuperCollider with sc3-plugins, PipeWire's jack library
 #   - waf 2.1 (the bundled waf 2.0 needs python's removed `imp` module) in deps/linux/bin
 #   - libmonome (not packaged), if it is not installed yet: into /usr/local
-#   - with --maiden: maiden (the web editor, script catalog, REPLs) and the script builder,
+#   - with --maiden: maiden (the web editor, script catalog, REPLs),
 #     into <norns home>/maiden; needs go (apt) and node 16 (downloaded, checked)
 #   - the submodules (DPF for the plugin, softcut, link, ...)
 #   - for scripts that call helper programs (zyxdrasil: waveforms, auto slices, cpu meter):
@@ -25,7 +25,7 @@ fi
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DEPS="$REPO/deps/linux"
 SRC="$DEPS/src"
-NORNS_HOME="${NORNS_HOME:-$HOME/norns}"
+NORNS_HOME="${NORNS_HOME:-$HOME/zyxdrasil}"
 J=$(nproc)
 
 MAIDEN=0
@@ -45,11 +45,6 @@ LIBMONOME_COMMIT=9055ea22fd824839be821c10f6e9b13e9d2aa3cd
 MAIDEN_COMMIT=2e64f7d59284962ac68055dd556e3fd8515462f8
 # maiden's web app (react-scripts 1.x) needs the node its own tooling pins
 NODE_VERSION=v16.20.2
-# the script builder in maiden (linux/blocks, linux/install-blocks.sh): npm packages, by checksum
-BLOCKLY_VERSION=13.3.0
-BLOCKLY_SHA256=4b1ff98578bc8f4dbee81fa14ed00bf466b621b680da26f9dceaf29b4eda8e84
-FENGARI_WEB_VERSION=0.1.4
-FENGARI_WEB_SHA256=ad9dc3038acf2e2ca0d25ceebcb1607aea4e21892b7bf2b529cf54426f205fdb
 
 mkdir -p "$DEPS/bin" "$SRC"
 
@@ -161,19 +156,6 @@ if [ $MAIDEN -eq 1 ]; then
         rm -rf "$M/app/build" && cp -R maiden/web/build "$M/app/"
         cp maiden/sources/*.json "$M/dist/sources/"
     fi
-
-    echo "== script builder (blockly $BLOCKLY_VERSION, fengari-web $FENGARI_WEB_VERSION)"
-    cd "$SRC"
-    npm_package() { # <name> <version> <sha256>: the npm tarball, checked, unpacked in <name>-<version>
-        [ -d "$1-$2" ] && return
-        local f="$1-$2.tgz"
-        curl -sSfLO "https://registry.npmjs.org/$1/-/$f"
-        echo "$3  $f" | sha256sum -c -
-        mkdir -p "$1-$2" && tar xzf "$f" -C "$1-$2" --strip-components 1 && rm "$f"
-    }
-    npm_package blockly "$BLOCKLY_VERSION" "$BLOCKLY_SHA256"
-    npm_package fengari-web "$FENGARI_WEB_VERSION" "$FENGARI_WEB_SHA256"
-    bash "$REPO/linux/install-blocks.sh" "$M" "$SRC/blockly-$BLOCKLY_VERSION" "$SRC/fengari-web-$FENGARI_WEB_VERSION"
 fi
 
 echo "== done. build: $REPO/linux/build.sh"

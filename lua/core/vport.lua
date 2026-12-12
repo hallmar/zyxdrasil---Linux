@@ -25,7 +25,7 @@ function vport.get_unique_device_name(name, devices)
   return result
 end
 
--- macOS (Verdandi): the virtual grid and arc are windows, not hardware. their names stay
+-- on a computer: the virtual grid and arc are windows, not hardware. their names stay
 -- saved in a slot after the window is closed, which pushed a real grid or arc into a later
 -- slot, and most scripts only use slot 1. so: a slot holding a virtual device that is not
 -- connected goes to the first connected real device in a later slot (or in none); the virtual

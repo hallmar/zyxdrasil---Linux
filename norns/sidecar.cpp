@@ -313,7 +313,7 @@ static void sidecar_server_detach_cmd(nng_socket sock, const char *unit, const c
 
 #ifdef NORNS_LINUX_PC
     // no systemd unit (and no sudo): the macOS and linux pc actions (system_cmd.cc) only
-    // signal norns.sh, a plain shell will do
+    // signal zyxdrasil.sh, a plain shell will do
     (void)unit_arg;
     (void)user_prop;
     (void)group_prop;
