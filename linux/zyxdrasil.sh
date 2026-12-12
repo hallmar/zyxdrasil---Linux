@@ -1,6 +1,6 @@
 #!/bin/bash
 # Zyxdrasil on a linux computer: its norns engine (matron, crone, sclang) and the plugin
-# bridge, with HOME set to Zyxdrasil's home. see readme-linux.md.
+# bridge, with HOME set to Zyxdrasil's home. see BUILDING.md.
 #
 # layout of the home (inside it the same as /home/we on a norns, which the engine expects):
 #   <home>/norns          this framework's tree (a link to it, made on first start)
@@ -117,7 +117,7 @@ if [ ! -f matronrc.lua ]; then
     cat > matronrc.lua <<'EOF'
 -- linux: the Zyxdrasil window (screen:sdl), with the screen, keys and encoders, and
 -- the buttons for GRID, ARC, KEYS, CROW and MIC (F10: the screen only, F11: full screen).
--- keys/encoders: 1 2 3 and QW AS ZX on the keyboard (see readme-linux.md), or the mouse on
+-- keys/encoders: Alt + 1 2 3 and QW AS ZX on the keyboard (see the README), or the mouse on
 -- the device.
 _boot.add_io('screen:sdl', {scale = 8})
 EOF

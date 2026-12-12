@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 # the Zyxdrasil plugin (VST3, CLAP, LV2) with DPF (third-party/DPF): make -C linux/plugin
-# binaries in build/plugin: Zyxdrasil.vst3/, Zyxdrasil.clap, Zyxdrasil.lv2/. see readme-linux.md
+# binaries in build/plugin: Zyxdrasil.vst3/, Zyxdrasil.clap, Zyxdrasil.lv2/. see BUILDING.md
 
 NAME = Zyxdrasil
 

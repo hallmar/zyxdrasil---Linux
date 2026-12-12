@@ -8,7 +8,7 @@
 # the names carry no version (it is in the package and in linux/VERSION), so the newest
 # release's files are always at github.com/<owner>/<repo>/releases/latest/download/<name>
 #
-# needs what linux/setup-deps.sh provides. the version is linux/VERSION. see readme-linux.md.
+# needs what linux/setup-deps.sh provides. the version is linux/VERSION. see BUILDING.md.
 #
 # the Zyxdrasil script is the copy in zyxdrasil/ (linux/import-zyxdrasil.sh) with its programs
 # (linux/build-zyxdrasil.sh): /opt/zyxdrasil/zyxdrasil, read-only. a new Zyxdrasil comes with
@@ -75,7 +75,7 @@ OPT="$ROOT/opt/zyxdrasil"
 T="$OPT/norns" # same layout as the checkout: zyxdrasil.sh finds everything where it expects
 mkdir -p "$T/build/norns" "$T/build/linux" "$T/linux" "$T/update" "$OPT/lib" "$OPT/bin"
 
-for f in lua sc resources doc matronrc.lua LICENSE.txt readme-linux.md; do
+for f in lua sc resources doc matronrc.lua LICENSE.txt; do
     cp -R "$REPO/$f" "$T/"
 done
 cp "$REPO/update/version.txt" "$T/update/"
@@ -102,7 +102,12 @@ AW_VERSION="$("$AW" --version 2>&1 | grep -o '[0-9][0-9.]*' | head -1)"
 # the Zyxdrasil script and its programs, as built (read-only for users: owned by root)
 cp -R build/zyxdrasil "$OPT/zyxdrasil"
 ZYX_PROGRAMS="$(find "$OPT/zyxdrasil" -type f -exec sh -c 'head -c 4 "$1" | od -An -tx1 | tr -d " \n" | grep -qx 7f454c46 && echo "$1"' _ {} \;)"
-[ "$(echo "$ZYX_PROGRAMS" | wc -l)" -eq 5 ] || fail "expected Zyxdrasil's 5 programs, found: $ZYX_PROGRAMS"
+# as many as linux/build-zyxdrasil.sh builds (its HELPERS line; oscnotify counts once, as
+# oscnotify.bin)
+eval "$(grep -E '^HELPERS=' "$REPO/linux/build-zyxdrasil.sh")"
+N_HELPERS="$(echo $HELPERS | wc -w)"
+[ "$(echo "$ZYX_PROGRAMS" | wc -l)" -eq "$N_HELPERS" ] ||
+    fail "expected Zyxdrasil's $N_HELPERS programs ($HELPERS), found: $ZYX_PROGRAMS"
 
 # the plugins where DAWs look for them on every Linux system
 mkdir -p "$ROOT/usr/lib/vst3" "$ROOT/usr/lib/clap" "$ROOT/usr/lib/lv2"
@@ -166,6 +171,8 @@ LEAKS="$(grep -rlaF -e "$REPO" -e "$HOME/" "$ROOT" || true)"
 DOC="$ROOT/usr/share/doc/zyxdrasil"
 mkdir -p "$DOC/licenses"
 cp "$REPO/LICENSE.txt" "$DOC/licenses/norns-GPL-3.0.txt"
+# how to use it (keys, the window, your files)
+cp "$REPO/readme.md" "$DOC/README.md"
 cp "$REPO/third-party/DPF/LICENSE" "$DOC/licenses/DPF-ISC.txt"
 eval "$(grep -E '^LIBMONOME_COMMIT=' "$REPO/linux/setup-deps.sh")"
 if [ -f "$SRC/libmonome/COPYRIGHT" ]; then
@@ -212,7 +219,7 @@ EOF
 cat >> "$DOC/copyright" <<EOF
 Zyxdrasil (/opt/zyxdrasil/zyxdrasil), commit $ZYX_COMMIT: GPL-3.0, its authors
   licenses/zyxdrasil-GPL-3.0.txt
-its programs (aubiogo, acrostic, oscconnect, osccpu, oscnotify) are built from its Go source,
+its programs ($(echo $HELPERS | sed 's/ /, /g')) are built from its Go source,
 with Go (licenses/go-BSD-3-Clause.txt) and these Go modules:
 $GO_LICENSES
 EOF
@@ -307,7 +314,8 @@ Zyxdrasil $VERSION plugins: norns in a DAW track (Linux, $MACHINE)
 Zyxdrasil.vst3, Zyxdrasil.clap and Zyxdrasil.lv2 are the same plugin: a stereo effect with MIDI
 input. The track's audio and MIDI go into norns, and norns' sound comes back into the
 track. The plugin needs Zyxdrasil itself running on this computer (the .deb from the same
-release, or a build: readme-linux.md); without it the plugin passes the audio through.
+release, or a build from source: BUILDING.md in the repository); without it the plugin
+passes the audio through.
 
 Install (just for you):
   mkdir -p ~/.vst3 ~/.clap ~/.lv2
