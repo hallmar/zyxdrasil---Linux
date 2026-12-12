@@ -280,7 +280,7 @@ static void draw_keys(cairo_t *cr, const vkeys_state_t *st) {
             }
             cairo_fill(cr);
             if (!black && k % 12 == 0) {
-                char name[8];
+                char name[16]; // room for any int (gcc -O2 checks)
                 note_name(vkeys_note(st, k), name, sizeof name);
                 cairo_select_font_face(cr, "Helvetica Neue", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
                 cairo_set_font_size(cr, 11);

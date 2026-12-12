@@ -52,10 +52,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <deque>
 #include <string>
 #include <vector>
@@ -123,6 +125,7 @@ enum {
     DEV_CHOOSE = 5,      // data1 folder (strdup)
     DEV_CHOOSE_CLOSE = 6,
     DEV_CROW_STATE = 7,
+    DEV_LOOK = 8, // data1 = the look, packed (look_pack)
 };
 
 //--- drawing (main thread only)
@@ -221,19 +224,23 @@ static void draw_oled(cairo_t *cr) {
     }
 }
 
-// full: the whole device; otherwise only the oled
-static void redraw(bool full) {
+// all of the window; or, with box (oled pixels x0 y0 x1 y1), the part of the screen that
+// changed
+static void redraw(bool full, const int *box = NULL) {
     if (the_window == NULL) {
         return;
     }
     SDL_Surface *dst = SDL_GetWindowSurface(the_window);
+    cairo_surface_t *had = canvas;
     if (dst == NULL || !ensure_layers(dst->w, dst->h)) {
         return;
     }
+    // new layers (a new size): all of it
+    full = full || canvas != had;
     cairo_t *cr = cairo_create(canvas);
     SDL_Rect r;
     bool toast_up = skin.toast != NULL && skin.toast[0] != '\0';
-    if (geom.screen_only || full || toast_up) {
+    if (full || toast_up || box == NULL) {
         // all of it, the screen first: a message (the toast) is drawn over the screen
         cairo_set_source_surface(cr, static_layer, 0, 0);
         cairo_paint(cr);
@@ -241,10 +248,11 @@ static void redraw(bool full) {
         skin_draw_controls(cr, &geom, &skin);
         r = {0, 0, dst->w, dst->h};
     } else {
-        // a new frame and nothing over it: the screen's area alone
+        // a new frame and nothing over it: the part of the screen that changed
+        skin_oled_damage(&geom, box[0], box[1], box[2], box[3], &r.x, &r.y, &r.w, &r.h);
+        cairo_rectangle(cr, r.x, r.y, r.w, r.h);
+        cairo_clip(cr);
         draw_oled(cr);
-        int pad = (int)(20 * geom.s);
-        r = {geom.oled_x - pad, geom.oled_y - pad, 128 * geom.oled_px + 2 * pad, 64 * geom.oled_px + 2 * pad};
     }
     cairo_destroy(cr);
     cairo_surface_flush(canvas);
@@ -267,7 +275,37 @@ static void present(SDL_Window *window, SDL_Surface *src) {
     cairo_surface_mark_dirty(oled);
     bool first = !have_frame;
     have_frame = 1;
-    redraw(first || canvas == NULL);
+    // a script redraws many times a second, mostly the same: only what changed is drawn
+    // again, and the same frame not at all (the window shows it already)
+    static std::vector<unsigned char> last;
+    const unsigned char *now = cairo_image_surface_get_data(oled);
+    int stride = cairo_image_surface_get_stride(oled), w = src->w, h = src->h;
+    size_t n = (size_t)stride * h;
+    if (first || canvas == NULL || last.size() != n) {
+        last.assign(now, now + n);
+        redraw(true);
+        return;
+    }
+    int box[4] = {w, h, -1, -1};
+    for (int y = 0; y < h; y++) {
+        const uint32_t *a = (const uint32_t *)(now + y * stride), *b = (const uint32_t *)(last.data() + y * stride);
+        if (memcmp(a, b, (size_t)w * 4) == 0) {
+            continue;
+        }
+        for (int x = 0; x < w; x++) {
+            if (a[x] != b[x]) {
+                box[0] = x < box[0] ? x : box[0];
+                box[2] = x > box[2] ? x : box[2];
+            }
+        }
+        box[1] = y < box[1] ? y : box[1];
+        box[3] = y;
+    }
+    if (box[2] < 0) {
+        return;
+    }
+    last.assign(now, now + n);
+    redraw(false, box);
 }
 
 // the window icon from the png in NORNS_ICON (set by linux/zyxdrasil.sh)
@@ -1829,6 +1867,82 @@ static void screen_only_save(bool on) {
     }
 }
 
+//--- the look: NORNS or TERM (device_skin.h), kept in ~/.look
+
+// the look as one int, for lua's thread (sdl_bridge_get_look)
+static int look_pack(const skin_look_t &l) {
+    return (l.term ? 1 : 0) | (l.palette & 3) << 1 | (l.glow ? 1 : 0) << 3;
+}
+
+static skin_look_t look_unpack(int v) {
+    skin_look_t l = {v & 1, (v >> 1) & 3, (v >> 3) & 1};
+    return l;
+}
+
+static std::atomic<int> look_now{0};
+
+static void look_path(char *buf, size_t n) {
+    const char *home = getenv("HOME");
+    snprintf(buf, n, "%s/.look", home ? home : ".");
+}
+
+static void look_load(void) {
+    char path[1024], text[256] = "";
+    look_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (f != NULL) {
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = '\0';
+        fclose(f);
+    }
+    skin_look_t l = skin_look_parse(text);
+    skin_set_look(&l);
+    look_now = look_pack(skin_get_look());
+}
+
+static void look_save(void) {
+    char path[1024], text[256];
+    look_path(path, sizeof path);
+    skin_look_t l = skin_get_look();
+    skin_look_format(&l, text, sizeof text);
+    FILE *f = fopen(path, "w");
+    if (f != NULL) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+// main thread: draw in this look from now on, and keep it. note: a message saying which
+static void set_look(skin_look_t l, bool note) {
+    skin_look_t was = skin_get_look();
+    skin_set_look(&l);
+    l = skin_get_look();
+    look_now = look_pack(l);
+    if (look_pack(l) == look_pack(was)) {
+        return;
+    }
+    look_save();
+    free_layers();
+    if (note) {
+        show_toast(l.term ? std::string("look: TERM ") + skin_palette_name(l.palette) : "look: NORNS", 2000);
+    } else {
+        redraw(true);
+    }
+}
+
+// the switch under MUTE: NORNS; TERM, and TERM again steps through the palettes
+static void look_clicked(int control) {
+    skin_look_t l = skin_get_look();
+    if (control == SKIN_LOOK_NORNS) {
+        l.term = 0;
+    } else if (l.term) {
+        l.palette = (l.palette + 1) % SKIN_PALETTES;
+    } else {
+        l.term = 1;
+    }
+    set_look(l, true);
+}
+
 // the norns window as the oled alone, in the screen's shape (2:1 at the width it has), or
 // the device again at the size it had
 static void set_screen_only(bool on) {
@@ -1921,6 +2035,8 @@ static void button_action(int control) {
         toggle_crow();
     } else if (control == SKIN_MUTE) {
         call_lua("output_mute", {});
+    } else if (control == SKIN_LOOK_NORNS || control == SKIN_LOOK_TERM) {
+        look_clicked(control);
     }
 }
 
@@ -2138,6 +2254,16 @@ static void handle_key(const SDL_KeyboardEvent *k) {
         }
         return;
     }
+    // F12: the other look (NORNS / TERM)
+    if (k->keysym.scancode == SDL_SCANCODE_F12 && the_window != NULL &&
+        k->windowID == SDL_GetWindowID(the_window)) {
+        if (k->type == SDL_KEYDOWN && !k->repeat) {
+            skin_look_t l = skin_get_look();
+            l.term = !l.term;
+            set_look(l, true);
+        }
+        return;
+    }
     window_key_event_t out;
     int option = (k->keysym.mod & KMOD_ALT) != 0;
     int shift = (k->keysym.mod & KMOD_SHIFT) != 0;
@@ -2221,6 +2347,8 @@ void sdl_bridge_init(void) {
     window_keys_init(&keys);
     // until lua says otherwise (lua/core/menu.lua, MIC)
     skin.input = SKIN_INPUT_MIC;
+    // the look of last time
+    look_load();
     // keep default SIGINT/SIGTERM behaviour (terminate), as on linux; SDL would otherwise
     // swallow them as SDL_QUIT
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -2344,6 +2472,28 @@ void sdl_bridge_toggle_window(int which) {
     SDL_PushEvent(&ev);
 }
 
+void sdl_bridge_set_look(int term, int palette, int glow) {
+    if (device_event_type == (Uint32)-1) {
+        return;
+    }
+    skin_look_t l = {term != 0, palette >= 0 && palette < SKIN_PALETTES ? palette : 0, glow != 0};
+    // lua reads it back at once, before the main thread has drawn it
+    look_now = look_pack(l);
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = device_event_type;
+    ev.user.code = DEV_LOOK;
+    ev.user.data1 = (void *)(intptr_t)look_pack(l);
+    SDL_PushEvent(&ev);
+}
+
+void sdl_bridge_get_look(int *term, int *palette, int *glow) {
+    skin_look_t l = look_unpack(look_now);
+    *term = l.term;
+    *palette = l.palette;
+    *glow = l.glow;
+}
+
 void sdl_bridge_run(void) {
     SDL_Event ev;
     for (;;) {
@@ -2377,6 +2527,8 @@ void sdl_bridge_run(void) {
                 arc_redraw();
             } else if (ev.user.code == DEV_CROW_STATE) {
                 crow_redraw();
+            } else if (ev.user.code == DEV_LOOK) {
+                set_look(look_unpack((int)(intptr_t)ev.user.data1), false);
             } else {
                 grid_redraw();
             }

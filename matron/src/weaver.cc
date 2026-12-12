@@ -55,6 +55,7 @@
 
 #ifdef NORNS_LINUX_PC
 // the device window (macOS, a linux computer)
+#include "platform/linux/device_skin.h"
 #include "platform/linux/open_url.h"
 #include "platform/linux/sdl_bridge.h"
 #endif
@@ -352,6 +353,7 @@ static int _platform_shield(lua_State *l);
 static int _show_control(lua_State *l);
 static int _open_url(lua_State *l);
 static int _grid_window(lua_State *l);
+static int _window_look(lua_State *l);
 static int _app_input(lua_State *l);
 static int _monitor_out(lua_State *l);
 #endif
@@ -688,6 +690,7 @@ void w_init(void) {
     lua_register_norns("show_control", &_show_control);
     lua_register_norns("open_url", &_open_url);
     lua_register_norns("grid_window", &_grid_window);
+    lua_register_norns("window_look", &_window_look);
     lua_register_norns("app_input", &_app_input);
     lua_register_norns("monitor_out", &_monitor_out);
 #endif
@@ -3661,6 +3664,31 @@ int _grid_window(lua_State *l) {
     }
     sdl_bridge_toggle_window(which);
     return 0;
+}
+
+/***
+ * linux: the window's look (SYSTEM > LOOK, lua/core/menu/look.lua). with no arguments it
+ * returns the look; with them it sets it (and the window keeps it for the next start)
+ * @function window_look
+ * @tparam boolean term the TERM look, else NORNS
+ * @tparam string palette "green", "amber" or "modern" (TERM)
+ * @tparam boolean glow the screen's pixels glow (TERM)
+ * @treturn boolean term, string palette, boolean glow
+ */
+int _window_look(lua_State *l) {
+    if (lua_gettop(l) > 0) {
+        int palette = skin_palette_by_name(luaL_checkstring(l, 2));
+        if (palette < 0) {
+            return luaL_error(l, "window_look: unknown palette '%s'", lua_tostring(l, 2));
+        }
+        sdl_bridge_set_look(lua_toboolean(l, 1), palette, lua_toboolean(l, 3));
+    }
+    int term, palette, glow;
+    sdl_bridge_get_look(&term, &palette, &glow);
+    lua_pushboolean(l, term);
+    lua_pushstring(l, skin_palette_name(palette));
+    lua_pushboolean(l, glow);
+    return 3;
 }
 
 /***

@@ -3,9 +3,13 @@
  *
  * the Zyxdrasil window: the screen on the left, as large as the window allows, and a narrow
  * column of quiet controls on its right: K1-K3 and E1-E3, the toggles (GRID ARC KEYS CROW,
- * MIC, MAIDEN), the OUT level and MUTE. one style, dark and flat: greys and one muted accent,
- * no gradients, bevels or glow. pure cairo, no SDL, so the drawing can be rendered to png and
- * checked without a window (linux/tests/device_skin_test.c).
+ * MIC, MAIDEN), the OUT level, MUTE and the look switch (NORNS | TERM). two looks, the same
+ * layout and hit areas:
+ *   NORNS: dark and flat, greys and one muted accent, no gradients, bevels or glow;
+ *   TERM:  a terminal: the screen as phosphor (green, amber or modern), an optional glow,
+ *          the column in a monospace font.
+ * pure cairo, no SDL, so the drawing can be rendered to png and checked without a window
+ * (linux/tests/device_skin_test.c).
  *
  * layout units: the window is SKIN_W x SKIN_H units; everything is drawn in device pixels
  * through skin_geom_t. full screen and F10 show the screen alone (skin_geom_screen).
@@ -14,6 +18,7 @@
 #pragma once
 
 #include <cairo.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,7 +45,37 @@ enum {
     SKIN_MAIDEN = 16,
     SKIN_FADER = 18, // norns' output level
     SKIN_MUTE = 19,  // output off and back
+    SKIN_LOOK_NORNS = 20, // the look switch, under MUTE
+    SKIN_LOOK_TERM = 21,
 };
+
+// the look (both drawn with the same layout). the window keeps it in ~/.look
+enum {
+    SKIN_PALETTE_GREEN = 0,  // green phosphor
+    SKIN_PALETTE_AMBER = 1,  // amber phosphor
+    SKIN_PALETTE_MODERN = 2, // off-white on dark grey, a faint pixel grid, green for "on"
+    SKIN_PALETTES = 3,
+};
+
+typedef struct {
+    int term;      // TERM, else NORNS
+    int palette;   // SKIN_PALETTE_*, TERM only
+    int glow;      // TERM: the screen's pixels glow
+} skin_look_t;
+
+// what is drawn from now on (out-of-range values are clamped); NORNS until set. the window
+// rebuilds its layers after a change
+extern void skin_set_look(const skin_look_t *look);
+extern skin_look_t skin_get_look(void);
+// the default: NORNS, and for TERM green with glow
+extern skin_look_t skin_look_default(void);
+// "green", "amber", "modern"; and back (-1 if none)
+extern const char *skin_palette_name(int palette);
+extern int skin_palette_by_name(const char *name);
+// the look as one line of text ("look norns palette green glow 1") and back;
+// parse starts from the default and takes what it knows, so a damaged file is harmless
+extern void skin_look_format(const skin_look_t *look, char *buf, size_t n);
+extern skin_look_t skin_look_parse(const char *text);
 
 // the MIC toggle: what reaches the input. on unless OFF
 enum {
@@ -99,8 +134,12 @@ extern int skin_oled_pixel(const skin_geom_t *g, double x, double y, int *ox, in
 // the size
 extern void skin_draw_static(cairo_t *cr, const skin_geom_t *g);
 
-// keys, knobs, toggles, the level, MUTE and the toast
+// keys, knobs, toggles, the level, MUTE, the look switch and the toast
 extern void skin_draw_controls(cairo_t *cr, const skin_geom_t *g, const skin_state_t *st);
+
+// the window's pixels to draw again when oled pixels x0-x1, y0-y1 changed (TERM's glow reaches
+// beyond them): a rectangle in device pixels, inside the canvas
+extern void skin_oled_damage(const skin_geom_t *g, int x0, int y0, int x1, int y1, int *x, int *y, int *w, int *h);
 
 // the oled frame: oled is a 128x64 image surface
 extern void skin_draw_oled(cairo_t *cr, const skin_geom_t *g, cairo_surface_t *oled);

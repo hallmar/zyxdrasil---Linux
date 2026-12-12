@@ -91,12 +91,28 @@ the knobs:
 | GRID, ARC, KEYS, CROW | open or close a virtual device in a window of its own (also F6, F8, F7, F9). Scripts see them as a real grid, arc, MIDI device ("virtual") and crow |
 | MAIDEN | open maiden in the browser |
 | OUT, MUTE | the output level, as on the MIX page |
+| NORNS, TERM | the window's look (below) |
 
 A toggle that is on is underlined. Messages (such as an input that does not start) show
 briefly in the screen's bottom right corner.
 
 **F10** shows the screen only and back (kept for the next start). **F11** switches to full
 screen, also the screen alone. The window is resizable.
+
+**Two looks**, with the same controls in the same places:
+- **NORNS**: dark and flat, as described above.
+- **TERM**: a terminal. The screen glows like a phosphor display, and the column is drawn
+  in a monospace font, with `[x]` boxes for the toggles and a bar of cells for OUT.
+  - Palettes: **green**, **amber**, or **modern** (off-white on dark grey with a faint
+    pixel grid).
+  - **Glow** can be turned off.
+
+To switch, click NORNS or TERM under MUTE, or press **F12**. Clicking TERM again steps
+through the palettes. **SYSTEM > LOOK** in the norns menu sets the look, the palette and
+the glow. The window keeps the look for the next start, in `~/zyxdrasil/.look`.
+
+TERM with glow costs a little more CPU when the whole screen changes at once (see
+[Hardware](#hardware)). On a slow computer in full screen, turn the glow off.
 
 | Input | Does |
 |---|---|
@@ -207,8 +223,21 @@ so a cheap PC needs a few times more CPU than shown):
 
 | | CPU (of one core) | memory (PSS) |
 |---|---|---|
-| idle | 5 % | 520 MB |
+| idle | 3 % | 520 MB |
 | 8 tracks, a note each every 1/8 s | 12 % | 520 MB |
+
+The window redraws only the part of the screen that changed, and nothing when a frame is
+the same as the last. What drawing the window costs, at 30 frames a second (CPU of one
+core):
+
+| | in the window | full screen (1920×1080) |
+|---|---|---|
+| NORNS, a small part changing (a cursor, a playhead) | 0.5 % | |
+| NORNS, the whole screen changing | 2.5 % | 10 % |
+| TERM with glow, a small part changing | 0.9 % | 2.4 % |
+| TERM with glow, the whole screen changing | 6.6 % | 22 % |
+
+TERM without glow, with the whole screen changing in full screen: 12 %.
 
 Most of the memory is matron with softcut's sample buffers (280 MB) and sclang (130 MB).
 The release is built for any 64-bit PC: `make-release.sh` stops if a binary uses AVX, or

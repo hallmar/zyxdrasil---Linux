@@ -69,7 +69,7 @@ else
 fi
 
 echo "lua:"
-for t in menu_pages input_modes output_fader device_slots fileselect_finder only_zyxdrasil; do
+for t in menu_pages input_modes output_fader device_slots fileselect_finder only_zyxdrasil look_menu; do
     run "$t" lua5.3 "linux/tests/${t}_test.lua"
 done
 run keyboard_hardware env NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/keyboard_hardware_test.lua

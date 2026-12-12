@@ -40,6 +40,12 @@ extern void sdl_bridge_show_control(int kind, int n, int value);
 #define SDL_BRIDGE_SCREEN 5 // not a window: the norns window as the screen only, and back
 extern void sdl_bridge_toggle_window(int which);
 
+// any thread, does not block: the window's look (device_skin.h): term (else norns), palette
+// (SKIN_PALETTE_*) and glow (TERM only). kept for the next start (~/.look). get: the look as
+// last set, from here, the switch on the window or F12
+extern void sdl_bridge_set_look(int term, int palette, int glow);
+extern void sdl_bridge_get_look(int *term, int *palette, int *glow);
+
 // any thread, does not block: what norns' input hears besides the Mac's own input (the MIC
 // button, lua/core/menu.lua): "system" (every other app), an app's bundle id, or NULL. label:
 // the note on the device ("input: <label>"), NULL for none. lua hears back through

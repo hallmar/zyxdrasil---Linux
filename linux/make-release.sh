@@ -230,9 +230,10 @@ done < <(find "$ROOT" -type f \( -perm -u+x -o -name '*.so*' -o -name '*.clap' \
     ! -path "$OPT/maiden/*" -exec sh -c 'head -c 4 "$1" | grep -q ELF && echo "$1"' _ {} \;)
 # the programs zyxdrasil.sh starts: sclang and scsynth with sc3-plugins (the engines use them),
 # jack_lsp / jack_connect (jackd2, also the jack server without PipeWire), PipeWire's jack
-# library (the sound card shared with the desktop), pgrep / pkill (procps)
+# library (the sound card shared with the desktop), pgrep / pkill (procps); the window's TERM
+# look draws its text in DejaVu Sans Mono (fonts-dejavu-core)
 for p in supercollider-language supercollider-server sc3-plugins-server sc3-plugins-language \
-    jackd2 pipewire-jack procps; do
+    jackd2 pipewire-jack procps fonts-dejavu-core; do
     add_dep "$p"
 done
 DEPENDS="$(IFS=,; echo "${DEPS[*]}" | sed 's/,/, /g')"

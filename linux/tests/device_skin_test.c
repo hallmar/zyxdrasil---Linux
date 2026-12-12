@@ -8,11 +8,13 @@
  *    matron/src/platform/linux/skin_theme.c \
  *    -lm -o /tmp/dst && /tmp/dst [out_dir]
  *
- * (-std=gnu11 where c11 hides M_PI.) with out_dir it also writes skin_<w>x<h>.png renders
- * (and the grid, arc, keyboard and crow windows) to look at.
+ * (-std=gnu11 where c11 hides M_PI.) with out_dir it also writes skin_<w>x<h>.png renders,
+ * in the NORNS look and in TERM with each palette (skin_..._term_<palette>.png), and the grid,
+ * arc, keyboard and crow windows, to look at.
  */
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,6 +104,18 @@ static void test_geom(int w, int h) {
     CHECK(skin_hit(&g, px(&g, 880), py(&g, 352)) == SKIN_FADER && skin_hit(&g, px(&g, 976), py(&g, 352)) == SKIN_FADER,
           "%dx%d: level ends (the cap sticks out)", w, h);
     CHECK(skin_hit(&g, px(&g, 910), py(&g, 383)) == SKIN_MUTE, "%dx%d: mute", w, h);
+    // the look switch under MUTE: NORNS left, TERM right, in either look
+    for (int term = 0; term <= 1; term++) {
+        skin_look_t l = skin_look_default();
+        l.term = term;
+        skin_set_look(&l);
+        CHECK(skin_hit(&g, px(&g, 877), py(&g, 409)) == SKIN_LOOK_NORNS, "%dx%d: NORNS (term %d)", w, h, term);
+        CHECK(skin_hit(&g, px(&g, 943), py(&g, 409)) == SKIN_LOOK_TERM, "%dx%d: TERM (term %d)", w, h, term);
+        CHECK(skin_hit(&g, px(&g, 910), py(&g, 396)) != SKIN_LOOK_NORNS, "%dx%d: switch reaches MUTE", w, h);
+        CHECK(skin_hit(&g, px(&g, 910), py(&g, 430)) == SKIN_NONE, "%dx%d: something under the switch", w, h);
+    }
+    skin_look_t norns = skin_look_default();
+    skin_set_look(&norns);
     CHECK(fabs(skin_fader_value(&g, px(&g, 884), 0)) < 1e-6 && fabs(skin_fader_value(&g, px(&g, 972), 0) - 1) < 1e-6,
           "%dx%d: level left 0, right 1", w, h);
     CHECK(fabs(skin_fader_value(&g, px(&g, 928), 0) - 0.5) < 1e-6, "%dx%d: level middle 0.5", w, h);
@@ -403,6 +417,181 @@ static void test_vcrow(const char *dir) {
     }
 }
 
+// the look: its text form (~/.look) and back, and what a damaged file gives
+static void test_look_text(void) {
+    skin_look_t d = skin_look_default();
+    CHECK(!d.term && d.palette == SKIN_PALETTE_GREEN && d.glow, "default: NORNS, green, glow");
+    char buf[128];
+    for (int term = 0; term <= 1; term++) {
+        for (int p = 0; p < SKIN_PALETTES; p++) {
+            for (int glow = 0; glow <= 1; glow++) {
+                skin_look_t l = {term, p, glow};
+                skin_look_format(&l, buf, sizeof buf);
+                skin_look_t r = skin_look_parse(buf);
+                CHECK(r.term == l.term && r.palette == l.palette && r.glow == l.glow, "round trip: %s", buf);
+            }
+        }
+    }
+    skin_look_t r = skin_look_parse("look term palette amber");
+    CHECK(r.term && r.palette == SKIN_PALETTE_AMBER && r.glow, "missing keys keep the default");
+    r = skin_look_parse("look plaid palette purple glow 7 junk");
+    CHECK(!r.term && r.palette == SKIN_PALETTE_GREEN && r.glow, "bad values keep the default");
+    // a file from before (it had scanlines): what is still known is kept
+    r = skin_look_parse("look term palette modern glow 0 scanlines 1\n");
+    CHECK(r.term && r.palette == SKIN_PALETTE_MODERN && !r.glow, "an older file");
+    r = skin_look_parse("");
+    CHECK(!r.term && r.palette == SKIN_PALETTE_GREEN, "empty file: the default");
+    r = skin_look_parse(NULL);
+    CHECK(!r.term, "no file: the default");
+    CHECK(skin_palette_by_name("amber") == SKIN_PALETTE_AMBER && skin_palette_by_name("modern") == SKIN_PALETTE_MODERN &&
+              skin_palette_by_name("blue") == -1 && skin_palette_by_name(NULL) == -1,
+          "palette names");
+    // out of range: clamped
+    skin_look_t bad = {5, 9, 3};
+    skin_set_look(&bad);
+    skin_look_t got = skin_get_look();
+    CHECK(got.term == 1 && got.palette == SKIN_PALETTE_GREEN && got.glow == 1, "set clamps");
+    skin_set_look(&d);
+}
+
+static uint32_t pixel(cairo_surface_t *s, int x, int y) {
+    cairo_surface_flush(s);
+    return ((uint32_t *)(cairo_image_surface_get_data(s) + y * cairo_image_surface_get_stride(s)))[x] & 0xffffff;
+}
+
+// TERM: the oled drawn again over itself gives the same pixels (the window redraws the screen
+// alone for each frame: nothing may build up), glow shows next to a lit pixel only with glow
+// on, and the static layer is in the palette's colours
+static void test_term_draw(void) {
+    skin_geom_t g;
+    skin_geom(1000, 440, &g);
+    cairo_surface_t *oled = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 128, 64);
+    cairo_t *o = cairo_create(oled);
+    cairo_set_source_rgb(o, 0, 0, 0);
+    cairo_paint(o);
+    cairo_set_source_rgb(o, 1, 1, 1);
+    cairo_rectangle(o, 60, 30, 4, 4); // a lit block in the middle
+    cairo_fill(o);
+    cairo_destroy(o);
+    // the oled pixel just left of the block, two pixels off: dark, unless it glows
+    int gx = g.oled_x + 58 * g.oled_px + g.oled_px / 2, gy = g.oled_y + 31 * g.oled_px + g.oled_px / 2;
+    int lx = g.oled_x + 61 * g.oled_px + g.oled_px / 2; // inside the block
+    for (int p = 0; p < SKIN_PALETTES; p++) {
+        uint32_t near[2] = {0, 0};
+        for (int glow = 0; glow <= 1; glow++) {
+            skin_look_t l = {1, p, glow};
+            skin_set_look(&l);
+            cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1000, 440);
+            cairo_t *cr = cairo_create(out);
+            skin_draw_static(cr, &g);
+            skin_draw_oled(cr, &g, oled);
+            cairo_surface_flush(out);
+            size_t n = (size_t)cairo_image_surface_get_stride(out) * 440;
+            unsigned char *once = malloc(n);
+            memcpy(once, cairo_image_surface_get_data(out), n);
+            for (int i = 0; i < 5; i++) {
+                skin_draw_oled(cr, &g, oled);
+            }
+            cairo_surface_flush(out);
+            CHECK(memcmp(once, cairo_image_surface_get_data(out), n) == 0,
+                  "TERM %d glow %d: the oled drawn again changes the picture", p, glow);
+            free(once);
+            near[glow] = pixel(out, gx, gy);
+            uint32_t lit = pixel(out, lx, gy);
+            CHECK(((lit >> 8) & 0xff) > 0x80, "TERM %d: a lit pixel is bright (%06x)", p, lit);
+            // the window's background in the palette, not the norns grey
+            CHECK(pixel(out, 2, 2) != 0x111214, "TERM %d: the background is the norns look's", p);
+            cairo_destroy(cr);
+            cairo_surface_destroy(out);
+        }
+        int dark = (near[0] >> 8) & 0xff, glowing = (near[1] >> 8) & 0xff;
+        CHECK(glowing > dark + 8, "TERM %d: no glow next to a lit pixel (%06x vs %06x)", p, near[1], near[0]);
+    }
+    skin_look_t d = skin_look_default();
+    skin_set_look(&d);
+    cairo_surface_destroy(oled);
+}
+
+// a frame with a block at x,y (oled pixels), level v (0-15)
+static cairo_surface_t *block_oled(int x, int y, int v) {
+    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 128, 64);
+    cairo_t *o = cairo_create(s);
+    cairo_set_source_rgb(o, 0, 0, 0);
+    cairo_paint(o);
+    cairo_set_source_rgb(o, 0.3, 0.3, 0.3);
+    cairo_rectangle(o, 0, 0, 128, 3); // a line along the top, unchanged
+    cairo_fill(o);
+    cairo_set_source_rgb(o, v / 15.0, v / 15.0, v / 15.0);
+    cairo_rectangle(o, x, y, 5, 3);
+    cairo_fill(o);
+    cairo_destroy(o);
+    return s;
+}
+
+// the window draws only the part of the screen that changed (skin_oled_damage): it must give
+// the same picture as drawing all of it, in every look, windowed and screen only
+static void test_partial(int w, int h, int only) {
+    skin_geom_t g;
+    if (only) {
+        skin_geom_screen(w, h, &g);
+    } else {
+        skin_geom(w, h, &g);
+    }
+    skin_look_t looks[] = {{0, 0, 1}, {1, 0, 1}, {1, 1, 0}, {1, 2, 0}, {1, 2, 1}};
+    for (unsigned k = 0; k < sizeof looks / sizeof looks[0]; k++) {
+        skin_set_look(&looks[k]);
+        cairo_surface_t *a = block_oled(40, 30, 15), *b = block_oled(44, 33, 9);
+        cairo_surface_t *part = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+        cairo_surface_t *whole = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+        // frame a, all of it; then b where it differs from a
+        cairo_t *cr = cairo_create(part);
+        skin_draw_static(cr, &g);
+        skin_draw_oled(cr, &g, a);
+        int x, y, dw, dh;
+        skin_oled_damage(&g, 40, 30, 48, 35, &x, &y, &dw, &dh);
+        CHECK(x >= 0 && y >= 0 && x + dw <= w && y + dh <= h, "%dx%d: damage outside the canvas", w, h);
+        CHECK(x <= g.oled_x + 40 * g.oled_px && x + dw >= g.oled_x + 49 * g.oled_px, "%dx%d: damage misses", w, h);
+        cairo_rectangle(cr, x, y, dw, dh);
+        cairo_clip(cr);
+        skin_draw_oled(cr, &g, b);
+        cairo_destroy(cr);
+        // frame b from scratch (another palette first: the glow is worked out anew)
+        skin_look_t other = looks[k];
+        other.palette = (other.palette + 1) % SKIN_PALETTES;
+        skin_set_look(&other);
+        cr = cairo_create(whole);
+        skin_draw_oled(cr, &g, b);
+        skin_set_look(&looks[k]);
+        skin_draw_static(cr, &g);
+        skin_draw_oled(cr, &g, b);
+        cairo_destroy(cr);
+        cairo_surface_flush(part);
+        cairo_surface_flush(whole);
+        // the same, but for cairo's smoothing of the glow, which rounds by where it starts:
+        // one level at most
+        int diff = 0, most = 0;
+        for (int yy = 0; yy < h; yy++) {
+            for (int xx = 0; xx < w; xx++) {
+                uint32_t p1 = pixel(part, xx, yy), p2 = pixel(whole, xx, yy);
+                for (int c = 0; c < 24; c += 8) {
+                    int d = abs((int)((p1 >> c) & 0xff) - (int)((p2 >> c) & 0xff));
+                    most = d > most ? d : most;
+                }
+                diff += p1 != p2;
+            }
+        }
+        int glows = looks[k].term && looks[k].glow;
+        CHECK(glows ? most <= 1 : diff == 0, "%dx%d%s look %u: the part drawn again differs in %d pixels, by up to %d",
+              w, h, only ? " screen" : "", k, diff, most);
+        cairo_surface_destroy(a);
+        cairo_surface_destroy(b);
+        cairo_surface_destroy(part);
+        cairo_surface_destroy(whole);
+    }
+    skin_look_t d = skin_look_default();
+    skin_set_look(&d);
+}
+
 int main(int argc, char **argv) {
     test_varc(argc > 1 ? argv[1] : NULL);
     test_vkeys(argc > 1 ? argv[1] : NULL);
@@ -417,6 +606,11 @@ int main(int argc, char **argv) {
     }
     test_screen_only(1984, 992);
     test_screen_only(200, 90);
+    test_look_text();
+    test_term_draw();
+    test_partial(1000, 440, 0);
+    test_partial(1600, 900, 0);
+    test_partial(1280, 700, 1);
     if (argc > 1) {
         skin_state_t idle = {.hover = SKIN_NONE, .input = SKIN_INPUT_MIC, .button_down = SKIN_NONE, .out_level = 0.6};
         skin_state_t used = {.key_down = {0, 1, 0},
@@ -440,6 +634,23 @@ int main(int argc, char **argv) {
         render(argv[1], 1000, 440, &toast, "_toast");
         render(argv[1], 1984, 992, &idle, "_screen");
         render(argv[1], 1000, 440, &toast, "_screen_toast");
+        // TERM, each palette; then green without glow, and screen only
+        for (int p = 0; p < SKIN_PALETTES; p++) {
+            skin_look_t l = {1, p, 1};
+            skin_set_look(&l);
+            char tag[64];
+            snprintf(tag, sizeof tag, "_term_%s", skin_palette_name(p));
+            render(argv[1], 1000, 440, p == 1 ? &used : p == 2 ? &toast : &idle, tag);
+            render(argv[1], 2000, 880, &idle, tag);
+        }
+        skin_look_t l = {1, SKIN_PALETTE_GREEN, 0};
+        skin_set_look(&l);
+        render(argv[1], 1000, 440, &idle, "_term_green_noglow");
+        l.glow = 1;
+        skin_set_look(&l);
+        render(argv[1], 1984, 992, &toast, "_screen_term_green");
+        l = skin_look_default();
+        skin_set_look(&l);
     }
     printf("%s: %d failures\n", failures ? "FAILED" : "ok", failures);
     return failures != 0;

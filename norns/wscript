@@ -210,5 +210,7 @@ def build(bld):
         includes=norns_includes,
         use=norns_use,
         lib=norns_libs,
+        # the C sources too (the window's drawing: device_skin.c and the virtual devices)
+        cflags=['-O2'],
         cxxflags=norns_cxxflags,
         ldflags=norns_ldflags)
