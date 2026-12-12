@@ -30,3 +30,8 @@ lib/*/*.aarch64
 lib/acrostic/acrostic
 lib/audiowaveform
 lib/cjson.so
+
+# aubio for the norns (aubioonset, libaubio.so: 32-bit ARM), which lib/install.sh copies to
+# /usr/local. Here aubioonset and its library come from Ubuntu's aubio-tools (a package
+# dependency)
+lib/aubio/**

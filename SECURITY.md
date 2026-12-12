@@ -76,10 +76,10 @@ guards.
 
 The script is a copy of Zyxdrasil (`github.com/hallmar/zyxdrasil`) in `zyxdrasil/`, made by
 `linux/import-zyxdrasil.sh` from one commit; `zyxdrasil/.source` names it (now
-`a86d18306e76e3584107f4e46e92a506068ab847`). The import:
+`c246af728f246ed3dd8be70a39246b71e434adde`). The import:
 - copies only files git tracks at that commit, never local leftovers or uncommitted changes;
 - leaves out what `linux/zyxdrasil-ignore.txt` lists: the norns installer and every
-  prebuilt program (ARM builds, `cjson.so`, `audiowaveform`);
+  prebuilt program (ARM builds, `cjson.so`, `audiowaveform`, aubio);
 - stops if any other program (an ELF file) would come along.
 
 So the package holds no program that can't be checked against its source. Its five
@@ -189,12 +189,13 @@ unchanged. They are for its author; nothing here changes it.
    OSC, on port 8765, both on every interface (IPv4 and IPv6), and sends its own LAN address to
    each norns it finds. It runs here as on a norns: the package builds it, and Zyxdrasil
    starts it at every start. Checked by running it under `strace` and `ss`.
-2. **`lib/install.sh`** runs `sudo apt` and downloads unverified tarballs from
-   `schollz/zyxdrasil` releases into `/usr/local/lib`. It isn't in the package (the import
-   leaves it out), so it never runs here. On a norns, pinning those downloads by sha256
-   would be safer.
+2. **`lib/install.sh`** runs `sudo apt`, copies the prebuilt aubio from `lib/aubio/` into
+   `/usr/local`, and downloads the demo samples (`schollz/zxcvbn`'s data pack) without
+   checking them. It isn't in the package (the import leaves it out), so it never runs
+   here. On a norns, pinning that download by sha256 would be safer.
 3. **Prebuilt programs in git.** `lib/` holds compiled programs (ARM builds of the helpers,
-   `audiowaveform`, `cjson.so`) that can't be checked against their source. This framework
+   `audiowaveform`, `cjson.so`, aubio's `aubioonset` and `libaubio.so`) that can't be
+   checked against their source. This framework
    doesn't use them (it builds the helpers from their Go source); on a norns they are what
    runs. Building them in Zyxdrasil's CI would make them checkable.
 
