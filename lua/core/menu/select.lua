@@ -57,12 +57,10 @@ m.init = function()
     m.favorites = {}
     tabutil.save(m.favorites, paths.favorites)
   end
-  -- weird command, but it is fast, recursive, skips hidden dirs, and sorts
-  norns.system_cmd('find ~/dust/code/ -mindepth 2 ' ..
-                   '-name .git -prune -o -type f -name "*.lua" -printf "%P\n" | ' ..
-                   'grep -Ev "/(lib|data|crow|test|docs)/" | ' ..
-                   'sort',
-                   sort_select_tree)
+  -- Zyxdrasil for Linux: the one script there is (core/script.lua refuses any other)
+  local only = norns.script.only_file()
+  m.favorites = {}
+  sort_select_tree(util.file_exists(only) and (norns.script.ONLY .. "\n") or "")
 end
 
 m.deinit = norns.none

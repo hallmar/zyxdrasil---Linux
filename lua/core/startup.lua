@@ -117,5 +117,5 @@ _norns.start_audio()
 
 -- load matron mods and invoke system hooks
 local mods = require 'core/mods'
-mods.load_enabled()
-mods.load(mods.scan() or {}, true) -- only load enabled mods
+-- Zyxdrasil for Linux: no mods. they are lua scripts too, and only Zyxdrasil runs here
+print("mods: off (only zyxdrasil runs here)")

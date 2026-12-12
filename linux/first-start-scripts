@@ -1,3 +1,4 @@
-# the norns scripts Zyxdrasil installs on its very first start (linux/zyxdrasil.sh), as maiden's
-# ;install <url> does: one repository address per line
+# the script Zyxdrasil for Linux installs on its very first start (linux/zyxdrasil.sh), as
+# maiden's ;install <url> does. one address only: maiden installs nothing else
+# (linux/patches/maiden-lock.patch), and the lua core runs nothing else (lua/core/script.lua)
 https://github.com/hallmar/zyxdrasil

@@ -6,8 +6,8 @@
 #     norns links, SuperCollider with sc3-plugins, PipeWire's jack library
 #   - waf 2.1 (the bundled waf 2.0 needs python's removed `imp` module) in deps/linux/bin
 #   - libmonome (not packaged), if it is not installed yet: into /usr/local
-#   - with --maiden: maiden (the web editor, script catalog, REPLs),
-#     into <norns home>/maiden; needs go (apt) and node 16 (downloaded, checked)
+#   - with --maiden: maiden (the web editor, REPLs), into <norns home>/maiden, patched to
+#     listen on 127.0.0.1 only and to install nothing but zyxdrasil (no script catalog); needs go (apt) and node 16 (downloaded, checked)
 #   - the submodules (DPF for the plugin, softcut, link, ...)
 #   - for scripts that call helper programs (zyxdrasil: waveforms, auto slices, cpu meter):
 #     aubio-tools, sox and go (apt), audiowaveform (BBC's .deb, checked); linux/build.sh then
@@ -145,16 +145,25 @@ if [ $MAIDEN -eq 1 ]; then
             mkdir -p node16 && tar xJf "$F" -C node16 --strip-components 1 && rm "$F"
         fi
         [ -d maiden ] || clone_at https://github.com/monome/maiden.git maiden "$MAIDEN_COMMIT"
+        # a patch to maiden: applied once; one that is neither applied nor applies stops here
+        maiden_patch() {
+            local p="$REPO/linux/patches/$1"
+            if git -C maiden apply --reverse --check "$p" 2>/dev/null; then
+                return 0
+            fi
+            git -C maiden apply "$p" || { echo "setup-deps.sh: $1 does not apply to maiden $MAIDEN_COMMIT"; exit 1; }
+        }
         # --host: listen on 127.0.0.1 only (maiden edits files and fronts code-running REPLs)
-        git -C maiden apply --check "$REPO/linux/patches/maiden-host-flag.patch" 2>/dev/null &&
-            git -C maiden apply "$REPO/linux/patches/maiden-host-flag.patch"
+        maiden_patch maiden-host-flag.patch
+        # only zyxdrasil can be installed (updates still work); no script catalog downloads
+        maiden_patch maiden-lock.patch
         (cd maiden && GOFLAGS=-mod=mod go build -trimpath -ldflags="-X github.com/monome/maiden/cmd.version=$(git describe --tags 2>/dev/null || echo head)-linux" -o maiden .)
         (cd maiden/web && PATH="$SRC/node16/bin:$PATH" npx -y yarn@1.22.22 install --frozen-lockfile &&
             PATH="$SRC/node16/bin:$PATH" npx -y yarn@1.22.22 build)
-        mkdir -p "$M/app" "$M/dist/sources"
+        mkdir -p "$M/app"
         cp maiden/maiden maiden/maiden.yaml "$M/"
         rm -rf "$M/app/build" && cp -R maiden/web/build "$M/app/"
-        cp maiden/sources/*.json "$M/dist/sources/"
+        # no catalog sources: the script catalog is off (maiden-lock.patch)
     fi
 fi
 

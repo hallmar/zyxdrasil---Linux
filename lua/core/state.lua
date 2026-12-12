@@ -84,26 +84,23 @@ state.resume = function()
   hid.update_devices()
   state.resumed = true
 
-  -- only resume the script if we shut down cleanly
-  if state.clean_shutdown and state.script ~= '' then
-    -- resume last file
-    local f = io.open(state.script, "r")
-    if f ~= nil then
-      io.close(f)
-      print("last file loaded: " .. state.script)
-      norns.script.load()
-    else
-      norns.script.clear()
-      norns.scripterror("NO SCRIPT")
-    end
-    -- reset clean_shutdown flag and save state so that
-    -- if the script causes a crash we don't restart into it
-    state.clean_shutdown = false
-    state.save_state()
+  -- Zyxdrasil for Linux: always Zyxdrasil, whatever ran before (a state saved by another
+  -- norns, a fresh install with no state yet). linux/zyxdrasil.sh installs it on the first
+  -- start; without a network then it is not there yet, and it is tried again next start
+  local only = norns.script.only_file()
+  local f = io.open(only, "r")
+  if f ~= nil then
+    io.close(f)
+    print("loading zyxdrasil: " .. only)
+    norns.script.load(only)
   else
     norns.script.clear()
-    norns.scripterror("NO SCRIPT")
+    print("### zyxdrasil is not installed yet (" .. only .. "): connect to the internet and start again")
+    norns.scripterror("NOT INSTALLED YET")
   end
+  -- reset clean_shutdown flag and save state (as norns does after a resume)
+  state.clean_shutdown = false
+  state.save_state()
 end
 
 -- save current norns state to system.pset and system.state

@@ -24,7 +24,8 @@ midi = {update_devices = function() end, vports = {}}
 hid = {update_devices = function() end, vports = {}}
 for i = 1, 16 do midi.vports[i] = {name = "none"} end
 for i = 1, 4 do hid.vports[i] = {name = "none"} end
-norns = {script = {clear = function() end, load = function() end}, scripterror = function() end}
+norns = {script = {clear = function() end, load = function() end,
+  only_file = function() return "/nonexistent/zyxdrasil/zyxdrasil.lua" end}, scripterror = function() end}
 
 grid = require 'core/grid'
 arc = require 'core/arc'

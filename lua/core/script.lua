@@ -6,6 +6,35 @@ local hook = require 'core/hook'
 
 local Script = {}
 
+--- Zyxdrasil for Linux runs one script: Zyxdrasil. every load goes through Script.load,
+-- whatever asks for it (the menu, maiden, the REPL, a script), and any other file is refused
+-- there. the path is <dust>/code/zyxdrasil/zyxdrasil.lua, as maiden installs it.
+Script.ONLY = "zyxdrasil/zyxdrasil.lua"
+
+--- the one script's file
+Script.only_file = function()
+  return _path.code .. Script.ONLY
+end
+
+-- a path with "//" and "/./" folded; nil when it climbs out with ".."
+local function normalize(p)
+  if type(p) ~= "string" or p == "" then return nil end
+  local parts = {}
+  for seg in p:gmatch("[^/]+") do
+    if seg == ".." then return nil end
+    if seg ~= "." then table.insert(parts, seg) end
+  end
+  return (p:sub(1, 1) == "/" and "/" or "") .. table.concat(parts, "/")
+end
+
+--- true for Zyxdrasil's own file (absolute, or relative to dust), false for anything else
+Script.allowed = function(filename)
+  if type(filename) ~= "string" then return false end
+  if filename:sub(1, 1) ~= "/" then filename = _path.dust .. filename end
+  local n = normalize(filename)
+  return n ~= nil and n == normalize(Script.only_file())
+end
+
 --- reset script environment.
 -- ie redirect draw, key, enc functions, stop timers, clear engine, etc.
 Script.clear = function()
@@ -171,6 +200,12 @@ Script.load = function(filename)
       table.insert(name_parts, scriptname)
       name = table.concat(name_parts, "/")
     end
+  end
+
+  -- only Zyxdrasil runs here. a refused load leaves whatever runs (Zyxdrasil) as it is
+  if not Script.allowed(filename) then
+    print("# script load refused, only zyxdrasil runs here: " .. tostring(filename))
+    return
   end
 
   local f=io.open(filename,"r")

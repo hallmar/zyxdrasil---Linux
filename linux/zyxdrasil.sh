@@ -190,11 +190,24 @@ kill_tree() {
     done
 }
 
+# the helper programs Zyxdrasil starts (its lib/*/run.sh: nohup, so they are outside the
+# process trees above and outlive norns when it does not quit cleanly): every process whose
+# program lives in the script's folder. only programs from that folder are touched
+stop_script_helpers() {
+    local dir d exe
+    dir="$(cd "$NORNS_HOME/dust/code/zyxdrasil" 2>/dev/null && pwd -P)" || return 0
+    for d in /proc/[0-9]*; do
+        exe="$(readlink "$d/exe" 2>/dev/null)" || continue
+        case "$exe" in "$dir"/*) kill "${d#/proc/}" 2>/dev/null ;; esac
+    done
+}
+
 cleanup() {
     # reverse start order: jackd goes last, after everything that plays through it
     local p rev=""
     for p in $PIDS; do rev="$p $rev"; done
     for p in $rev; do kill_tree "$p"; done
+    stop_script_helpers
     wait 2>/dev/null
 }
 # ctrl-c / kill: exit (and so clean up), also when it comes in the middle of a restart
@@ -326,11 +339,8 @@ start_bridge() {
 start_bridge
 
 if [ -x "$MAIDEN/maiden" ]; then
-    # first start: the catalog sources maiden installs scripts from (tool/project-setup.sh)
-    if [ ! -d dust/data/sources ]; then
-        mkdir -p dust/data/sources dust/data/catalogs
-        cp "$MAIDEN"/dist/sources/*.json dust/data/sources/ 2>/dev/null
-    fi
+    # no catalog sources are set up: the script catalog is off, maiden installs and updates
+    # zyxdrasil only (linux/patches/maiden-lock.patch)
     (cd "$MAIDEN" && exec ./maiden server --host 127.0.0.1 --port 5000 --app ./app/build \
         --data "$NORNS_HOME/dust" --doc "$NORNS_HOME/norns/doc" < /dev/null > "$NORNS_HOME/maiden.log" 2>&1) &
     PIDS="$PIDS $!"

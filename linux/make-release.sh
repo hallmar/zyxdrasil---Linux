@@ -104,6 +104,8 @@ if [ $WITH_MAIDEN -eq 1 ]; then
     mkdir -p "$OPT/maiden"
     cp -R "$MAIDEN/." "$OPT/maiden/"
     rm -f "$OPT/maiden/"*.log
+    # no script catalog (linux/patches/maiden-lock.patch): no catalog sources in the package
+    rm -rf "$OPT/maiden/dist/sources"
     # the web app's source maps: not needed to run it, and they carry build paths
     find "$OPT/maiden" -name '*.map' -delete
 fi
