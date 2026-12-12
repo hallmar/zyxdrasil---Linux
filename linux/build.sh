@@ -1,7 +1,7 @@
 #!/bin/bash
 # build.sh: build Zyxdrasil for linux: norns, the plugin bridge (waf; configure when
 # needed), the plugin (VST3, CLAP, LV2; DPF's make), and the Zyxdrasil script with its
-# programs (linux/build-zyxdrasil.sh, into build/zyxdrasil). see readme-linux.md.
+# programs (linux/build-zyxdrasil.sh, into build/zyxdrasil). see BUILDING.md.
 #
 # usage: linux/build.sh [configure]   (configure: configure again first)
 

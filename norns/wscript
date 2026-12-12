@@ -143,7 +143,7 @@ def build(bld):
         # a linux computer: no oled, gpio keys/encoders, battery or i2c (hardware_null.cc
         # stands in). the window is the norns device (platform/linux/sdl_bridge): the screen,
         # with grid, arc, keys and crow beside it; real devices come through udev as on a
-        # norns (see readme-linux.md)
+        # norns (see BUILDING.md)
         replaced = [
             '../matron/src/hardware/battery.cc',
             '../matron/src/hardware/i2c.cc',
