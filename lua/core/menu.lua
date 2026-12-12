@@ -181,11 +181,13 @@ end
 -- unplugged and plugged back in, so loud speakers cannot feed back into the microphone; the
 -- apps are tapped by the window (_norns.app_input), and still play directly: their monitor
 -- goes to TAPE only (_norns.monitor_out). the button goes MIC > SYS > OFF.
--- the choice is kept for the next start: ~/.mic-off unless it was "mic", ~/.norns-input for
--- "system" and "app" (with the app)
-_menu.input = "mic"
-_menu.mic_live = true -- the Mac's own input reaches norns
-local MIC_OFF = "/home/we/.mic-off"
+-- the choice is kept for the next start: ~/.mic-on when it was "mic", ~/.norns-input for
+-- "system" and "app" (with the app). without either, norns starts with the input off: a
+-- laptop's speakers would feed back into its microphone. crone plugs the input in at start
+-- only when ~/.mic-on is there (linux/zyxdrasil.sh: NORNS_INPUT_OFF)
+_menu.input = "off"
+_menu.mic_live = false -- the computer's own input reaches norns
+local MIC_ON = "/home/we/.mic-on"
 local INPUT_KEPT = "/home/we/.norns-input"
 local mic_links = {}
 local mic_checked = false
@@ -210,9 +212,29 @@ local function capture_links()
   return links
 end
 
+-- the input as crone plugs it in (crone/src/Client.h, connectAdcPorts): system:capture_1
+-- and _2 into crone:input_1 and _2; a mono device (a laptop microphone) into both
+local function default_links()
+  local caps = {}
+  for line in (util.os_capture("jack_lsp -c", true) or ""):gmatch("[^\n]+") do
+    local n = line:match("^system:capture_(%d+)$")
+    if n then table.insert(caps, tonumber(n)) end
+  end
+  if #caps == 0 then return {} end
+  table.sort(caps)
+  local first, second = "system:capture_" .. caps[1], "system:capture_" .. (caps[2] or caps[1])
+  return {{first, "crone:input_1"}, {second, "crone:input_2"}}
+end
+
 local function set_capture(live)
   if live then
-    for _, l in ipairs(mic_links) do _norns.execute("jack_connect " .. l[1] .. " " .. l[2]) end
+    -- as it was unplugged, or (when it never was plugged in: the start was off) as crone does
+    local links = #mic_links > 0 and mic_links or default_links()
+    local have = {}
+    for _, l in ipairs(capture_links()) do have[l[1] .. " " .. l[2]] = true end
+    for _, l in ipairs(links) do
+      if not have[l[1] .. " " .. l[2]] then _norns.execute("jack_connect " .. l[1] .. " " .. l[2]) end
+    end
     mic_links = {}
   else
     for _, l in ipairs(capture_links()) do
@@ -243,10 +265,10 @@ function _menu.set_input(mode, bundle, name, quiet)
   end
   _menu.input = mode
   if mode == "mic" then
-    os.remove(MIC_OFF)
-  else
-    local f = io.open(MIC_OFF, "w")
+    local f = io.open(MIC_ON, "w")
     if f then f:close() end
+  else
+    os.remove(MIC_ON)
   end
   if mode == "system" or mode == "app" then
     local f = io.open(INPUT_KEPT, "w")
@@ -283,7 +305,7 @@ function _menu.next_input()
   _menu.set_input(mode)
 end
 
--- when norns is up (crone has connected the input again): take it off if it was off
+-- when norns is up: the input as it was kept (crone has plugged it in only for MIC)
 function _menu.check_mic()
   if mic_checked or not _norns.show_control then return end
   mic_checked = true
@@ -297,7 +319,7 @@ function _menu.check_mic()
       return
     end
   end
-  if util.file_exists(MIC_OFF) then _menu.set_input("off", nil, nil, true) else show_input() end
+  _menu.set_input(util.file_exists(MIC_ON) and "mic" or "off", nil, nil, true)
 end
 hook.system_post_startup:register("menu-mic", _menu.check_mic)
 

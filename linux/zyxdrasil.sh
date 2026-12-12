@@ -289,6 +289,13 @@ new_log() {
 }
 
 start_norns() {
+    # the input starts off (a laptop's speakers would feed back into its microphone) unless
+    # MIC was chosen: ~/.mic-on, written by the window's MIC button (lua/core/menu.lua)
+    if [ -f "$NORNS_HOME/.mic-on" ]; then
+        unset NORNS_INPUT_OFF
+    else
+        export NORNS_INPUT_OFF=1
+    fi
     if [ $TERMINAL -eq 1 ]; then
         # explicit <&0: a non-interactive shell gives background jobs /dev/null as stdin
         "$NORNS_BIN" <&0 &

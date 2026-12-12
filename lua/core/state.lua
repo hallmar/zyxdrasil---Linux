@@ -21,7 +21,7 @@ state.mix.cut = 0
 state.mix.tape = 0
 state.mix.monitor_mode = 1
 state.mix.headphone_gain = 40
-state.mix.aux = 2
+state.mix.aux = 1 -- the reverb: 1 off, 2 on (off here; on a norns it starts on)
 state.mix.ins = 1
 
 state.mix.rev_eng_input = -9
@@ -49,7 +49,7 @@ state.mix.cut_input_tape = -math.huge
 
 state.clock = {}
 state.clock.source = 1
-state.clock.tempo = 90
+state.clock.tempo = 120 -- 90 on a norns
 state.clock.link_quantum = 4
 state.clock.link_start_stop_sync = 1
 state.clock.midi_out = {}

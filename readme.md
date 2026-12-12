@@ -59,7 +59,7 @@ Under the knobs:
 
 | Control | Does |
 |---|---|
-| MIC | what Zyxdrasil's input hears, in turn: **MIC** your default input (microphone or audio interface), **SYS** the sound of every other app (a video in the browser, a synth), **OFF** nothing. SYS needs no loopback driver. Kept for the next start |
+| MIC | what Zyxdrasil's input hears, in turn: **MIC** your default input (microphone or audio interface), **SYS** the sound of every other app (a video in the browser, a synth), **OFF** nothing. It starts on OFF, so a laptop's speakers don't feed back into its microphone. SYS needs no loopback driver. Your choice is kept for the next start |
 | GRID, ARC, KEYS, CROW | a virtual grid, arc, MIDI keyboard or crow, each in a window of its own (also F6, F8, F7, F9). Zyxdrasil sees them as the real thing |
 | OUT, MUTE | the output level |
 | NORNS, TERM | the look: NORNS is dark and flat; TERM looks like a terminal, with a glowing screen in green, amber or a modern grey. Clicking TERM again changes the colours; SYSTEM > LOOK in the menu has the glow |

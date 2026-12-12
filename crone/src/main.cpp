@@ -3,6 +3,7 @@
 //
 
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <thread>
@@ -63,7 +64,12 @@ int crone_main() {
     sc->start();
 
     cout << "connecting ports... " << endl;
-    m->connectAdcPorts();
+    // the computer's input: not when norns starts with it off (NORNS_INPUT_OFF, set by
+    // linux/zyxdrasil.sh), so speakers can't feed back into a microphone; the window's MIC
+    // plugs it in (lua/core/menu.lua)
+    if (std::getenv("NORNS_INPUT_OFF") == nullptr) {
+        m->connectAdcPorts();
+    }
     m->connectDacPorts();
     m->connect<2, 2>(sc.get(), MixerClient::SinkCut, SoftcutClient::SourceAdc);
     sc->connect<6, 6>(m.get(), 0, MixerClient::SourceCut);
