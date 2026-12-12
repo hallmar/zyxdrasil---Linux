@@ -1,25 +1,17 @@
 # Zyxdrasil for Linux
 
-**The framework that runs [Zyxdrasil](https://github.com/hallmar/zyxdrasil) on Linux.**
-Zyxdrasil is a tracker for the norns sound computer. This repository is everything it
-needs to run on a Linux PC: the norns engine underneath (matron, crone, softcut,
-SuperCollider), and a window with the screen, keys and encoders. It runs Zyxdrasil and
+**[Zyxdrasil](https://github.com/hallmar/zyxdrasil), the tracker for the norns sound
+computer, on a Linux PC.** One package gives you Zyxdrasil in a window with the norns screen,
+keys and encoders, plus a VST3 / CLAP / LV2 plugin that puts it into a DAW track. Underneath
+runs the norns engine (matron, crone, softcut, SuperCollider); it runs Zyxdrasil and
 nothing else.
-
-The Zyxdrasil script comes with it: [zyxdrasil/](zyxdrasil) is a copy of
-[hallmar/zyxdrasil](https://github.com/hallmar/zyxdrasil), made by
-`linux/import-zyxdrasil.sh` (see [readme-linux.md](readme-linux.md)). The app never
-downloads anything; a new version of Zyxdrasil comes with a new release of this framework.
-[SECURITY.md](SECURITY.md) has what the app does on your network.
-
-**Support:** ask in the [GitHub issues](../../issues) here for the framework, and at
-[hallmar/zyxdrasil](https://github.com/hallmar/zyxdrasil) for the script. Not on lines or
-at monome: they have nothing to do with it.
 
 ## Install
 
-For Linux Mint 22 or Ubuntu 24.04 on a 64-bit Intel or AMD PC. Any such PC will do, however
-old: Zyxdrasil uses about 520 MB of memory, so 4 GB in all is plenty, and 2 cores are enough.
+For **Linux Mint 22** or **Ubuntu 24.04** on a 64-bit Intel or AMD PC. Any such PC will do,
+however old: Zyxdrasil uses about 520 MB of memory, so 4 GB in all is plenty, and 2 cores
+are enough.
+
 Open a terminal (on Mint: Ctrl+Alt+T), paste this line and press Enter:
 
 ```
@@ -27,8 +19,9 @@ cd /tmp && curl -fLO https://github.com/hallmar/zyxdrasil---Linux/releases/lates
 ```
 
 It downloads the newest release and installs it with apt. apt asks for your password and
-also installs what Zyxdrasil needs (SuperCollider, PipeWire's JACK library and so on). Then
-start **Zyxdrasil** from the menu, or type `zyxdrasil` in a terminal.
+also installs what Zyxdrasil needs (SuperCollider, PipeWire's JACK library and so on).
+
+Then start **Zyxdrasil** from the menu, or type `zyxdrasil` in a terminal.
 
 For a grid, arc or crow over USB, add yourself to two groups once, then log out and back in:
 
@@ -36,29 +29,82 @@ For a grid, arc or crow over USB, add yourself to two groups once, then log out 
 sudo usermod -aG dialout,input $USER
 ```
 
-- **Update:** run the install line again. It brings the newest Zyxdrasil and the framework
-  together.
+- **Update:** run the install line again. Each release brings a version of Zyxdrasil and
+  the framework together; Zyxdrasil never downloads anything itself.
 - **Remove:** `sudo apt remove zyxdrasil`. Your projects and samples in `~/zyxdrasil` stay.
+- **Check a download:** each release has `SHA256SUMS-linux.txt`; put it next to the `.deb`
+  and run `sha256sum -c --ignore-missing SHA256SUMS-linux.txt`.
 
-## What you get
+## Using it
 
-- **Zyxdrasil in a window.** Click the keys, drag or scroll the knobs, or use the keyboard:
-  1 2 3 for K1–K3, Q W, A S, Z X for E1–E3.
-- **Full screen:** F11 fills the screen with the window. F10 shows only the screen, as large
-  as the window allows.
-- **A virtual grid, arc, MIDI keyboard and crow**, each in a window of its own. Zyxdrasil sees
-  them as the real thing.
-- **Real grids, arcs, crow and MIDI devices over USB.**
-- **MIC / SYS / OFF:** record the microphone or audio interface, or the sound of every other
-  app (a video in the browser, a synth), straight into Zyxdrasil. No loopback driver needed.
-- **An output fader and mute.**
-- **A VST3, CLAP and LV2 plugin:** a DAW track goes into Zyxdrasil, and Zyxdrasil comes back
-  into the track.
+The screen is on the left. On the right are the keys K1–K3 and the encoders E1–E3: click a
+key, and drag a knob or turn the mouse wheel over it. Over the screen, the wheel turns E1,
+E2 or E3 by the left, middle or right third. K1 opens the norns menu, as on a norns.
+
+Zyxdrasil uses the keyboard itself (it's a tracker), so the norns keys are on **Alt**:
+
+| Keys | Do |
+|---|---|
+| Alt + 1 2 3 | K1 K2 K3 |
+| Alt + Enter / Space | K3 |
+| Alt + Backspace | K2 (in norns mode, Esc too) |
+| Alt + Q W, A S, Z X | E1, E2, E3 down / up (with Shift, 5 steps) |
+| Alt + arrows | E2 (up / down), E3 (left / right) |
+| Alt + Esc | norns mode on or off: the keys above work without Alt. The window title then ends in "· keys" |
+| F10 | the screen only, as large as the window allows (kept for the next start) |
+| F11 | full screen |
+| F12 | the window's look: NORNS or TERM |
+
+Under the knobs:
+
+| Control | Does |
+|---|---|
+| MIC | what Zyxdrasil's input hears, in turn: **MIC** your default input (microphone or audio interface), **SYS** the sound of every other app (a video in the browser, a synth), **OFF** nothing. SYS needs no loopback driver. Kept for the next start |
+| GRID, ARC, KEYS, CROW | a virtual grid, arc, MIDI keyboard or crow, each in a window of its own (also F6, F8, F7, F9). Zyxdrasil sees them as the real thing |
+| OUT, MUTE | the output level |
+| NORNS, TERM | the look: NORNS is dark and flat; TERM looks like a terminal, with a glowing screen in green, amber or a modern grey. Clicking TERM again changes the colours; SYSTEM > LOOK in the menu has the glow |
+
+**Grids, arcs, crow and MIDI devices over USB** work as on a norns; plug them in any time.
+Don't run serialosc at the same time: it takes the grid away.
+
+**Sound** goes through PipeWire, so the sound card stays shared with the desktop and your
+DAW. Input and output are the desktop's default devices, chosen in the system's sound
+settings. SYSTEM > AUDIO in the menu sets the sample rate and buffer size.
+
+**The plugin** (in `/usr/lib/vst3`, `/usr/lib/clap` and `/usr/lib/lv2`): put Zyxdrasil on a
+track in your DAW while Zyxdrasil runs. The track's audio and MIDI go into Zyxdrasil (MIDI
+as the device "virtual"), and Zyxdrasil's sound comes back into the track. Without
+Zyxdrasil running, the plugin passes the audio through.
+
+## Your files
+
+Everything lives in `~/zyxdrasil`:
+- `dust/audio`: your samples;
+- `dust/data/zyxdrasil`: your projects and Zyxdrasil's settings;
+- `norns.log` and `sclang.log`: what happened in the last run (the run before: `norns.log.1`
+  and `sclang.log.1`).
+
+**Something wrong?** Open an [issue](../../issues) and attach `norns.log` and `sclang.log`
+from the run where it happened. They stay on your computer otherwise: Zyxdrasil sends
+nothing anywhere.
+
+## Privacy
+
+Zyxdrasil never connects to the internet: no updates, tracking or crash reports. On your
+local network it announces itself and listens for OSC, as a norns does.
+[SECURITY.md](SECURITY.md) has every port, what each part does, and where all the code comes
+from.
+
+## Support
+
+Ask in the [issues](../../issues) here for anything about Zyxdrasil on Linux. Questions
+about Zyxdrasil itself go to [hallmar/zyxdrasil](https://github.com/hallmar/zyxdrasil).
+Please not on lines or at monome: they have nothing to do with this.
 
 ## Build it
 
-See [readme-linux.md](readme-linux.md): `linux/setup-deps.sh`, `linux/build.sh`,
-`linux/zyxdrasil.sh`, and `linux/make-release.sh` for the release files.
+[BUILDING.md](BUILDING.md) covers building from source, running a checkout, bringing in a
+new Zyxdrasil and making a release.
 
 ## Licenses
 
@@ -67,8 +113,8 @@ own license. `/usr/share/doc/zyxdrasil/copyright` lists them.
 
 ## Credits
 
-- **norns** is by [monome](https://monome.org) and its contributors. Their original readme is
-  [readme-norns.md](readme-norns.md).
+- **[norns](https://github.com/monome/norns)** is by [monome](https://monome.org) and its
+  contributors.
 - **[Verdandi](https://github.com/ha1dcre/verdandi)**, the macOS port of norns, by its
   contributors. The desktop window, the virtual devices and the plugin began there.
 - **[Zyxdrasil](https://github.com/hallmar/zyxdrasil)** and its authors.

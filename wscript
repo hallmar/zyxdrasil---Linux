@@ -26,7 +26,7 @@ def options(opt):
     opt.add_option('--desktop', action='store_true', default=False)
     opt.add_option('--linux-pc', action='store_true', default=False,
         help='linux computer without norns hardware (no oled, gpio, battery, i2c); '
-             'implied by --desktop on x86 (see readme-linux.md)')
+             'implied by --desktop on x86 (see BUILDING.md)')
     opt.add_option('--release', action='store_true', default=False,
         help='enable specific arm target architecture optimizations')
     opt.add_option('--enable-debug', action='store_true', default=False,
@@ -127,7 +127,7 @@ def configure(conf):
     conf.define('HAVE_LUA_CJSON', conf.options.enable_lua_cjson)
 
 def configure_linux_pc(conf):
-    # the window is always there (screen:sdl), see readme-linux.md
+    # the window is always there (screen:sdl), see BUILDING.md
     conf.options.desktop = True
     conf.define('NORNS_LINUX_PC', True)
     # libmonome's default install goes to /usr/local/lib64 on some distributions

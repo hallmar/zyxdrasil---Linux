@@ -1,6 +1,6 @@
 #!/bin/bash
 # setup-deps.sh: what Zyxdrasil for linux needs to build and run, on Linux Mint 22 /
-# Ubuntu 24.04 (and Debian-like systems with the same packages). see readme-linux.md.
+# Ubuntu 24.04 (and Debian-like systems with the same packages). see BUILDING.md.
 #
 #   - the distribution's packages (apt, asks for your password): compilers, the libraries
 #     norns links, SuperCollider with sc3-plugins, PipeWire's jack library
