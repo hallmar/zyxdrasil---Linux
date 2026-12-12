@@ -87,7 +87,11 @@ _norns.startup_status.ok = function()
   _norns.poll_start_tape()
   -- report engines
   _norns.report_engines()
-  wifi.init()
+  -- on a computer (NORNS_PLATFORM set by the launcher) the OS owns the network: its saved
+  -- connections aren't read (nmcli) or printed into norns.log, and HOME shows no IP
+  if os.getenv("NORNS_PLATFORM") == nil then
+    wifi.init()
+  end
 end
 
 _norns.startup_status.timeout = function()

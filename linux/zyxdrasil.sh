@@ -300,6 +300,10 @@ start_audio || exit 1
 RESTART_MARK="$NORNS_HOME/.norns-restart"
 rm -f "$RESTART_MARK"
 
+# the REPL websockets refuse web pages other than maiden's own (ws-wrapper): maiden's address
+# below (--host 127.0.0.1 --port 5000), by either name
+export WS_ALLOWED_ORIGINS="http://127.0.0.1:5000 http://localhost:5000"
+
 start_norns() {
     if [ $TERMINAL -eq 1 ]; then
         # explicit <&0: a non-interactive shell gives background jobs /dev/null as stdin

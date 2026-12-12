@@ -5,6 +5,8 @@
 //
 
 #include <thread>
+#include <cstdio>
+#include <sys/socket.h>
 #include <utility>
 
 #include "effects/CompressorParams.h"
@@ -39,6 +41,15 @@ void OscInterface::init(MixerClient *m, SoftcutClient *sc) {
     port = "9999";
 
     st = lo_server_thread_new(port.c_str(), handleLoError);
+    // only this computer: the port is for matron and sclang, which run here. Tied to the
+    // loopback interface (liblo can't bind one address), so nothing on the LAN can send it
+    // commands; to open it again, remove these lines (see SECURITY.md).
+    if (st != nullptr) {
+        int fd = lo_server_get_socket_fd(lo_server_thread_get_server(st));
+        if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, "lo", 3) != 0) {
+            perror("crone: OSC port not limited to this computer: SO_BINDTODEVICE");
+        }
+    }
     addServerMethods();
 
     mixerClient = m;

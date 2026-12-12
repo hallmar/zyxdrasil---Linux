@@ -7,7 +7,7 @@
 #   - waf 2.1 (the bundled waf 2.0 needs python's removed `imp` module) in deps/linux/bin
 #   - libmonome (not packaged), if it is not installed yet: into /usr/local
 #   - with --maiden: maiden (the web editor, REPLs), into <norns home>/maiden, patched to
-#     listen on 127.0.0.1 only and to install nothing but zyxdrasil (no script catalog); needs go (apt) and node 16 (downloaded, checked)
+#     listen on 127.0.0.1 only and to install nothing but zyxdrasil (no script catalog); needs go (apt) and node 16 (downloaded, pinned by sha256)
 #   - the submodules (DPF for the plugin, softcut, link, ...)
 #   - for scripts that call helper programs (zyxdrasil: waveforms, auto slices, cpu meter):
 #     aubio-tools, sox and go (apt), audiowaveform (BBC's .deb, checked); linux/build.sh then
@@ -45,6 +45,10 @@ LIBMONOME_COMMIT=9055ea22fd824839be821c10f6e9b13e9d2aa3cd
 MAIDEN_COMMIT=2e64f7d59284962ac68055dd556e3fd8515462f8
 # maiden's web app (react-scripts 1.x) needs the node its own tooling pins
 NODE_VERSION=v16.20.2
+# node's tarballs, pinned: from nodejs.org/dist/v16.20.2/SHASUMS256.txt, whose signature checks
+# against node's release keys (github.com/nodejs/release-keys), key 890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4
+NODE_SHA256_x64=874463523f26ed528634580247f403d200ba17a31adf2de98a7b124c6eb33d87
+NODE_SHA256_arm64=e88d86154d1ce53dc52fd74d79d4bfdf0b05f58c0bb2639adfa36e9378b770c4
 
 mkdir -p "$DEPS/bin" "$SRC"
 
@@ -140,8 +144,9 @@ if [ $MAIDEN -eq 1 ]; then
         if [ ! -x node16/bin/node ]; then
             case "$(uname -m)" in aarch64) NODE_ARCH=arm64 ;; *) NODE_ARCH=x64 ;; esac
             F="node-$NODE_VERSION-linux-$NODE_ARCH.tar.xz"
+            SUM_VAR="NODE_SHA256_$NODE_ARCH"
             curl -sSfLO "https://nodejs.org/dist/$NODE_VERSION/$F"
-            curl -sSfL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" | grep " $F\$" | sha256sum -c -
+            echo "${!SUM_VAR}  $F" | sha256sum -c - || { rm -f "$F"; exit 1; }
             mkdir -p node16 && tar xJf "$F" -C node16 --strip-components 1 && rm "$F"
         fi
         [ -d maiden ] || clone_at https://github.com/monome/maiden.git maiden "$MAIDEN_COMMIT"
@@ -157,6 +162,8 @@ if [ $MAIDEN -eq 1 ]; then
         maiden_patch maiden-host-flag.patch
         # only zyxdrasil can be installed (updates still work); no script catalog downloads
         maiden_patch maiden-lock.patch
+        # no web page but maiden's own may use its API: other sites and DNS rebinding refused
+        maiden_patch maiden-page-only.patch
         (cd maiden && GOFLAGS=-mod=mod go build -trimpath -ldflags="-X github.com/monome/maiden/cmd.version=$(git describe --tags 2>/dev/null || echo head)-linux" -o maiden .)
         (cd maiden/web && PATH="$SRC/node16/bin:$PATH" npx -y yarn@1.22.22 install --frozen-lockfile &&
             PATH="$SRC/node16/bin:$PATH" npx -y yarn@1.22.22 build)

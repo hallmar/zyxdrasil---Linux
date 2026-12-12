@@ -4,6 +4,12 @@
  * this utility launches an arbitrary executable as a child process,
  * and binds the child's standard I/O to a ws socket
  *
+ * the child is a REPL (matron, sclang): whoever connects runs code as this user. A web
+ * page can open a websocket to 127.0.0.1 too, so a connection that a browser makes
+ * (it carries an Origin header) is refused unless it comes from maiden's own page:
+ * the origins in WS_ALLOWED_ORIGINS (space separated), by default maiden's address as
+ * linux/zyxdrasil.sh starts it. Programs on this computer send no Origin and may connect.
+ *
  */
 
 #include <assert.h>
@@ -12,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -33,6 +40,47 @@ pthread_t tid_rx, tid_tx;
 nng_listener listener_ws;
 nng_socket sock_ws;
 
+#define DEFAULT_ALLOWED_ORIGINS "http://127.0.0.1:5000 http://localhost:5000"
+
+// is origin one of the space separated origins in list (exactly, case aside)?
+bool origin_allowed(const char *origin, const char *list) {
+    size_t n = strlen(origin);
+    const char *p = list;
+    while (*p != '\0') {
+        while (*p == ' ') {
+            p++;
+        }
+        const char *end = p;
+        while (*end != '\0' && *end != ' ') {
+            end++;
+        }
+        if (end > p && (size_t)(end - p) == n && strncasecmp(p, origin, n) == 0) {
+            return true;
+        }
+        p = end;
+    }
+    return false;
+}
+
+// before a new connection is used: a browser's, from a page other than maiden, is closed
+void check_origin(nng_pipe pipe, nng_pipe_ev ev, void *arg) {
+    (void)ev;
+    (void)arg;
+    char *origin = NULL;
+    if (nng_pipe_get_string(pipe, NNG_OPT_WS_REQUEST_HEADER "Origin", &origin) != 0) {
+        return; // no Origin: not a browser
+    }
+    const char *list = getenv("WS_ALLOWED_ORIGINS");
+    if (list == NULL) {
+        list = DEFAULT_ALLOWED_ORIGINS;
+    }
+    if (!origin_allowed(origin, list)) {
+        fprintf(stderr, "ws-wrapper: refused a connection from a web page at %s\n", origin);
+        nng_pipe_close(pipe);
+    }
+    nng_strfree(origin);
+}
+
 void fatal(const char *func, int rv) {
     fprintf(stderr, "%s: %s\n", func, nng_strerror(rv));
     exit(1);
@@ -49,6 +97,9 @@ void bind_sock(nng_listener *listener, nng_socket *sock, char *url) {
 
     if ((rv = nng_bus0_open(sock)) != 0) {
         fatal("nng_bus0_open", rv);
+    }
+    if ((rv = nng_pipe_notify(*sock, NNG_PIPE_EV_ADD_PRE, check_origin, NULL)) != 0) {
+        fatal("nng_pipe_notify", rv);
     }
     if ((rv = nng_listener_create(listener, *sock, url)) != 0) {
         fatal("nng_listener_create", rv);

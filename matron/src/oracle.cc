@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 
 #include <lo/lo.h>
 
@@ -147,6 +148,16 @@ void o_init(void) {
 
     ext_addr = lo_address_new("127.0.0.1", ext_port);
     st = lo_server_thread_new(local_port, lo_error_handler);
+    // only this computer: the port is for crone and sclang, which run here. Tied to the
+    // loopback interface (liblo can't bind one address), so nothing on the LAN can send it
+    // commands. A feature that needs OSC from the LAN uses port 10111 (osc.cc); to open this
+    // one again, remove these lines (see SECURITY.md).
+    if (st != NULL) {
+        int fd = lo_server_get_socket_fd(lo_server_thread_get_server(st));
+        if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, "lo", 3) != 0) {
+            perror("oracle: OSC port not limited to this computer: SO_BINDTODEVICE");
+        }
+    }
 
     // crone ready
     lo_server_thread_add_method(st, "/crone/ready", "", handle_crone_ready, NULL);

@@ -3,7 +3,7 @@
 #   linux/tests/run.sh
 # needs: a C compiler, pkg-config, lua5.3 (with liblua5.3-dev), libcairo2-dev and
 # libsamplerate0-dev, libudev-dev. the grid test also needs libmonome (linux/setup-deps.sh installs it),
-# the CLAP test the built plugin (linux/build.sh): each is skipped without it.
+# the CLAP and ws_origin tests the build (linux/build.sh): each is skipped without it.
 # CI runs this too (.github/workflows/linux-test.yml).
 
 set -u
@@ -66,6 +66,14 @@ if [ -f build/plugin/Zyxdrasil.clap ]; then
         run plugin_clap "$T/plugin_clap" build/plugin/Zyxdrasil.clap
 else
     echo "  skip  plugin_clap          (no build/plugin/Zyxdrasil.clap)"
+fi
+
+echo "network:"
+# the REPL websockets refuse web pages other than maiden (needs the built ws-wrapper)
+if [ -x build/ws-wrapper/ws-wrapper ]; then
+    run ws_origin python3 linux/tests/ws_origin_test.py build/ws-wrapper/ws-wrapper
+else
+    echo "  skip  ws_origin            (no build/ws-wrapper/ws-wrapper)"
 fi
 
 echo "lua:"

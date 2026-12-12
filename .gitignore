@@ -50,3 +50,4 @@ dist/
 
 # linux build tools (linux/setup-deps.sh)
 /deps/
+__pycache__/
