@@ -67,6 +67,10 @@ Under the knobs:
 **Grids, arcs, crow and MIDI devices over USB** work as on a norns; plug them in any time.
 Don't run serialosc at the same time: it takes the grid away.
 
+**Other MIDI apps** (a standalone synth, a patchbay) find Zyxdrasil as the ALSA MIDI port
+**"Zyxdrasil MIDI"**. To use it in Zyxdrasil, put "virtual" in a slot under
+SYSTEM > DEVICES > MIDI, then choose it as the track's MIDI device.
+
 **Sound** goes through PipeWire, so the sound card stays shared with the desktop and your
 DAW. Input and output are the desktop's default devices, chosen in the system's sound
 settings. SYSTEM > AUDIO in the menu sets the sample rate and buffer size.

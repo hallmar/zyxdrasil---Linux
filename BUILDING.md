@@ -2,6 +2,7 @@
 
 How to build this framework from source, run a checkout, bring in a new version of
 Zyxdrasil, and make a release. To install and use Zyxdrasil, see [readme.md](readme.md).
+How the parts fit together (with diagrams): [SYSTEM_DIAGRAM.md](SYSTEM_DIAGRAM.md).
 
 The framework is built and tested on Linux Mint 22 (Ubuntu noble), x86_64, with PipeWire.
 
@@ -116,7 +117,7 @@ from a new Zyxdrasil to the install line giving it to everyone:
 2. **Import it.** In this repository, on the branch you release from (`main`):
 
    ```
-   linux/import-zyxdrasil.sh ../zyxdrasil
+   linux/import-zyxdrasil.sh ~/Documents/GitHub/zyxdrasil
    git status zyxdrasil          # what changed
    ```
 

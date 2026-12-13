@@ -197,8 +197,8 @@ static int is_norns(int pid) {
 }
 
 // matron's virtual MIDI device is an ALSA "virtual" rawmidi: a sequencer client of the norns
-// process with one port, "Virtual RawMIDI". subscribe it to our port; again after norns
-// restarts (its client is then a new one)
+// process ("Zyxdrasil", port "Zyxdrasil MIDI"; matron/src/device/device_midi.cc). subscribe it
+// to our port; again after norns restarts (its client is then a new one)
 static void midi_check(void) {
     if (seq == NULL || now_ms() - midi_checked < 2000) {
         return;

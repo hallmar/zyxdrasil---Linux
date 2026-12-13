@@ -9,6 +9,43 @@
 #include "device.h"
 #include "device_midi.h"
 
+#ifdef NORNS_LINUX_PC
+#include "../platform/linux/product.h"
+
+// alsa-lib's "virtual" rawmidi on a sequencer client and port of our own (exported by
+// libasound since ALSA 0.9, not declared in its public headers): ALSA's own "virtual" device
+// names its client "Client-<number>", which changes from start to start
+extern "C" int snd_rawmidi_virtual_open(snd_rawmidi_t **inputp, snd_rawmidi_t **outputp,
+                                        const char *name, snd_seq_t *seq_handle, int port,
+                                        int merge, int mode);
+
+// norns' "virtual" MIDI device as the ALSA port "Zyxdrasil:Zyxdrasil MIDI", the same name at
+// every start, so other apps (a synth, a patchbay) find it again. false: use ALSA's own
+static bool open_named_virtual(struct dev_midi *midi) {
+    snd_seq_t *seq;
+    if (snd_seq_open(&seq, "default", SND_SEQ_OPEN_DUPLEX, 0) < 0) {
+        return false;
+    }
+    snd_seq_set_client_name(seq, LINUX_PRODUCT);
+    int port = snd_seq_create_simple_port(
+        seq, LINUX_PRODUCT " MIDI",
+        SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ | SND_SEQ_PORT_CAP_WRITE |
+            SND_SEQ_PORT_CAP_SUBS_WRITE | SND_SEQ_PORT_CAP_DUPLEX,
+        SND_SEQ_PORT_TYPE_MIDI_GENERIC | SND_SEQ_PORT_TYPE_SOFTWARE | SND_SEQ_PORT_TYPE_APPLICATION);
+    if (port < 0) {
+        snd_seq_close(seq);
+        return false;
+    }
+    // merge 1, as ALSA's "virtual" device; the rawmidi handles own the sequencer from here
+    // (closing both closes it)
+    if (snd_rawmidi_virtual_open(&midi->handle_in, &midi->handle_out, "virtual", seq, port, 1, 0) < 0) {
+        midi->handle_in = midi->handle_out = NULL;
+        return false;
+    }
+    return true;
+}
+#endif
+
 #define DEV_MIDI_INPUT_BUFFER_SIZE 128
 
 unsigned int dev_midi_port_count(const char *path) {
@@ -114,10 +151,13 @@ int dev_midi_virtual_init(void *self) {
     struct dev_midi *midi = (struct dev_midi *)self;
     struct dev_common *base = (struct dev_common *)self;
 
-    if (snd_rawmidi_open(&midi->handle_in, &midi->handle_out, "virtual", 0) < 0) {
-        fprintf(stderr, "failed to open alsa virtual device.\n");
-        return -1;
-    }
+#ifdef NORNS_LINUX_PC
+    if (!open_named_virtual(midi))
+#endif
+        if (snd_rawmidi_open(&midi->handle_in, &midi->handle_out, "virtual", 0) < 0) {
+            fprintf(stderr, "failed to open alsa virtual device.\n");
+            return -1;
+        }
 
     // trigger reading
     snd_rawmidi_read(midi->handle_in, NULL, 0);
