@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #include "clock.h"
 #include "clocks/clock_crow.h"
@@ -27,7 +28,20 @@ void clock_reference_init(clock_reference_t *reference) {
 }
 
 double clock_get_system_time() {
+#ifdef NORNS_LINUX_PC
+    // linux: the computer's steady clock. on a norns one audio interface always drives jack, so
+    // its frame count is a good clock. under PipeWire the driver changes (a DAW takes the sound
+    // card, a bluetooth speaker switches profile, another device becomes the default) and the
+    // frame count jumps to the new driver's: back, and jack_client_get_current_time waits until
+    // it is passed again, with every clock.sleep / clock.sync stopped (the script's screen and
+    // sequencer freeze while the menu still works); forward, and they all fire at once.
+    // nothing compares this time with audio frames: only the clocks and their scheduler use it
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#else
     return jack_client_get_current_time();
+#endif
 }
 
 double clock_get_beats() {

@@ -27,11 +27,12 @@ run() {
     fi
 }
 
-# build <name> <cc args...>: compiles $T/<name>, or records the failure
+# build <name> <cc args...>: compiles $T/<name>, or records the failure. BUILD_CC: another
+# compiler (C++ tests)
 build() {
     local name="$1"
     shift
-    if ! cc -std=gnu11 -Wall -Wextra "$@" -o "$T/$name" 2> "$T/$name.log"; then
+    if ! ${BUILD_CC:-cc -std=gnu11} -Wall -Wextra "$@" -o "$T/$name" 2> "$T/$name.log"; then
         printf '  FAIL  %-20s does not compile\n' "$name"
         sed 's/^/        /' "$T/$name.log" | tail -20
         FAILED+=("$name")
@@ -44,6 +45,8 @@ build device_skin -I $L linux/tests/device_skin_test.c $L/device_skin.c $L/vgrid
     $L/vkeys_skin.c $L/vcrow_skin.c $L/skin_theme.c $(pkg-config --cflags --libs cairo) -lm &&
     run device_skin "$T/device_skin"
 build window_keys -I $L linux/tests/window_keys_test.c $L/window_keys.c && run window_keys "$T/window_keys"
+BUILD_CC="c++ -std=gnu++17" build clock_time -DNORNS_LINUX_PC -I matron/src linux/tests/clock_time_test.cc \
+    -lpthread && run clock_time "$T/clock_time"
 build dust_import -I $L linux/tests/dust_import_test.c $L/dust_import.c && run dust_import "$T/dust_import"
 build nb_adapter -I linux linux/tests/nb_adapter_test.c linux/nb_adapter.c \
     $(pkg-config --cflags --libs samplerate) -lm && run nb_adapter "$T/nb_adapter"
