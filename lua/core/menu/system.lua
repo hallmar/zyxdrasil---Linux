@@ -7,10 +7,11 @@ local m = {
 -- on a computer (NORNS_PLATFORM set by the launcher) the OS owns wifi, updates and the
 -- password, there is no battery and the display settings drive the oled chip: of
 -- SETTINGS only RESET is left, so it moves up here. AUDIO picks the audio device, LOOK the
--- window's look. no MODS: only Zyxdrasil runs here (core/startup.lua loads no mods)
+-- window's look, PLUGIN a CLAP plugin in norns' input. no MODS: only Zyxdrasil runs here
+-- (core/startup.lua loads no mods)
 if os.getenv("NORNS_PLATFORM") ~= nil then
-  m.list = {"DEVICES > ", "AUDIO >", "LOOK >", "RESET", "RESTART"}
-  m.pages = {"DEVICES", "AUDIO", "LOOK", "RESET", "RESTART"}
+  m.list = {"DEVICES > ", "AUDIO >", "PLUGIN >", "LOOK >", "RESET", "RESTART"}
+  m.pages = {"DEVICES", "AUDIO", "PLUGIN", "LOOK", "RESET", "RESTART"}
 end
 
 m.key = function(n,z)

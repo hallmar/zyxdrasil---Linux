@@ -57,7 +57,7 @@ if [ $BUILD -eq 1 ]; then
     make -C linux/plugin -j "$(nproc)"
     linux/build-zyxdrasil.sh
 fi
-for f in build/norns/norns build/linux/plugin_bridge build/zyxdrasil/zyxdrasil.lua \
+for f in build/norns/norns build/linux/plugin_bridge build/linux/plugin_rack build/zyxdrasil/zyxdrasil.lua \
     build/plugin/Zyxdrasil.clap build/plugin/Zyxdrasil.vst3 build/plugin/Zyxdrasil.lv2/manifest.ttl; do
     [ -e "$f" ] || fail "no $f (build first, or leave out --no-build)"
 done
@@ -85,6 +85,7 @@ echo deb > "$T/linux/packaged"
 
 install -m 755 build/norns/norns "$T/build/norns/"
 install -m 755 build/linux/plugin_bridge "$T/build/linux/"
+install -m 755 build/linux/plugin_rack "$T/build/linux/"
 
 # libmonome: not packaged by Ubuntu, so it comes along (the one norns was linked with)
 MONOME="$(ldd build/norns/norns | awk '$1 == "libmonome.so.1" { print $3 }')"
@@ -174,6 +175,8 @@ cp "$REPO/LICENSE.txt" "$DOC/licenses/norns-GPL-3.0.txt"
 # how to use it (keys, the window, your files)
 cp "$REPO/readme.md" "$DOC/README.md"
 cp "$REPO/third-party/DPF/LICENSE" "$DOC/licenses/DPF-ISC.txt"
+cp "$REPO/third-party/clap/LICENSE" "$DOC/licenses/CLAP-MIT.txt"
+CLAP_COMMIT="$(git -C "$REPO/third-party/clap" rev-parse HEAD)"
 eval "$(grep -E '^LIBMONOME_COMMIT=' "$REPO/linux/setup-deps.sh")"
 if [ -f "$SRC/libmonome/COPYRIGHT" ]; then
     cp "$SRC/libmonome/COPYRIGHT" "$DOC/licenses/libmonome-ISC.txt"
@@ -209,8 +212,12 @@ Zyxdrasil for Linux $VERSION: the framework that runs Zyxdrasil on Linux, built 
 norns. Not affiliated with monome.
 Source: https://github.com/hallmar/zyxdrasil---Linux
 
-norns (/opt/zyxdrasil/norns, the plugin bridge): GPL-3.0, monome and contributors
+norns (/opt/zyxdrasil/norns, the plugin bridge, the plugin host): GPL-3.0, monome and
+contributors
   licenses/norns-GPL-3.0.txt
+the plugin host (/opt/zyxdrasil/norns/build/linux/plugin_rack) is built with the CLAP SDK's
+headers (MIT, Alexandre Bique and contributors, commit $CLAP_COMMIT)
+  licenses/CLAP-MIT.txt
 the plugin (/usr/lib/vst3, clap, lv2): GPL-3.0-or-later, built with DPF (ISC, Filipe Coelho)
   licenses/DPF-ISC.txt
 libmonome (/opt/zyxdrasil/lib): ISC, William Light and contributors, commit $LIBMONOME_COMMIT
@@ -242,6 +249,8 @@ declare -A PKG_OF=(
     [liblua5.3.so.0]=liblua5.3-0 [liblo.so.7]=liblo7 [libnng.so.1]=libnng1
     [libdns_sd.so.1]=libavahi-compat-libdnssd1 [libsamplerate.so.0]=libsamplerate0
     [libmonome.so.1]=bundled [libdl.so.2]=libc6 [libpthread.so.0]=libc6
+    # the plugin host: the plugin's own window
+    [libX11.so.6]=libx11-6
     # audiowaveform
     [libgd.so.3]=libgd3 [libmad.so.0]=libmad0 [libid3tag.so.0]=libid3tag0
     [libboost_program_options.so.1.83.0]=libboost-program-options1.83.0

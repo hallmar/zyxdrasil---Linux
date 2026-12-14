@@ -2,7 +2,7 @@
 # run.sh: the tests that need no build of Zyxdrasil itself, from any folder:
 #   linux/tests/run.sh
 # needs: a C compiler, pkg-config, lua5.3 (with liblua5.3-dev), libcairo2-dev and
-# libsamplerate0-dev, libudev-dev. the grid test also needs libmonome (linux/setup-deps.sh installs it),
+# libsamplerate0-dev, libudev-dev, and the CLAP SDK (third-party/clap). the grid test also needs libmonome (linux/setup-deps.sh installs it),
 # the CLAP test the build (linux/build.sh), the Zyxdrasil build go: each is skipped without it.
 # CI runs this too (.github/workflows/linux-test.yml).
 
@@ -71,6 +71,19 @@ else
     echo "  skip  plugin_clap          (no build/plugin/Zyxdrasil.clap)"
 fi
 
+# the CLAP plugin host's core, with a test instrument; a copy of it named Zyxdrasil.clap
+# stands for Zyxdrasil's own plugin, which a scan leaves out
+CLAP_SDK="-I third-party/clap/include"
+if [ -f third-party/clap/include/clap/clap.h ]; then
+    mkdir -p "$T/clap" &&
+        build rack_test_synth -shared -fPIC $CLAP_SDK linux/tests/rack_test_synth.c -lm &&
+        mv "$T/rack_test_synth" "$T/clap/test.clap" && cp "$T/clap/test.clap" "$T/clap/Zyxdrasil.clap" &&
+        build rack_host -I linux/rack $CLAP_SDK linux/tests/rack_host_test.c linux/rack/rack_host.c \
+            -ldl -lm -lpthread && run rack_host "$T/rack_host" "$T/clap"
+else
+    echo "  skip  rack_host            (no third-party/clap: git submodule update --init)"
+fi
+
 echo "zyxdrasil:"
 # the import from a Zyxdrasil checkout, and the oscnotify wrapper
 run zyxdrasil_ship bash linux/tests/zyxdrasil_ship_test.sh
@@ -86,7 +99,8 @@ else
 fi
 
 echo "lua:"
-for t in menu_pages input_modes output_fader device_slots fileselect_finder only_zyxdrasil look_menu; do
+for t in menu_pages input_modes output_fader device_slots fileselect_finder only_zyxdrasil look_menu \
+    plugin_menu; do
     run "$t" lua5.3 "linux/tests/${t}_test.lua"
 done
 run keyboard_hardware env NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/keyboard_hardware_test.lua

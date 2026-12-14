@@ -20,6 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # the CLAP SDK's headers, for the plugin host's test
+      - name: clap sdk
+        run: git submodule update --init --depth 1 third-party/clap
+
       - name: dependencies
         run: |
           sudo apt-get update -qq

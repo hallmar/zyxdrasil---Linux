@@ -81,6 +81,7 @@
 #include "vgrid_device.h"
 #include "vgrid_skin.h"
 #include "vkeys_skin.h"
+#include "plugin_rack_ctl.h"
 #include "window_keys.h"
 
 // linux: the same window (norns/main.cpp runs it on the main thread); matron's devices are
@@ -126,6 +127,7 @@ enum {
     DEV_CHOOSE_CLOSE = 6,
     DEV_CROW_STATE = 7,
     DEV_LOOK = 8, // data1 = the look, packed (look_pack)
+    DEV_PLUGIN = 9, // data1 = the plugin loaded (bit 0), its window open (bit 1); data2 = a note (strdup) or NULL
 };
 
 //--- drawing (main thread only)
@@ -2012,7 +2014,7 @@ static void post_enc(int n, int delta) {
     event_post(ev);
 }
 
-// a button on the window for lua (_norns.window_button): 6 mic
+// a button on the window for lua (_norns.window_button): 6 mic, 7 the plugin's window
 static void post_window_button(int n) {
     union event_data *ev = event_data_new(EVENT_WINDOW_BUTTON);
     ev->key.n = n;
@@ -2023,6 +2025,8 @@ static void post_window_button(int n) {
 static void button_action(int control) {
     if (control == SKIN_MIC) {
         post_window_button(6);
+    } else if (control == SKIN_PLUG) {
+        post_window_button(7);
     } else if (control == SKIN_GRID) {
         toggle_grid();
     } else if (control == SKIN_ARC) {
@@ -2343,6 +2347,8 @@ static void toggle_window(int which) {
 void sdl_bridge_init(void) {
     main_thread = pthread_self();
     window_keys_init(&keys);
+    // the plugin host (linux/rack/plugin_rack.c): its status and the PLUGIN toggle
+    plugin_rack_ctl_start();
     // until lua says otherwise (lua/core/menu.lua, MIC)
     skin.input = SKIN_INPUT_MIC;
     // the look of last time
@@ -2420,6 +2426,29 @@ static void check_app_input(unsigned gen) {
         show_toast("app input stopped (see norns.log)");
         call_lua("input_ended", {});
     }
+}
+
+// the plugin host's status (platform/linux/plugin_rack_ctl.cc), from its thread
+void sdl_bridge_plugin_state(int loaded, int gui_open, const char *note) {
+    if (device_event_type == (Uint32)-1) {
+        return;
+    }
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = device_event_type;
+    ev.user.code = DEV_PLUGIN;
+    ev.user.data1 = (void *)(intptr_t)((loaded ? 1 : 0) | (gui_open ? 2 : 0));
+    ev.user.data2 = note != NULL && note[0] != '\0' ? strdup(note) : NULL;
+    SDL_PushEvent(&ev);
+}
+
+// a lua function _norns.<fn>(args...), called on the lua thread; from any thread
+void sdl_bridge_lua_call(const char *fn, int argc, const char *const *argv) {
+    std::vector<std::string> args;
+    for (int i = 0; i < argc; i++) {
+        args.push_back(argv[i] != NULL ? argv[i] : "");
+    }
+    call_lua(fn, std::move(args));
 }
 
 void sdl_bridge_app_input(const char *target, const char *label) {
@@ -2527,6 +2556,17 @@ void sdl_bridge_run(void) {
                 crow_redraw();
             } else if (ev.user.code == DEV_LOOK) {
                 set_look(look_unpack((int)(intptr_t)ev.user.data1), false);
+            } else if (ev.user.code == DEV_PLUGIN) {
+                int bits = (int)(intptr_t)ev.user.data1;
+                char *note = (char *)ev.user.data2;
+                if (skin.plug_open != ((bits >> 1) & 1)) {
+                    skin.plug_open = (bits >> 1) & 1;
+                    redraw(true);
+                }
+                if (note != NULL) {
+                    show_toast(note);
+                    free(note);
+                }
             } else {
                 grid_redraw();
             }

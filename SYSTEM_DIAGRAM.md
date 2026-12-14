@@ -28,6 +28,7 @@ linux/build.sh
   │                                     matron + crone + softcut + Ableton Link
   │                                     + lua-cjson + the window (SDL)
   │                                   build/linux/plugin_bridge   (the plugin's partner)
+  │                                   build/linux/plugin_rack     (the CLAP plugin host)
   ├─ make -C linux/plugin (DPF) ────► build/plugin/Zyxdrasil.vst3 / .clap / .lv2
   └─ linux/build-zyxdrasil.sh (Go) ─► build/zyxdrasil/  = the zyxdrasil/ copy
                                         + aubiogo, acrostic, oscconnect, osccpu,
@@ -62,6 +63,7 @@ zyxdrasil.sh            the launcher (bash): replaces the norns' system services
 ├── norns               the same program as on a norns (matron + crone), compiled for this PC
 ├── sclang ─ scsynth    SuperCollider, from Ubuntu's packages
 ├── plugin_bridge       for the DAW plugin
+├── plugin_rack         the CLAP plugin of SYSTEM > PLUGIN (started again if a plugin crashes it)
 └── Zyxdrasil's helpers aubiogo, osccpu, oscnotify, oscconnect
 ```
 
@@ -156,3 +158,42 @@ that runs in its own window:
 
 The design comes from Verdandi, the macOS port, where the plugin was an AUv3; some code
 comments still say "AUv3".
+
+## 4. A CLAP plugin in Zyxdrasil's input
+
+The other way round from section 3: here Zyxdrasil is the host, and one CLAP plugin (a synth,
+a drum machine) plays into its input, as a synth plugged into a norns' inputs would.
+
+```
+ Zyxdrasil (matron)                           plugin_rack (its own process)
+ ┌──────────────────────────┐  UNIX socket    ┌──────────────────────────────┐
+ │ SYSTEM > PLUGIN, PLUGIN  │ ◄─────────────► │ loads the .clap (dlopen)      │
+ │ button, the PLUG input   │  ~/zyxdrasil/   │ the plugin's window (X11)    │
+ │ MIDI device "virtual" ───┼─ ALSA MIDI ───► │ JACK client zyxdrasil-rack   │
+ └──────────────────────────┘  "Zyxdrasil    └──────────┬───────────────────┘
+          ▲                     MIDI"                   │ out_1, out_2
+          └───────── crone:input_1/2 ◄── PLUG ──────────┘
+```
+
+- **One process for the plugin** (`linux/rack/plugin_rack.c`): a plugin that crashes takes
+  down only `plugin_rack`. The launcher starts it again, and a file (`rack/running`) tells
+  the new one not to load the plugin that was loaded when it died; the screen says so.
+- **The host** (`linux/rack/rack_host.c`) speaks CLAP 1.2 through the SDK's headers
+  (`third-party/clap`): note ports (MIDI, or CLAP notes when the plugin takes no MIDI), the
+  main stereo output (a mono one into both sides), state, parameters, latency, the plugin's
+  timers and file descriptors (JUCE plugins need them) and its window, embedded in an X11
+  window of the host's. Closing that window only hides the plugin's; it is destroyed when
+  the plugin is unloaded (some plugins fail when their window is made a second time).
+- **MIDI:** the host is the ALSA client "Zyxdrasil rack", subscribed to "Zyxdrasil MIDI",
+  norns' "virtual" device. Whatever Zyxdrasil sends to "virtual" reaches the plugin.
+- **Audio:** PLUG connects `zyxdrasil-rack:out_1/2` to `crone:input_1/2`
+  (`lua/core/menu.lua`); leaving PLUG disconnects them. The plugin's own output goes
+  nowhere else: you hear it through Zyxdrasil.
+- **Control:** matron talks to the host over a UNIX socket in the Zyxdrasil home
+  (`matron/src/platform/linux/plugin_rack_ctl.cc`, `linux/rack/rack_proto.h`): one line per
+  message (load, unload, gui, scan, status).
+- **Files,** in `~/zyxdrasil/rack` (only you can read them): `current` (the plugin to load
+  at the start), `state/<plugin id>` (its settings, saved when they change, when its window
+  closes and at the end), `plugins.tsv` (what a scan found).
+- **Your home:** plugins look for their settings, presets and ROMs in your home, so the
+  host runs with your real `HOME`, while norns runs with `~/zyxdrasil` as its home.

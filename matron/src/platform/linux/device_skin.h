@@ -29,8 +29,8 @@ extern "C" {
 #define SKIN_MARGIN 0 // the layout has its own padding
 
 // controls: 1-3 = K1-K3, 4-6 = E1-E3, then the toggles in the column (MIC: the input, GRID
-// ARC KEYS CROW: the virtual device windows), the OUT level and MUTE.
-// (7-10 were the menu page buttons: K1 opens the menu now, as on a norns; 16 was MAIDEN)
+// ARC KEYS CROW: the virtual device windows, PLUGIN: the plugin's window), the OUT level and
+// MUTE. (7-10 were the menu page buttons: K1 opens the menu now, as on a norns; 16 was MAIDEN)
 enum {
     SKIN_NONE = 0,
     SKIN_K1 = 1,
@@ -42,6 +42,7 @@ enum {
     SKIN_ARC = 13,
     SKIN_KEYS = 14,
     SKIN_CROW = 15,
+    SKIN_PLUG = 17, // the CLAP plugin's window (linux/rack/plugin_rack.c)
     SKIN_FADER = 18, // norns' output level
     SKIN_MUTE = 19,  // output off and back
     SKIN_LOOK_NORNS = 20, // the look switch, under MUTE
@@ -82,6 +83,7 @@ enum {
     SKIN_INPUT_MIC = 1,    // the desktop's default input (microphone or interface)
     SKIN_INPUT_SYSTEM = 2, // every other app's sound
     SKIN_INPUT_APP = 3,    // one app's sound
+    SKIN_INPUT_PLUG = 4,   // the CLAP plugin (linux/rack/plugin_rack.c)
 };
 
 typedef struct {
@@ -93,6 +95,7 @@ typedef struct {
     int arc_open;      // virtual arc window open
     int keys_open;     // virtual keyboard window open
     int crow_open;     // virtual crow window open
+    int plug_open;     // the plugin's window open
     int input;         // SKIN_INPUT_*: what the input hears (the MIC toggle)
     int button_down;   // toggle held by the mouse, SKIN_NONE if none
     const char *toast; // a short message (import, input), NULL for none

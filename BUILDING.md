@@ -44,7 +44,8 @@ linux/zyxdrasil.sh --terminal   # matron's REPL and log in this terminal
 Zyxdrasil's home is `~/zyxdrasil`; set `NORNS_HOME` to use another folder. Inside it, the
 norns engine sees the same layout as `/home/we` on a norns: `norns` (a link to this
 repository, made on the first start), `dust`, `matronrc.lua` and the logs (`norns.log`,
-`sclang.log`, `plugin_bridge.log`; the previous run's as `norns.log.1` and `sclang.log.1`).
+`sclang.log`, `plugin_bridge.log`, `plugin_rack.log`; the previous run's as `norns.log.1`,
+`sclang.log.1` and `plugin_rack.log.1`).
 There is no REPL besides `--terminal`'s, and nothing to open in a browser.
 
 `dust/code/zyxdrasil` is a link to the Zyxdrasil this framework ships: `build/zyxdrasil` in
@@ -77,6 +78,13 @@ once the bridge answers.
 - **Latency:** the plugin reports its latency to the DAW, so tracks stay aligned.
 - **MIDI:** the track's MIDI reaches Zyxdrasil as the MIDI device "virtual". The bridge
   subscribes the ALSA sequencer port "Zyxdrasil plugin:DAW" to norns' virtual port.
+
+**The CLAP plugin host.** `build/linux/plugin_rack` (from `linux/rack/`, with the CLAP SDK's
+headers in the submodule `third-party/clap`) starts with Zyxdrasil and plays one CLAP plugin
+into norns' input (SYSTEM > PLUGIN, the PLUG input; [SYSTEM_DIAGRAM.md](SYSTEM_DIAGRAM.md#4-a-clap-plugin-in-zyxdrasils-input)).
+It needs libx11-dev to build (`linux/setup-deps.sh` installs it); without it waf skips the
+host and says so. It logs to `plugin_rack.log`. `plugin_rack --scan <file>` lists the
+plugins it finds. Its tests use a small test synth, `linux/tests/rack_test_synth.c`.
 
 ## The Zyxdrasil script
 
@@ -215,8 +223,9 @@ linux/tests/run.sh
 ```
 
 runs every test that needs no running Zyxdrasil: the window's drawing and keys, the
-virtual grid, arc and crow, importing into dust, the plugin adapter, the Zyxdrasil-only
-lock, the menus, norns' own lua tests, and the import and build of the Zyxdrasil script.
+virtual grid, arc and crow, importing into dust, the plugin adapter, the CLAP plugin host
+(with a test synth), the Zyxdrasil-only lock, the menus and input modes, norns' own lua
+tests, and the import and build of the Zyxdrasil script.
 CI runs it on every push. Each test also says in its first lines how to run it alone.
 
 ## Hardware

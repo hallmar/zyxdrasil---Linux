@@ -57,6 +57,7 @@
 // the device window (macOS, a linux computer)
 #include "platform/linux/device_skin.h"
 #include "platform/linux/open_url.h"
+#include "platform/linux/plugin_rack_ctl.h"
 #include "platform/linux/sdl_bridge.h"
 #endif
 
@@ -356,6 +357,7 @@ static int _grid_window(lua_State *l);
 static int _window_look(lua_State *l);
 static int _app_input(lua_State *l);
 static int _monitor_out(lua_State *l);
+static int _plugin_cmd(lua_State *l);
 #endif
 
 // boilerplate: push a lua function to the lua stack, from named field in global 'norns'
@@ -693,6 +695,7 @@ void w_init(void) {
     lua_register_norns("window_look", &_window_look);
     lua_register_norns("app_input", &_app_input);
     lua_register_norns("monitor_out", &_monitor_out);
+    lua_register_norns("plugin_cmd", &_plugin_cmd);
 #endif
 
     // name global extern table
@@ -3713,6 +3716,19 @@ int _app_input(lua_State *l) {
 int _monitor_out(lua_State *l) {
     o_set_monitor_out(lua_toboolean(l, 1));
     return 0;
+}
+
+/***
+ * linux: a message to the plugin host (linux/rack/rack_proto.h: "load\t<path>\t<id>",
+ * "unload", "gui", "scan", "status"); what it says back comes to _norns.plugin_status and
+ * _norns.plugin_list (lua/core/menu.lua)
+ * @function plugin_cmd
+ * @tparam string msg
+ * @treturn boolean sent (false while the host is not running)
+ */
+int _plugin_cmd(lua_State *l) {
+    lua_pushboolean(l, plugin_rack_send(luaL_checkstring(l, 1)));
+    return 1;
 }
 #endif
 

@@ -59,7 +59,8 @@ Under the knobs:
 
 | Control | Does |
 |---|---|
-| MIC | what Zyxdrasil's input hears, in turn: **MIC** your default input (microphone or audio interface), **SYS** the sound of every other app (a video in the browser, a synth), **OFF** nothing. It starts on OFF, so a laptop's speakers don't feed back into its microphone. SYS needs no loopback driver. Your choice is kept for the next start |
+| MIC | what Zyxdrasil's input hears, in turn: **MIC** your default input (microphone or audio interface), **SYS** the sound of every other app (a video in the browser, a synth), **PLUG** the CLAP plugin picked in SYSTEM > PLUGIN (only while one is loaded), **OFF** nothing. It starts on OFF, so a laptop's speakers don't feed back into its microphone. SYS needs no loopback driver. Your choice is kept for the next start |
+| PLUGIN | opens and closes the plugin's own window; with no plugin loaded, SYSTEM > PLUGIN to pick one. Underlined while a plugin is loaded |
 | GRID, ARC, KEYS, CROW | a virtual grid, arc, MIDI keyboard or crow, each in a window of its own (also F6, F8, F7, F9). Zyxdrasil sees them as the real thing |
 | OUT, MUTE | the output level |
 | NORNS, TERM | the look: NORNS is dark and flat; TERM looks like a terminal, with a glowing screen in green, amber or a modern grey. Clicking TERM again changes the colours; SYSTEM > LOOK in the menu has the glow |
@@ -70,6 +71,30 @@ Don't run serialosc at the same time: it takes the grid away.
 **Other MIDI apps** (a standalone synth, a patchbay) find Zyxdrasil as the ALSA MIDI port
 **"Zyxdrasil MIDI"**. To use it in Zyxdrasil, put "virtual" in a slot under
 SYSTEM > DEVICES > MIDI, then choose it as the track's MIDI device.
+
+**A CLAP plugin as an instrument.** Zyxdrasil can play one CLAP plugin (a synth, a drum
+machine) installed on this computer, with its sound in Zyxdrasil's input, as a synth plugged
+into a norns:
+
+1. Install the plugin as its maker says. Zyxdrasil looks in `~/.clap`, `/usr/lib/clap` and
+   `/usr/local/lib/clap`.
+2. In the menu, SYSTEM > PLUGIN: pick it with E2, load it with K3. The input switches to
+   PLUG, and "virtual" goes into a free slot under SYSTEM > DEVICES > MIDI.
+3. In Zyxdrasil, choose that slot ("virtual") as the track's MIDI device. The plugin plays
+   what the track sends, and its sound comes in on Zyxdrasil's input, ready to record or
+   sample.
+4. K3 on the loaded plugin, or the PLUGIN button, opens its own window (presets, ROMs,
+   settings). Its settings are kept and come back with it at the next start. "none" in
+   the list unloads it.
+
+**Timing:** the plugin plays one audio buffer after Zyxdrasil's own sounds (about 5 ms at
+256, 21 ms at 1024), because it gets its notes from Zyxdrasil as they happen. A smaller
+buffer in SYSTEM > AUDIO keeps them closer. Plugins may add delay of their own: Osirus and
+OsTIrus have "Latency (blocks)" in their settings, where 0 adds none.
+
+The plugin runs in a program of its own (`plugin_rack`), so a plugin that crashes doesn't
+take Zyxdrasil down: the plugin host starts again without it, and the screen says so. Pick
+it again to load it. VST3 plugins aren't supported, only CLAP.
 
 **Sound** goes through PipeWire, so the sound card stays shared with the desktop and your
 DAW. Input and output are the desktop's default devices, chosen in the system's sound

@@ -180,9 +180,11 @@ end
 -- browser ...), "app": one app (Devices > Audio Input), "off": nothing. the Mac's input is
 -- unplugged and plugged back in, so loud speakers cannot feed back into the microphone; the
 -- apps are tapped by the window (_norns.app_input), and still play directly: their monitor
--- goes to TAPE only (_norns.monitor_out). the button goes MIC > SYS > OFF.
+-- goes to TAPE only (_norns.monitor_out). "plug": the CLAP plugin of SYSTEM > PLUGIN
+-- (linux/rack/plugin_rack.c, jack client zyxdrasil-rack), as a synth in a norns' inputs.
+-- the button goes MIC > SYS > PLUG > OFF (PLUG only while a plugin is loaded).
 -- the choice is kept for the next start: ~/.mic-on when it was "mic", ~/.norns-input for
--- "system" and "app" (with the app). without either, norns starts with the input off: a
+-- "system", "app" (with the app) and "plug". without either, norns starts with the input off: a
 -- laptop's speakers would feed back into its microphone. crone plugs the input in at start
 -- only when ~/.mic-on is there (linux/zyxdrasil.sh: NORNS_INPUT_OFF)
 _menu.input = "off"
@@ -191,8 +193,13 @@ local MIC_ON = "/home/we/.mic-on"
 local INPUT_KEPT = "/home/we/.norns-input"
 local mic_links = {}
 local mic_checked = false
-local INPUT_SHOWN = {off = 0, mic = 1, system = 2, app = 3}
-local INPUT_LABEL = {off = "off", mic = "mic / interface", system = "all apps (system audio)"}
+local INPUT_SHOWN = {off = 0, mic = 1, system = 2, app = 3, plug = 4}
+local INPUT_LABEL = {off = "off", mic = "mic / interface", system = "all apps (system audio)", plug = "plugin"}
+-- the plugin host's outputs into crone's inputs
+local PLUG_LINKS = {{"zyxdrasil-rack:out_1", "crone:input_1"}, {"zyxdrasil-rack:out_2", "crone:input_2"}}
+-- the plugin, as the host says (_norns.plugin_status): loaded, name, gui (its window is
+-- open), has_gui, error
+_menu.plugin = {loaded = false, name = "", gui = false, has_gui = false, error = ""}
 
 local function show_input()
   if _norns.show_control then _norns.show_control(4, INPUT_SHOWN[_menu.input] or 0, 0) end
@@ -226,6 +233,28 @@ local function default_links()
   return {{first, "crone:input_1"}, {second, "crone:input_2"}}
 end
 
+-- the plugin's outputs into crone's inputs, or out of them. the host may start after norns:
+-- _norns.plugin_status links them again
+local function set_plug(on)
+  local have, port = {}, nil
+  for line in (util.os_capture("jack_lsp -c", true) or ""):gmatch("[^\n]+") do
+    local peer = line:match("^%s+(%S+)")
+    if peer == nil then
+      port = line:match("^(%S+)")
+    elseif port then
+      have[peer .. " " .. port] = true
+    end
+  end
+  for _, l in ipairs(PLUG_LINKS) do
+    local linked = have[l[1] .. " " .. l[2]] or have[l[2] .. " " .. l[1]]
+    if on and not linked then
+      _norns.execute("jack_connect " .. l[1] .. " " .. l[2])
+    elseif not on and linked then
+      _norns.execute("jack_disconnect " .. l[1] .. " " .. l[2])
+    end
+  end
+end
+
 local function set_capture(live)
   if live then
     -- as it was unplugged, or (when it never was plugged in: the start was off) as crone does
@@ -245,16 +274,20 @@ local function set_capture(live)
   _menu.mic_live = live
 end
 
--- mode "mic", "system", "app" (bundle id and name of the app) or "off"; quiet: no note on
--- the device
+-- mode "mic", "system", "app" (bundle id and name of the app), "plug" or "off"; quiet: no
+-- note on the device
 function _menu.set_input(mode, bundle, name, quiet)
   if (mode == "system" or mode == "app") and not _norns.app_input then mode = "off" end
   if mode == "app" and not bundle then mode = "off" end
+  if mode == "plug" and not _norns.plugin_cmd then mode = "off" end
+  -- the plugin out first, then the computer's input in (never both in crone's inputs)
+  if mode == "plug" or _menu.input == "plug" then set_plug(mode == "plug") end
   set_capture(mode == "mic")
   -- other apps keep playing: the monitor of them goes to TAPE only, not heard a second time
   if _norns.monitor_out then _norns.monitor_out(mode ~= "system" and mode ~= "app") end
   if _norns.app_input then
     local label = not quiet and (INPUT_LABEL[mode] or name or bundle) or nil
+    if label and mode == "plug" and _menu.plugin.loaded then label = "plugin: " .. _menu.plugin.name end
     if mode == "system" then
       _norns.app_input("system", label)
     elseif mode == "app" then
@@ -270,7 +303,7 @@ function _menu.set_input(mode, bundle, name, quiet)
   else
     os.remove(MIC_ON)
   end
-  if mode == "system" or mode == "app" then
+  if mode == "system" or mode == "app" or mode == "plug" then
     local f = io.open(INPUT_KEPT, "w")
     if f then
       f:write(mode, "\n", bundle or "", "\n", name or "", "\n")
@@ -298,11 +331,26 @@ _norns.input_ended = function()
 end
 
 -- the MIC button
-local INPUT_NEXT = {mic = "system", system = "off", off = "mic", app = "off"}
+local INPUT_NEXT = {mic = "system", system = "plug", plug = "off", off = "mic", app = "off"}
 function _menu.next_input()
   local mode = INPUT_NEXT[_menu.input] or "mic"
-  if mode == "system" and not _norns.app_input then mode = "off" end
+  if mode == "system" and not _norns.app_input then mode = "plug" end
+  if mode == "plug" and not (_norns.plugin_cmd and _menu.plugin.loaded) then mode = "off" end
   _menu.set_input(mode)
+end
+
+-- the plugin host's status (matron/src/platform/linux/plugin_rack_ctl.cc), all strings. it
+-- comes when the host starts, so PLUG is linked again then
+_norns.plugin_status = function(loaded, name, gui, has_gui, error)
+  _menu.plugin = {loaded = loaded == "1", name = name or "", gui = gui == "1", has_gui = has_gui == "1",
+    error = error or ""}
+  if _menu.input == "plug" then set_plug(true) end
+  if _menu.mode and _menu.page == "PLUGIN" then _menu.redraw() end
+end
+
+-- the host found the plugins again (<home>/rack/plugins.tsv)
+_norns.plugin_list = function()
+  if _menu.mode and _menu.page == "PLUGIN" and m["PLUGIN"].refresh then m["PLUGIN"].refresh() end
 end
 
 -- when norns is up: the input as it was kept (crone has plugged it in only for MIC)
@@ -313,7 +361,7 @@ function _menu.check_mic()
   if f then
     local mode, bundle, name = f:read("l"), f:read("l"), f:read("l")
     f:close()
-    if mode == "system" or (mode == "app" and bundle and bundle ~= "") then
+    if mode == "system" or mode == "plug" or (mode == "app" and bundle and bundle ~= "") then
       -- said on the device
       _menu.set_input(mode, bundle ~= "" and bundle or nil, name ~= "" and name or nil)
       return
@@ -385,10 +433,20 @@ _norns.screen_mouse = function(x, y, kind, value)
   end
 end
 
--- 6: the next audio input (MIC > SYS > OFF). the menu pages have no buttons: K1 opens the menu
+-- 6: the next audio input (MIC > SYS > PLUG > OFF). 7: PLUGIN, the plugin's own window, or
+-- SYSTEM > PLUGIN to pick one. the menu pages have no buttons: K1 opens the menu
 _norns.window_button = function(n)
   if n == 6 then
     _menu.next_input()
+  elseif n == 7 then
+    if _menu.plugin.loaded and _menu.plugin.has_gui and _norns.plugin_cmd then
+      _norns.plugin_cmd("gui")
+    elseif _menu.mode then
+      _menu.set_page("PLUGIN")
+    else
+      _menu.page = "PLUGIN"
+      _menu.set_mode(true)
+    end
   end
 end
 
@@ -588,6 +646,7 @@ m["RESTART"] = require 'core/menu/restart'
 m["RESET"] = require 'core/menu/reset'
 m["AUDIO"] = require 'core/menu/audio'
 m["LOOK"] = require 'core/menu/look'
+m["PLUGIN"] = require 'core/menu/plugin'
 m["UPDATE"] = require 'core/menu/update'
 m["SLEEP"] = require 'core/menu/sleep'
 m["MIX"] = require 'core/menu/mix'

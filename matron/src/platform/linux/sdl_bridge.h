@@ -51,6 +51,11 @@ extern void sdl_bridge_get_look(int *term, int *palette, int *glow);
 // the note on the device ("input: <label>"), NULL for none. lua hears back through
 // _norns.input_ended() when it stops on its own
 extern void sdl_bridge_app_input(const char *target, const char *label);
+// the plugin host (linux/rack/plugin_rack.c, via platform/linux/plugin_rack_ctl.cc): the
+// PLUGIN toggle lit while its window is open, a note on the device (NULL for none)
+extern void sdl_bridge_plugin_state(int loaded, int gui_open, const char *note);
+// _norns.<fn>(args...) on the lua thread, from any thread
+extern void sdl_bridge_lua_call(const char *fn, int argc, const char *const *argv);
 
 // any thread, does not block: the Finder's open panel for a script's file (lua's fileselect),
 // starting in dir. the choice comes back as _norns.file_chosen(path), audio from outside dust

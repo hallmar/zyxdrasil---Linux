@@ -138,6 +138,9 @@ def configure_linux_pc(conf):
     conf.env.append_unique('INCLUDES', ['/usr/local/include'])
     # the plugin bridge (linux/wscript) resamples between the DAW's clock and jack's
     conf.check_cfg(package='samplerate', args=['--cflags', '--libs'], mandatory=False)
+    # the plugin host (linux/rack) shows a CLAP plugin's own window, which needs X11
+    # (XWayland on a Wayland desktop)
+    conf.check_cfg(package='x11', args=['--cflags', '--libs'], mandatory=False)
     # keep build paths (they contain the user name) out of the binaries
     for flags in ('CFLAGS', 'CXXFLAGS'):
         conf.env.append_value(flags, ['-ffile-prefix-map=%s=/build/norns' % conf.path.abspath()])

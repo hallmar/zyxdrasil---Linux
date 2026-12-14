@@ -60,7 +60,7 @@ if [ $APT -eq 1 ]; then
         build-essential git curl pkg-config python3
         libasound2-dev libudev-dev libevdev-dev liblo-dev libcairo2-dev liblua5.3-dev lua5.3
         libavahi-compat-libdnssd-dev libsndfile1-dev libjack-jackd2-dev libsdl2-dev libnng-dev
-        libsamplerate0-dev libreadline-dev libncurses-dev
+        libsamplerate0-dev libreadline-dev libncurses-dev libx11-dev
         supercollider-language supercollider-server sc3-plugins-server sc3-plugins-language
         jackd2 pipewire-jack
         aubio-tools golang-go sox

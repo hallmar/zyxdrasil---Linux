@@ -167,6 +167,7 @@ def build(bld):
             '../matron/src/platform/linux/vkeys_skin.c',
             '../matron/src/platform/linux/window_keys.c',
             '../matron/src/platform/linux/app_audio_linux.cc',
+            '../matron/src/platform/linux/plugin_rack_ctl.cc',
             '../matron/src/platform/linux/linux_menu.c',
             # a virtual grid/arc has no usb serial number: norns gives libmonome one
             # (exported with -export-dynamic, below)

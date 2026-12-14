@@ -75,6 +75,8 @@ if [ ! -f "$SCRIPT/zyxdrasil.lua" ]; then
     exit 1
 fi
 
+# the plugin host runs with the user's own home: plugins keep their settings (and ROMs) there
+USER_HOME="$HOME"
 export HOME="$NORNS_HOME"
 # we start (or join) the jack server ourselves; clients must not autostart a second one
 export JACK_NO_START_SERVER=1
@@ -328,6 +330,41 @@ stop_sclang() {
     [ -n "${SCLANG_PID:-}" ] && kill_tree "$SCLANG_PID"
 }
 
+# the CLAP plugin host (SYSTEM > PLUGIN, the PLUG input): one plugin, its sound into crone's
+# input. a plugin that crashes takes only this down, not norns. it runs with the user's own
+# home (plugins look for their settings there, and in ~/.clap), and keeps its own files in
+# the Zyxdrasil home (NORNS_HOME/rack). started before norns, which connects to it. when a
+# plugin takes it down it starts again, without that plugin (plugin_rack.c: "running"); it
+# stops for good after three quick failures in a row (no jack, ...)
+RACK_PID=""
+start_rack() {
+    if [ -x "$REPO/build/linux/plugin_rack" ]; then
+        new_log "$NORNS_HOME/plugin_rack.log"
+        (
+            quick=0
+            while :; do
+                started=$SECONDS
+                HOME="$USER_HOME" NORNS_HOME="$NORNS_HOME" "$REPO/build/linux/plugin_rack" \
+                    < /dev/null >> "$NORNS_HOME/plugin_rack.log" 2>&1
+                status=$?
+                # 0: stopped by us (SIGTERM)
+                [ $status -eq 0 ] && break
+                if [ $((SECONDS - started)) -lt 10 ]; then quick=$((quick + 1)); else quick=0; fi
+                if [ $quick -ge 3 ]; then
+                    echo "zyxdrasil: the plugin host stopped ($status) three times, not started again" \
+                        >> "$NORNS_HOME/plugin_rack.log"
+                    break
+                fi
+                echo "zyxdrasil: the plugin host stopped ($status), starting it again" >> "$NORNS_HOME/plugin_rack.log"
+                sleep 1
+            done
+        ) &
+        RACK_PID=$!
+        PIDS="$PIDS $RACK_PID"
+    fi
+}
+start_rack
+
 start_norns
 
 # the norns side of the plugin (VST3 / CLAP / LV2): idle until the plugin plays in a DAW
@@ -363,12 +400,14 @@ while :; do
         rm -f "$AUDIO_MARK"
         echo "zyxdrasil: restarting audio"
         [ -n "$BRIDGE_PID" ] && kill_tree "$BRIDGE_PID"
+        [ -n "$RACK_PID" ] && kill_tree "$RACK_PID"
         if [ -n "$JACK_PID" ]; then
             kill_tree "$JACK_PID"
             JACK_PID=""
         fi
         start_audio || break
         start_bridge
+        start_rack
     fi
     start_norns
 done

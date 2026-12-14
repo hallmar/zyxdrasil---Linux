@@ -86,17 +86,16 @@ static void test_geom(int w, int h) {
     CHECK(skin_nearest_enc(&g, px(&g, 420), py(&g, 200)) == 2, "%dx%d: screen middle is not E2", w, h);
     CHECK(skin_nearest_enc(&g, px(&g, 760), py(&g, 200)) == 3, "%dx%d: screen right is not E3", w, h);
 
-    // the toggles: two columns, text only (MIC alone in the last row; no MAIDEN any more)
+    // the toggles: two columns, text only (MIC and PLUGIN, the plugin's window, in the last row)
     static const struct {
         int id;
         double x, y;
     } t[] = {{SKIN_GRID, 846, 232}, {SKIN_ARC, 914, 232}, {SKIN_KEYS, 846, 260},
-             {SKIN_CROW, 914, 260}, {SKIN_MIC, 846, 288}};
+             {SKIN_CROW, 914, 260}, {SKIN_MIC, 846, 288}, {SKIN_PLUG, 914, 288}};
     for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
         int ht = skin_hit(&g, px(&g, t[i].x + 30), py(&g, t[i].y + 11));
         CHECK(ht == t[i].id, "%dx%d: toggle %u hits %d, want %d", w, h, i, ht, t[i].id);
     }
-    CHECK(skin_hit(&g, px(&g, 914 + 30), py(&g, 288 + 11)) == SKIN_NONE, "%dx%d: something where MAIDEN was", w, h);
     // no menu page buttons any more (K1 opens the menu): nothing above the keys
     CHECK(skin_hit(&g, px(&g, 910), py(&g, 10)) == SKIN_NONE, "%dx%d: something above K1/E1", w, h);
 
@@ -633,6 +632,10 @@ int main(int argc, char **argv) {
         render(argv[1], 2000, 880, &used, "_used");
         render(argv[1], 1000, 440, &idle, "");
         render(argv[1], 1000, 440, &toast, "_toast");
+        // the plugin: its window open, the input on PLUG
+        skin_state_t plug = {.hover = SKIN_NONE, .input = SKIN_INPUT_PLUG, .plug_open = 1, .button_down = SKIN_NONE,
+                             .out_level = 0.6};
+        render(argv[1], 1000, 440, &plug, "_plug");
         render(argv[1], 1984, 992, &idle, "_screen");
         render(argv[1], 1000, 440, &toast, "_screen_toast");
         // TERM, each palette; then green without glow, and screen only
@@ -643,6 +646,9 @@ int main(int argc, char **argv) {
             snprintf(tag, sizeof tag, "_term_%s", skin_palette_name(p));
             render(argv[1], 1000, 440, p == 1 ? &used : p == 2 ? &toast : &idle, tag);
             render(argv[1], 2000, 880, &idle, tag);
+            if (p == SKIN_PALETTE_GREEN) {
+                render(argv[1], 1000, 440, &plug, "_term_plug");
+            }
         }
         skin_look_t l = {1, SKIN_PALETTE_GREEN, 0};
         skin_set_look(&l);

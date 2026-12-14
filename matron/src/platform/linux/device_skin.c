@@ -28,7 +28,7 @@ static const pt_t key_pos[3] = {{872, 50}, {872, 110}, {872, 170}};
 static const pt_t enc_pos[3] = {{944, 50}, {944, 110}, {944, 170}};
 static const double key_r = 12, enc_r = 18;
 
-// the toggles: two columns, three rows (MIC alone in the last), text only
+// the toggles: two columns, three rows (MIC and PLUGIN in the last), text only
 typedef struct {
     int id;
     double x, y;
@@ -37,7 +37,7 @@ typedef struct {
 static const double tog_w = 60, tog_h = 22;
 static const toggle_t toggles[] = {
     {SKIN_GRID, 846, 232, "GRID"}, {SKIN_ARC, 914, 232, "ARC"}, {SKIN_KEYS, 846, 260, "KEYS"},
-    {SKIN_CROW, 914, 260, "CROW"}, {SKIN_MIC, 846, 288, "MIC"},
+    {SKIN_CROW, 914, 260, "CROW"}, {SKIN_MIC, 846, 288, "MIC"}, {SKIN_PLUG, 914, 288, "PLUGIN"},
 };
 #define NTOGGLES ((int)(sizeof toggles / sizeof toggles[0]))
 
@@ -313,6 +313,8 @@ static int toggle_on(int id, const skin_state_t *st) {
         return st->crow_open;
     case SKIN_MIC:
         return st->input != SKIN_INPUT_OFF;
+    case SKIN_PLUG:
+        return st->plug_open;
     default:
         return 0;
     }
@@ -380,11 +382,11 @@ static void norns_controls(cairo_t *cr, const skin_geom_t *g, const skin_state_t
             draw_key(cr, key_pos[i], st->key_down[i], st->hover == SKIN_K1 + i);
             draw_knob(cr, enc_pos[i], st->enc_ticks[i], st->hover == SKIN_E1 + i);
         }
-        static const char *input_label[] = {"OFF", "MIC", "SYS", "APP"};
+        static const char *input_label[] = {"OFF", "MIC", "SYS", "APP", "PLUG"};
         for (int i = 0; i < NTOGGLES; i++) {
             const toggle_t *t = &toggles[i];
             const char *label = t->label;
-            if (t->id == SKIN_MIC && st->input >= SKIN_INPUT_OFF && st->input <= SKIN_INPUT_APP) {
+            if (t->id == SKIN_MIC && st->input >= SKIN_INPUT_OFF && st->input <= SKIN_INPUT_PLUG) {
                 label = input_label[st->input];
             }
             draw_toggle(cr, t->x, t->y, tog_w, tog_h, label, toggle_on(t->id, st), st->hover == t->id,
@@ -891,13 +893,13 @@ static void term_controls(cairo_t *cr, const skin_geom_t *g, const skin_state_t 
             term_key(cr, i, st->key_down[i], st->hover == SKIN_K1 + i);
             term_knob(cr, i, st->enc_ticks[i], st->hover == SKIN_E1 + i);
         }
-        static const char *input_label[] = {"OFF", "MIC", "SYS", "APP"};
+        static const char *input_label[] = {"OFF", "MIC", "SYS", "APP", "PLUG"};
         char s[24];
         for (int i = 0; i < NTOGGLES; i++) {
             const toggle_t *t = &toggles[i];
             int hover = st->hover == t->id || st->button_down == t->id;
             if (t->id == SKIN_MIC) {
-                int in = st->input >= SKIN_INPUT_OFF && st->input <= SKIN_INPUT_APP ? st->input : 0;
+                int in = st->input >= SKIN_INPUT_OFF && st->input <= SKIN_INPUT_PLUG ? st->input : 0;
                 snprintf(s, sizeof s, "IN:%s", input_label[in]);
             } else {
                 snprintf(s, sizeof s, "[%s] %s", toggle_on(t->id, st) ? "x" : " ", t->label);

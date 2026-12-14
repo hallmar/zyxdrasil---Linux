@@ -10,8 +10,12 @@ its code comes from. Checked on 2026-12-12; the method is at the end, so you can
   version of Zyxdrasil comes as a new package, which you download and install yourself.
 - **Your local network (LAN):** the app announces itself and listens for OSC, as a norns
   does, and Zyxdrasil looks for other norns. Details below.
-- **Only this computer:** the plugin bridge and the app's internal OSC ports. Nothing
-  listens for code to run: there is no web editor and no code REPL.
+- **Only this computer:** the plugin bridge, the plugin host's control socket and the app's
+  internal OSC ports. Nothing listens for code to run: there is no web editor and no code
+  REPL.
+- **CLAP plugins you load** (SYSTEM > PLUGIN) are programs from their makers. They run in a
+  separate process with your rights; what they do is up to them. See
+  [CLAP plugins](#clap-plugins).
 
 ## The internet
 
@@ -42,6 +46,7 @@ modules of Zyxdrasil's programs.
 | crone's internal OSC | 9999/udp, loopback only | for matron and sclang (the same). |
 | plugin bridge | 127.0.0.1:10200/udp | between the DAW plugin and the app. |
 | scsynth | 127.0.0.1:57110/udp | SuperCollider's sound server (its default address). |
+| the plugin host | `~/zyxdrasil/.plugin-rack.sock` (UNIX socket) | between Zyxdrasil and `plugin_rack`. Made with umask 077: only you can connect. Not a network port. |
 
 Zyxdrasil's other programs (`aubiogo`, `osccpu`, `oscnotify`) listen on nothing; they send
 their results as OSC to the app at 127.0.0.1:10111.
@@ -69,6 +74,21 @@ socket is tied to the loopback interface (`SO_BINDTODEVICE "lo"`); `ss -ulpn` sh
 Earlier versions also had maiden (a web editor on 127.0.0.1:5000) and two code REPLs
 (127.0.0.1:5555 and 5556), each guarded against web pages. They are gone, with their
 guards.
+
+## CLAP plugins
+
+The plugin host (`plugin_rack`, see [SYSTEM_DIAGRAM.md](SYSTEM_DIAGRAM.md#4-a-clap-plugin-in-zyxdrasils-input))
+loads only the `.clap` files you installed, from `~/.clap`, `/usr/lib/clap` and
+`/usr/local/lib/clap` (and `CLAP_PATH`). It loads one only when you pick it in SYSTEM >
+PLUGIN, or at the start when you picked it last time. It doesn't download plugins, and has
+nothing on the network itself.
+
+A plugin is native code: once loaded, it can do anything you can, like any program you
+install. Install plugins only from makers you trust. What a plugin does on the network is
+its own business; the host doesn't limit it. It runs in its own process, outside norns, with
+your real home (where plugins keep their settings and ROMs). The host's own files are in
+`~/zyxdrasil/rack`, readable only by you: the plugin's path, its saved state, and the list
+of plugins found.
 
 ## Where the code comes from
 
@@ -118,6 +138,7 @@ its project's official repository (checked 2026-12-12).
 |---|---|---|
 | softcut (crone) | `ce870c55fae1b58fd357ca639bbfe0754c0760e4` | github.com/monome/softcut-lib |
 | DPF (the plugin) | `4238e1c7f0351bbe488d79f0899c540543ac7583` | github.com/DISTRHO/DPF |
+| CLAP SDK 1.2.9 (the plugin host; headers only, MIT) | `cd94482ba5941ae410809b6fbaed3bc851044270` | github.com/free-audio/clap |
 | Ableton Link | `adbbb529831c22edecba20e983343b3b23a73f60` | github.com/Ableton/link |
 | lua-cjson | `e8972ac754788d3ef10a57a36016d6c3e85ba20d` | github.com/mpx/lua-cjson |
 | concurrentqueue | `593df78ec309be7a7b456b3334025ccade1d2d66` | github.com/cameron314/concurrentqueue |
@@ -157,6 +178,7 @@ apt checks against the archive's signing keys. Each one, and why:
 | libudev1, libevdev2 | finding grids, MIDI devices and keyboards |
 | libsndfile1 | reading and writing audio files |
 | libsamplerate0 | the plugin bridge (sample rate conversion) |
+| libx11-6 | the plugin host: a CLAP plugin's own window |
 | libavahi-compat-libdnssd1 | the mDNS announcement |
 | supercollider-language, supercollider-server, sc3-plugins-language, sc3-plugins-server | the sound engine |
 | libgd3, libmad0, libid3tag0, libboost-program-options1.83.0, libboost-filesystem1.83.0 | audiowaveform (waveform pictures) |
