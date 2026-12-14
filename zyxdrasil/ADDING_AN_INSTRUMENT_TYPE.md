@@ -2,7 +2,7 @@
 
 How to add a new kind of instrument (a "clade") to zyxdrasil.
 
-The worked example is a 303-style acid voice called `TYPE_ACID`. Notes marked **Percussion** cover a drum voice. Trom (`TYPE_TROM`, one channel of a Syncussion-style drum) is a finished percussion type to copy from.
+The worked example is a 303-style acid voice called `TYPE_ACID`. Notes marked **Percussion** cover a drum voice. Trom (`TYPE_TROM`, one channel of a Syncussion-style drum) is a finished percussion type to copy from. Thrir (`TYPE_THRIR`) is a finished 303-style type, with per-note slide and accent.
 
 Places in the code are named by table or function, not by line number, so they stay correct as the files change.
 
@@ -22,13 +22,13 @@ The schema covers a lot on its own: saving and loading, the Instrument screen, t
 
 ## 1. The type number
 
-At the top of `lib/instrument_schema.lua`, after `TYPE_WSYN=13`:
+At the top of `lib/instrument_schema.lua`, after `TYPE_THRIR=13`:
 
 ```lua
 TYPE_ACID=14
 ```
 
-Take the next free number. Never renumber or reuse a number, because saved instruments store it. (Number 2 was dx7's and number 8 was tonic's. Einradda and trom took them over on purpose, so old dx7 and tonic instruments load as einradda and trom.)
+Take the next free number. Never renumber or reuse a number, because saved instruments store it. (Number 2 was dx7's, number 8 was tonic's and number 13 was wsyn's. Einradda, trom and thrir took them over on purpose, so old dx7, tonic and wsyn instruments load as einradda, trom and thrir.)
 
 ## 2. Fields
 

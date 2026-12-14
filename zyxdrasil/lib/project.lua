@@ -433,7 +433,16 @@ function Project:redraw() --TODO: make a sick UI
     end
   end
   for i=1,track_count do
-    screen.level(look.header) -- every track's number (the slots below leave the level at 15)
+    -- every track's number (the slots below leave the level at 15): dark in a lit box when the track
+    -- plays, dim with no box when it's muted, to stand out when playing live
+    if params:get(i.."mute")==1 then
+      screen.level(look.text)
+    else
+      screen.level(look.header)
+      screen.rect(gridmatrix_x[i],1,11,7)
+      screen.fill()
+      screen.level(look.bar_text)
+    end
     screen.move(gridmatrix_x[i]+5,7)
     screen.text_center(i)
     screen.stroke()

@@ -60,6 +60,12 @@ local LIVE={
     ein_sub=arg_fn("sub"),ein_sub_type=arg_fn("subtype",function(v) return v-1 end),ein_noise=arg_fn("noise"),
     drive=arg_fn("drive"),bend=arg_fn("bend"),
   })),
+  -- thrir: decay is read when a note starts (a slide keeps the envelope it has)
+  [TYPE_THRIR]=with_compression(with_common{
+    filter=arg_fn("cutoff"), -- as a note: the filter envelope adds semitones to it
+    thrir_res=arg_fn("res"),thrir_envmod=arg_fn("envmod"),thrir_accent=arg_fn("acclevel"),
+    thrir_wave=arg_fn("wave",function(v) return v-1 end),drive=arg_fn("drive"),
+  }),
   [TYPE_TROM]=with_compression(with_common{
     trom_mode=arg_fn("mode",function(v) return v-1 end),
     trom_width=arg_fn("width"),trom_sweep=arg_fn("sweep"),
@@ -397,6 +403,36 @@ function track:init()
     end,
   }
 
+  -- thrir: a TB-303-style mono bass. M<slide>:<accent> on a note (M1:1, M1, M0:1), like the 303's
+  -- step switches. slide (or the instrument's slide): the note glides in from the one before over
+  -- the slide time, without starting the envelopes again, as long as that one still sounds.
+  -- accent: louder, with a brighter, snappier filter envelope, by the accent level.
+  self.play_fn[TYPE_THRIR]={
+    note_off=function(d)
+      engine.note_off(self.id,d.note_to_emit+self:pitch())
+    end,
+    note_on=function(d,mods)
+      local note=d.note_to_emit+self:pitch()
+      if self.last_note==0 then
+        self.last_note=note
+      end
+      local duration=V("gate_note")/24*clock.get_beat_sec()
+      duration=duration>0 and duration or d.duration_scaled
+      -- the next note slides into this one: held until it comes (and 30 ms more, so the gate is still
+      -- open when it does), whatever the hold
+      local gap=self:thrir_slide_gap(d,self.step_ptn)
+      if gap~=nil then
+        duration=math.max(duration,gap/24*clock.get_beat_sec()+0.03)
+      end
+      self.held_notes[math.floor(note)]=true
+      engine.thrir_note_on(self.id,note,self.last_note,(mods.v or 0),V("thrir_slide"),V("thrir_slidetime")/1000,
+        V("thrir_wave")-1,V("filter"),V("thrir_res"),V("thrir_envmod"),V("thrir_decay")/1000,V("thrir_acc"),V("thrir_accent"),
+        V("drive"),duration,V("pan"),V("compressible"),V("compressing"),V("send_reverb"),V("send_delay"),
+        self:vol(),self.locked)
+      self.last_note=note
+    end,
+  }
+
   -- trom: one hit at the note's pitch. It ends by itself (decay), so it isn't a held note.
   -- v (dB) is how hard the hit is: its level, and in mode D its pitch drop (v0 = 0.75, v6 = full).
   self.play_fn[TYPE_TROM]={
@@ -523,16 +559,6 @@ function track:init()
     end,
   }
 
-  -- wsyn
-  self.play_fn[TYPE_WSYN]={
-    note_on=function(d,mods)
-      local level=util.linlin(-48,12,0,10,self:db()+(mods.v or 0))
-      local note=(d.note_to_emit+self:pitch()-48)
-      if level>0 then
-        crow.ii.wsyn.play_note(note/12,level)
-      end
-    end,
-  }
 
   -- midi device
   self.play_fn[TYPE_MIDI]={
@@ -633,7 +659,11 @@ function track:begin_note(mods)
   local over=nil
   for letter,x in pairs(mods) do
     if schema.shortcodes[letter]~=nil then
-      local ok,targets=pcall(schema.shortcode,self.v_type,letter,tonumber(x))
+      local v=tonumber(x)
+      if v==nil and schema.takes_text(self.v_type,letter) then
+        v=tostring(x) -- read whole (thrir's M1:1)
+      end
+      local ok,targets=pcall(schema.shortcode,self.v_type,letter,v)
       if ok and targets~=nil then
         for _,t in ipairs(targets) do
           over=over or {}
@@ -918,8 +948,6 @@ function track:apply_instrument(inst)
   if self.v_type~=old_type then
     if self.v_type==TYPE_JF then
       crow.ii.jf.mode(1)
-    elseif self.v_type==TYPE_WSYN then
-      crow.ii.wsyn.ar_mode(1)
     end
   end
   for k=1,KNOB_COUNT do
@@ -1111,6 +1139,28 @@ function track:apply_knob(k)
   if value~=nil then
     self:set(a.field,value)
   end
+end
+
+-- knob k's field as 0-1 of the knob's range: the live value, which a pattern start, an instrument
+-- or an edit moves too (the arc's rings, MIDI feedback). nil when the knob does nothing: none set,
+-- or a field this instrument doesn't use.
+function track:knob_position(k)
+  local a=self:knob_assign(k)
+  if a==nil or a.field==nil or a.min==nil or a.max==nil or a.max==a.min then
+    return nil
+  end
+  local get=function(field) return self:val(field) end
+  if schema.unused(self.v_type,get,a.field) then
+    return nil
+  end
+  local v=self.v~=nil and self.v[a.field] or nil
+  if v==nil then
+    v=self:val(a.field)
+  end
+  if type(v)~="number" then
+    return 0
+  end
+  return util.clamp((v-a.min)/(a.max-a.min),0,1)
 end
 
 -- scale ----------------------------------------------------------------------
@@ -1402,7 +1452,7 @@ function track:emit()
     for _,w in ipairs(waiting) do
       w.left=w.left-1
       if w.left<=0 then
-        self:play_step(w.t)
+        self:play_step(w.t,w.ptn)
       else
         table.insert(self.swing_wait,w)
       end
@@ -1458,16 +1508,55 @@ function track:emit()
       do return end
     end
     local wait=swing_delay(at)
+    -- the pattern the step is from, for a look ahead (thrir's slides); none in a beat repeat
+    local from=br==nil and ptn or nil
     if wait>0 then
-      table.insert(self.swing_wait,{left=wait,t=t})
+      table.insert(self.swing_wait,{left=wait,t=t,ptn=from})
     else
-      self:play_step(t)
+      self:play_step(t,from)
     end
   end
 end
 
--- the notes of one step of a pattern (ptn.track[i]): shortcodes, scale, mute, probability
-function track:play_step(t)
+-- thrir: the track's next note in the pattern, right after note d (no rest between). If it slides (its
+-- M<slide>, or the instrument's slide), the pulses until it plays (with swing); otherwise nil. The pattern
+-- wraps: it usually loops (another pattern next, or the note skipped by q: the held note just ends there).
+function track:thrir_slide_gap(d,ptn)
+  if ptn==nil or ptn.track==nil or ptn.tli==nil or d.start==nil or d.duration==nil then
+    return nil
+  end
+  local n=ptn.tli.pulses
+  if n==nil or n<=0 or d.duration<=0 then
+    return nil
+  end
+  local j=(d.start-1+d.duration)%n+1
+  local slides=false
+  for _,e in ipairs(ptn.track[j] or {}) do
+    if e.m~=nil then
+      local slide=self.v.thrir_slide or 0 -- the instrument's (not this note's overrides)
+      for _,mod in ipairs(e.mods or {}) do
+        if mod[1]=="M" then
+          local sc=schema.shortcode(TYPE_THRIR,"M",mod[2])
+          if sc~=nil then
+            slide=sc[1][2]
+          end
+        end
+      end
+      if slide>0 then
+        slides=true
+      end
+    end
+  end
+  if not slides then
+    return nil
+  end
+  return d.duration+swing_delay(j)-swing_delay(d.start)
+end
+
+-- the notes of one step of a pattern (ptn.track[i]): shortcodes, scale, mute, probability.
+-- ptn: the pattern they're from (nil in a beat repeat), for a look ahead (track:thrir_slide_gap)
+function track:play_step(t,ptn)
+  self.step_ptn=ptn
   for _,d in ipairs(t) do
     -- the note's shortcodes, by letter. They apply to this note only (track:begin_note).
     local mods={}
@@ -1477,6 +1566,8 @@ function track:play_step(t)
         -- A note can have several, as a list.
         mods.m=mods.m or {}
         table.insert(mods.m,tostring(vvv[2]))
+      elseif schema.takes_text(self.v_type,vvv[1]) then
+        mods[vvv[1]]=vvv[2] -- read whole: thrir's M<slide>:<accent> isn't a random range
       else
         mods[vvv[1]]=tli.numdashcomr(vvv[2]) or vvv[2]
       end

@@ -16,7 +16,7 @@ TYPE_DRUM=9
 TYPE_CROW=10
 TYPE_MIDI=11
 TYPE_JF=12
-TYPE_WSYN=13
+TYPE_THRIR=13 -- a TB-303-style mono bass (was wsyn, dropped; old wsyn saves load as it)
 
 OILCAN_NUM_TIMBERS=7
 
@@ -101,6 +101,17 @@ Schema.fields={
   trom_lfo_speed={label="lfo speed",min=0.4,max=50,step=0.1,default=6,exp=true,fmt=function(v) return string.format("%.1f Hz",v) end},
   trom_lfo_shape={label="lfo shape",kind="option",options={"triangle","square"},default=1},
   trom_sh={label="s/h",kind="toggle",default=0},
+  -- thrir (a TB-303-style bass): cutoff is the shared filter field (a note). Per note, M<slide>:<accent>
+  -- turns slide and accent on (M1:1); an accented note gets the accent level. slide on the
+  -- instrument: every note slides.
+  thrir_wave={label="wave",kind="option",options={"saw","square"},default=1},
+  thrir_res={label="resonance",min=0,max=1,step=0.01,default=0.6,fmt=pct},
+  thrir_envmod={label="env mod",min=0,max=1,step=0.01,default=0.5,fmt=pct},
+  thrir_decay={label="decay",min=30,max=3000,step=10,default=300,exp=true,fmt=ms},
+  thrir_accent={label="accent level",min=0,max=1,step=0.01,default=0.5,fmt=pct},
+  thrir_acc={label="accent",kind="toggle",default=0}, -- per note only (M<slide>:1), not on the Instrument screen
+  thrir_slide={label="slide",kind="toggle",default=0},
+  thrir_slidetime={label="slide time",min=10,max=1000,step=1,default=60,exp=true,fmt=ms},
   crow_type={label="outputs",kind="option",options={"1+2","3+4"},default=1},
   crow_gate={label="2nd output",kind="option",options={"envelope","gate"},default=2},
   crow_sustain={label="sustain",min=0,max=10,step=0.1,default=10,fmt=function(v) return string.format("%.1f V",v) end},
@@ -148,9 +159,11 @@ Schema.types={
   [TYPE_CROW]={name="crow",fields={"volume","crow_type","crow_gate","attack","release","crow_sustain","glide","gate_note"},knobs={"crow_sustain","glide","attack","release"}},
   [TYPE_MIDI]={name="midi",fields={"volume","midi_dev","midi_ch","gate_note","midi_cc_enable","midi_cc_number","midi_cc"},knobs={"midi_cc"}},
   [TYPE_JF]={name="jf",fields={"volume"},knobs={}},
-  [TYPE_WSYN]={name="wsyn",fields={"volume"},knobs={}},
+  -- mono; filter: a fairly closed cutoff, so env mod is heard
+  [TYPE_THRIR]={name="thrir",fields={"volume","thrir_wave","filter","thrir_res","thrir_envmod","thrir_decay","thrir_accent","thrir_slide","thrir_slidetime","drive","gate_note","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","thrir_res","thrir_envmod","thrir_decay"},defaults={filter=48}},
 }
-Schema.type_order={TYPE_MXSYNTHS,TYPE_INFINITEPAD,TYPE_ZASSERSBY,TYPE_EINRADDA,TYPE_TROM,TYPE_OILCAN,TYPE_MELODIC,TYPE_MXSAMPLES,TYPE_DRUM,TYPE_CROW,TYPE_MIDI,TYPE_JF,TYPE_WSYN}
+-- the order the Instrument screen cycles through: synths, then samples and percussion, then external
+Schema.type_order={TYPE_MXSYNTHS,TYPE_EINRADDA,TYPE_THRIR,TYPE_ZASSERSBY,TYPE_INFINITEPAD,TYPE_MXSAMPLES,TYPE_OILCAN,TYPE_TROM,TYPE_DRUM,TYPE_MELODIC,TYPE_MIDI,TYPE_CROW,TYPE_JF}
 
 -- what mod 1-4 do in each mx.synths synth (the Instrument screen, knobs, LFO page and help show these
 -- names); false: the synth doesn't use it
@@ -420,9 +433,18 @@ Schema.shortcodes={
     [TYPE_EINRADDA]=function(x) return {{"bend",util.clamp(x,-200,200)/100}} end,
     [TYPE_TROM]=function(x) return {{"bend",util.clamp(x,-200,200)/100}} end,
   },
-  -- M: trom's mode, 1-6 = A-F
+  -- M: trom's mode, 1-6 = A-F; thrir: M<slide>:<accent>, each on above 0 (M1:1, M1 = M1:0, M:1)
   M={
     [TYPE_TROM]=function(x) return {{"trom_mode",util.clamp(math.floor(x),1,6)}} end,
+    [TYPE_THRIR]=function(x)
+      local slide,accent=x,0
+      if type(x)~="number" then
+        local a,b=tostring(x):match("^(%-?[%d%.]*):?(%-?[%d%.]*)$")
+        slide=a~=nil and tonumber(a) or 0
+        accent=b~=nil and tonumber(b) or 0
+      end
+      return {{"thrir_slide",slide>0 and 1 or 0},{"thrir_acc",accent>0 and 1 or 0}}
+    end,
   },
 }
 
@@ -452,6 +474,7 @@ Schema.shortcode_hints={
   ["N.glide"]={range="0-1000 ms"},
   ["T.bend"]={label="tune",range="-200..200",note="cents"},
   ["M.trom_mode"]={range="1-6",note="A-F"},
+  ["M.thrir_slide"]={label="slide:accent",range="0-1:0-1",note="M1:1 both, M1 slide, M0:1 accent"},
 }
 
 -- the instrument shortcodes in the order the help page and the Instrument screen list them
@@ -483,9 +506,16 @@ function Schema.shortcode_letters(t,field)
   return letters_cache[key][field]
 end
 
+-- codes whose value is read whole, as text (thrir's M1:1): not a random list or range
+Schema.text_shortcodes={M={[TYPE_THRIR]=true}}
+function Schema.takes_text(t,letter)
+  local tx=Schema.text_shortcodes[letter]
+  return tx~=nil and tx[t]==true
+end
+
 function Schema.shortcode(t,letter,x)
   local sc=Schema.shortcodes[letter]
-  if sc==nil or type(x)~="number" then
+  if sc==nil or (type(x)~="number" and not (type(x)=="string" and Schema.takes_text(t,letter))) then
     return nil
   end
   local fn=sc[t] or sc.default

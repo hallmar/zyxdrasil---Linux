@@ -49,6 +49,8 @@ viewselect_=include("lib/viewselect")
 installer_=include("lib/installer")
 project_=include("lib/project")
 ggrid_=include("lib/ggrid") -- the grid (16x8): pattern launching, mute, solo, retrig hold, transport
+garc_=include("lib/garc") -- the arc: rings 1-4 are the selected track's knobs 1-4; a press names it
+midifb_=include("lib/midifb") -- MIDI feedback: mapped knob 1-4 params send their live value back
 help_=include("lib/help") -- the help page (hold CTRL+H) of the Pattern, Project and Mixer screens
 help_page=help_:new()
 tracker_=include("lib/tracker")
@@ -117,6 +119,7 @@ function init()
         t:flush_live() -- live values that waited for the rate cap
       end
       recorder:tick() -- the 60 s limit, previews, files being written
+      midifb_.tick() -- MIDI feedback: knob values back to the controller
       bundle_.tick() -- a bundle being zipped or unzipped
       clock.sleep(1/15)
       redraw()
@@ -197,9 +200,12 @@ function init2()
   end} 
   params:add_option("launch_quant","launch quantize",LAUNCH_QUANT_OPTIONS,LAUNCH_QUANT_DEFAULT)
   params:add_option("swing","swing",SWING_OPTIONS,1)
+  params:add_option("midi_feedback","MIDI feedback",{"off","on"},1)
+  params:set_action("midi_feedback",function(v) midifb_.reset() end) -- on: send all of it
   -- on the Project settings page (CTRL+U) only; still saved with the project and PSETs
   params:hide("launch_quant")
   params:hide("swing")
+  params:hide("midi_feedback")
   params:add_binary("debug_log","debug log","toggle",0)
   params:set_action("debug_log",function(v)
     DEBUG=v==1
@@ -361,6 +367,8 @@ if (test == 1) then
 
   -- setup grid
   g_=ggrid_:new()
+  -- setup arc
+  a_=garc_:new()
 
   -- DEBUG DEBUG
   -- params:set("1play",1 )
@@ -1240,6 +1248,9 @@ end
 
 function midi_receive(k,data)
   local msg=midi.to_msg(data)
+  if msg.type=="cc" then
+    midifb_.heard(k,msg.ch or 1,msg.cc,msg.val) -- the controller shows it already
+  end
   local msg_ch=msg.ch or 1
   local note=msg.note
   local d={["duration"]=96,["duration_scaled"]=1.6,["start"]=193,["mods"]={},["note_to_emit"]=note,["m"]=note,}

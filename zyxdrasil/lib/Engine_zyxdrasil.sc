@@ -1142,7 +1142,9 @@ Engine_zyxdrasil : CroneEngine {
                 attack=0.005,decay=0.3,sustain=0.4,release=0.1,pan=0;
             var freq,env,snd,cut,r;
             freq=XLine.kr(lasthz,hz,glide+0.001)*Lag.kr(bend,0.01).midiratio;
-            env=EnvGen.kr(Env.adsr(attack,decay,sustain,release),gate*ToggleFF.kr(1-TDelay.kr(DC.kr(1),duration)),doneAction:2);
+            // open for duration seconds; open from the first sample, or Done fires at once and frees the voice
+            env=EnvGen.kr(Env.adsr(attack,decay,sustain,release),gate*(Sweep.kr<duration));
+            FreeSelf.kr(TDelay.kr(Done.kr(env),0.03)); // after the limiter's lookahead (freed at once: a click)
             snd=(Saw.ar(freq)*Lag.kr(saw,0.01))
                 +(Pulse.ar(freq,Lag.kr(pw,0.01).clip(0.05,0.5))*Lag.kr(pulse,0.01))
                 +(Select.ar(subtype.clip(0,2),[Pulse.ar(freq*0.5,0.5),Pulse.ar(freq*0.25,0.5),Pulse.ar(freq*0.25,0.25)])*Lag.kr(sub,0.01))
@@ -1156,6 +1158,49 @@ Engine_zyxdrasil : CroneEngine {
             snd=snd+(SinOsc.ar(cut)*((r-0.85).max(0)/0.15)*0.3);
             snd=Limiter.ar(snd*env*amp,0.5,0.005);
             snd=snd*EnvGen.ar(Env.new([1,0],[\gate_release.kr(0.1)]),Trig.kr(\gate_done.kr(0)),doneAction:2);
+            snd=Pan2.ar(snd,Lag.kr(pan,0.01));
+            snd=snd*EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing: 20 ms fade
+            snd=snd*Lag.kr(\vol.kr(1),0.02); // live track volume
+            Out.ar(\outtrack.kr(0),snd);
+            Out.ar(\out.kr(0),\compressible.kr(0,0.01)*(1-\sendreverb.kr(0,0.01))*snd);
+            Out.ar(\outsc.kr(0),\compressing.kr(0,0.01)*snd);
+            Out.ar(\outnsc.kr(0),(1-\compressible.kr(0,0.01))*(1-\sendreverb.kr(0,0.01))*snd);
+            Out.ar(\outreverb.kr(0),\sendreverb.kr(0,0.01)*snd);
+            Out.ar(\outflanger.kr(0),\sendflanger.kr(0,0.05)*snd);
+            Out.ar(\outdelay.kr(0),\senddelay.kr(0,0.01)*snd);
+        }).add;
+
+
+        // thrir: a TB-303-style mono bass (lib/track.lua play_fn[TYPE_THRIR]). A saw or square into a
+        // 4-pole ladder filter (MoogFF). The filter envelope starts with the note and decays over decay;
+        // env mod sets how far it opens (up to +60 semitones over cutoff, a note). Like the 303, the
+        // volume holds while the gate is open (a slide chain stays loud) and fades out over 12 ms when
+        // it closes. accent (0/1, the note's) by acclevel (the instrument's, live): louder, the filter
+        // opens further and decays faster.
+        // The voice is freed 30 ms after its envelope ends, so the limiter's lookahead plays out
+        // (freed at once, its last few ms were cut off: a click).
+        // The gate stays open for "duration" seconds after the last
+        // t_hold: a slide (thrir_note_on) sets a new hz, which glides there over slidetime, and t_hold
+        // keeps the gate open for the new note's duration, so neither envelope starts again.
+        SynthDef("thrir",{
+            arg hz=110,slidetime=0.06,amp=1,wave=0,cutoff=48,res=0.6,envmod=0.5,decay=0.3,accent=0,
+                acclevel=0.5,drive=0,duration=1,pan=0,gate=1;
+            var freq,open,env,fenv,acc,dec,snd,cut,r;
+            freq=Lag.kr(hz,slidetime);
+            open=gate*(Sweep.kr(\t_hold.tr(0))<duration);
+            acc=Lag.kr(accent*acclevel,0.005);
+            dec=decay*(1-(acc*0.5));
+            env=EnvGen.ar(Env.asr(0.003,1,0.012),open);
+            FreeSelf.kr(TDelay.kr(Done.kr(env),0.03));
+            fenv=EnvGen.kr(Env.perc(0.002,dec,1,-4));
+            snd=Select.ar(wave.round.clip(0,1),[Saw.ar(freq),Pulse.ar(freq,0.5)])*0.5;
+            cut=(Lag.kr(cutoff,0.01)+(fenv*((Lag.kr(envmod,0.01)*60)+(acc*24)))).clip(12,130).midicps.min(18000);
+            r=Lag.kr(res,0.01);
+            snd=MoogFF.ar(snd,cut,r*3.9)*(1+(r*1.5));
+            snd=SelectX.ar(Lag.kr(drive,0.01),[snd,(snd*8).tanh*0.5]);
+            snd=LeakDC.ar(snd);
+            snd=Limiter.ar(snd*env*amp*(1+(acc*0.8)),0.5,0.005);
+            snd=snd*EnvGen.ar(Env.new([1,0],[\gate_release.kr(0.012)]),Trig.kr(\gate_done.kr(0)),doneAction:2);
             snd=Pan2.ar(snd,Lag.kr(pan,0.01));
             snd=snd*EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing: 20 ms fade
             snd=snd*Lag.kr(\vol.kr(1),0.02); // live track volume
@@ -2453,6 +2498,52 @@ Engine_zyxdrasil : CroneEngine {
                 syns.put(id,syn);
             });
             nons.put(id++note.floor,syn);
+        });
+
+        // thrir (lib/track.lua play_fn[TYPE_THRIR]). Mono: a new note cuts the one before. slide > 0 and
+        // the track's thrir voice still sounding: that voice glides to the new note instead (no new
+        // envelopes), and is now the new note's for engine.note_off. The track holds the note before a
+        // slide until it comes (track:thrir_slide_gap), so the voice is still open then. Its voice is kept under id++"thrir",
+        // so a track that changed type never slides into another type's voice.
+        this.addCommand("thrir_note_on","sffffffffffffffffffffs",{ arg msg;
+            var id=msg[1].asString;
+            var note=msg[2], lastnote=msg[3], db=msg[4], slide=msg[5], slidetime=msg[6], wave=msg[7];
+            var cutoff=msg[8], res=msg[9], envmod=msg[10], decay=msg[11], accent=msg[12], acclevel=msg[13];
+            var drive=msg[14], duration=msg[15], pan=msg[16], compressible=msg[17], compressing=msg[18];
+            var sendReverb=msg[19], sendDelay=msg[20], vol=msg[21];
+            var locked=this.lockSet(msg[22]);
+            var key=id++"thrir";
+            var old=syns.at(key);
+            var syn;
+            if (slide>0 and: { old.notNil } and: { old.isRunning },{
+                old.set(\slidetime,slidetime,\hz,note.midicps,\duration,duration,\t_hold,1,\accent,accent);
+                nons.removeAt(id++lastnote.floor);
+                nons.put(id++note.floor,old);
+            },{
+                if (old.notNil,{
+                    if (old.isRunning,{
+                        old.set("gate_release",0.012);
+                        old.set("gate_done",1);
+                    });
+                });
+                this.lfoTrig(id);
+                syn=Synth.new("thrir",this.withLfo(id,[
+                    hz: note.midicps, slidetime: slidetime, amp: db.dbamp, wave: wave,
+                    cutoff: cutoff, res: res, envmod: envmod, decay: decay, accent: accent, acclevel: acclevel,
+                    drive: drive,
+                    duration: duration, pan: pan,
+                    out: buses.at("busCompressible"), outsc: buses.at("busCompressing"),
+                    outnsc: buses.at("busNotCompressible"), outreverb: buses.at("busReverb"),
+                    outflanger: buses.at("busFlanger"), outdelay: buses.at("busDelay"),
+                    compressible: compressible, compressing: compressing,
+                    sendreverb: sendReverb, senddelay: sendDelay,
+                    outtrack: buses.at("bus"++id), vol: vol,
+                ],locked),syns.at("reverb"),\addBefore);
+                NodeWatcher.register(syn);
+                syns.put(key,syn);
+                this.addVoice(id,syn,locked);
+                nons.put(id++note.floor,syn);
+            });
         });
 
         // trom: one hit. mono release > 0 cuts the hit before (the hardware is one voice).

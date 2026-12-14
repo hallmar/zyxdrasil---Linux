@@ -64,3 +64,26 @@
                  The repeat pads stay while one is held, so letting go of SHIFT doesn't end it.
                  Two pads on one track: the last pressed plays.
                  Lit: dim while the track plays, off when idle, bright while held.
+
+- DONE: arc: rings 1-4 = knobs 1-4 of the selected track (lib/garc.lua). Turn moves the knob
+  (one turn = whole range, from the live value). Press shows what it controls ("T3 K2 cutoff: 1.2 kHz");
+  held, it follows the turning. Ring = live value, 7 to 5 o'clock; dotted ring = the knob does nothing.
+  Check on hardware: TURN (deltas per turn) and whether the arc has push buttons.
+
+- DONE: MIDI feedback (Project settings, CTRL+U; saved with the project; lib/midifb.lua). Knob 1-4 params
+  mapped in PARAMS > MAP send their live value back on the mapping's device/channel/CC: after pattern
+  starts, instrument loads, arc turns, norns edits. Not while the controller itself turns the knob.
+  Mappings with norns's own echo on are skipped. LFOs are not sent (they run in the engine).
+
+- DONE: instrument types reordered (Schema.type_order): mx.synths, einradda, thrir, zassersby, infinite pad,
+  mx.samples, oilcan, trom, drum, melodic, midi, crow, jf. Type numbers unchanged, so projects still load.
+- DONE: thrir (type 13, was wsyn; old wsyn instruments load as thrir): a TB-303-style mono bass. Saw/square
+  into a ladder filter, env mod, decay, accent level, slide, slide time, drive. Per note, like the 303's
+  step switches: M<slide>:<accent>, each 0/1 (M1:1 both, M1 slide, M0:1 accent). Slide glides in from the
+  note before (no new envelopes); accent uses the instrument's accent level. Needs SYSTEM > RESTART.
+- DONE: thrir and einradda clicked at the end of every note (the voice was freed before the limiter's
+  5 ms lookahead had played out): they are freed 30 ms after their envelope ends. Needs SYSTEM > RESTART.
+- DONE: thrir slides, like the 303 (and the Stepper Acid): M1 on a note slides into it from the note
+  before, which is held into it whatever the hold (track:thrir_slide_gap looks ahead in the pattern; not
+  across a rest). The volume holds while a note is held, so a slide chain stays loud; decay is the
+  filter's only (accent shortens it); a note fades out over 12 ms. Needs SYSTEM > RESTART.

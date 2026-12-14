@@ -2,13 +2,14 @@
 -- CTRL+S on the Project screen quick-saves (the first time, this page asks for a name).
 --   UP/DOWN, E2      pick a row (PAGE UP/DOWN: PAGE_ROWS at a time, in the lists too)
 --   ENTER, K3        do it (RIGHT too, on the rows and in the lists)
---   LEFT/RIGHT, E3   change a setting (tempo, launch quantize, swing)
+--   LEFT/RIGHT, E3   change a setting (tempo, launch quantize, swing, MIDI feedback)
 --   SHIFT+LEFT/RIGHT  a bigger step, where a row has one (tempo: 10 BPM)
 --   ESC, K2          back from the name or the list
 -- Rows: quick save (the current project; the first time it asks for a name), save as, load,
 -- make bundle (saves, then zips the project with its samples) and load bundle; then the
--- playback settings: params saved with the project. Launch quantize and swing are kept out of
--- the PARAMS menu; tempo is the norns clock's own (PARAMS > CLOCK has it too).
+-- playback settings and MIDI feedback (lib/midifb.lua): params saved with the project. Launch
+-- quantize, swing and MIDI feedback are kept out of the PARAMS menu; tempo is the norns clock's
+-- own (PARAMS > CLOCK has it too).
 -- Saving and loading are in lib/projectfile.lua, bundles in lib/bundle.lua.
 local projectmenu={}
 
@@ -24,6 +25,8 @@ local ROWS={
   {param="clock_tempo",label="tempo",big=10,unit=" bpm"},
   {param="launch_quant",label="launch quantize"},
   {param="swing",label="swing"},
+  {heading="controllers"},
+  {param="midi_feedback",label="MIDI feedback"},
 }
 projectmenu.ROWS=ROWS
 local VISIBLE=6

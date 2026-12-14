@@ -171,7 +171,7 @@ function TLI:init()
           if n~=nil then
             if i==1 then
               num={n,n}
-            elseif i==2 then
+            elseif i==2 and num~=nil then
               num[2]=n
             end
           end

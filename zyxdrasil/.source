@@ -1,5 +1,5 @@
 # what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
 # linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
-commit 171d992f9a925bb38b345a39f4329525a0005097
-date 2026-12-12T22:47:33+00:00
-subject add tempo
+commit 2714e3643cbe405b0847187f438118dc71a75208
+date 2026-12-13T21:25:47+00:00
+subject prevent users from being able to navigate above Dust folder

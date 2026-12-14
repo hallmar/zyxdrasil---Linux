@@ -59,8 +59,22 @@ function ViewSelect:init()
   self:regen(_path.audio)
 end
 
+-- the picker never leaves the dust folder: its top
+function ViewSelect:root()
+  return self.normalize_path(_path.dust or "/home/we/dust/")
+end
+
+-- path (normalized) is the dust folder or inside it (whole folder names: not ".../dustbin")
+function ViewSelect:inside_root(path)
+  local root=self:root()
+  return path==root or path:sub(1,#root+1)==root.."/"
+end
+
 function ViewSelect:regen(path)
   path=self.normalize_path(path)
+  if not self:inside_root(path) then
+    path=self:root()
+  end
   if self.current_folder~=nil then
     self.cache[self.current_folder]={}
     self.cache[self.current_folder].current_folder=self.current_folder
@@ -105,8 +119,12 @@ function ViewSelect:project_entry()
   table.insert(self.ls,1,{dir,"project samples/","project"})
 end
 
--- up one folder; from the top of the project's samples, back to the audio folder
+-- up one folder; from the top of the project's samples, back to the audio folder. Not above dust.
 function ViewSelect:go_up()
+  if self.normalize_path(self.current_folder)==self:root() then
+    show_message("top folder")
+    do return end
+  end
   local name=projectfile_~=nil and projectfile_.current or nil
   if name~=nil and self.normalize_path(self.current_folder)==self.normalize_path(projectfile_.samples_dir(name)) then
     self:regen(_path.audio)
