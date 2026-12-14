@@ -1,0 +1,17 @@
+# lines linux/check-provenance.py accepts although Verdandi has them too: everyday idioms,
+# written here independently. one line each: the line, two spaces, "#", why. a line added
+# here must be looked at first: a run of several lines is never a coincidence.
+#!/usr/bin/env python3  # the usual first line of a Python script
+REPO="$(cd "$(dirname "$0")/.." && pwd)"  # the usual way for a script to find its repository
+while IFS= read -r line || [ -n "$line" ]; do  # the usual way to read a file line by line in bash
+static double now_s(void) {  # a helper's name: the time in seconds
+static int process(jack_nframes_t n, void *arg) {  # JACK's process callback, as JACK's own examples write it
+memset(&a, 0, sizeof a);  # zeroing a struct
+signal(SIGPIPE, SIG_IGN);  # ignoring SIGPIPE, as every socket program does
+DIR *d = opendir(dir);  # opening a folder
+while ((e = readdir(d)) != NULL) {  # reading a folder
+if (e->d_name[0] == '.') {  # skipping hidden files
+m.pos = util.clamp(m.pos + delta, 1, #ROWS)  # a norns menu's E2, as norns' own pages do it
+for i, row in ipairs(ROWS) do  # a loop over a table
+screen.text(row)  # drawing a row on the screen
+for line in f:lines() do  # reading a file line by line in Lua
