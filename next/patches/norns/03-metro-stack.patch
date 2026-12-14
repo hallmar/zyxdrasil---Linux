@@ -1,0 +1,22 @@
+metro threads get a stack they can start with.
+
+metro.cc gives each metro thread PTHREAD_STACK_MIN (16 KiB on x86_64). glibc takes the
+thread's TLS out of that, pthread_create fails with EINVAL on a PC, and no metro runs.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+next/linux/build.sh to its copy, with patch -p1.
+
+diff --git a/matron/src/metro.cc b/matron/src/metro.cc
+--- a/matron/src/metro.cc
++++ b/matron/src/metro.cc
+@@ -138,7 +138,9 @@ void metro_init(struct metro *t, uint64_t nsec, int count) {
+     }
+ 
+     // set other thread attributes here...
+-    res = pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN);
++    // PTHREAD_STACK_MIN is 16 KiB on a PC, and glibc takes the thread's TLS out of it:
++    // pthread_create then fails (EINVAL) and the metro never runs. 64 KiB more is plenty
++    res = pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN + 64 * 1024);
+     if (res != 0) {
+         metro_handle_error(res, "pthread_attr_init");
+         return;

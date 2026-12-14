@@ -15,3 +15,13 @@ m.pos = util.clamp(m.pos + delta, 1, #ROWS)  # a norns menu's E2, as norns' own 
 for i, row in ipairs(ROWS) do  # a loop over a table
 screen.text(row)  # drawing a row on the screen
 for line in f:lines() do  # reading a file line by line in Lua
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"  # the shell idiom for "the folder two levels up from this script"
+export JACK_NO_START_SERVER=1  # JACK's own setting, by its name
+postInlineWarnings: false  # a key of SuperCollider's sclang_conf.yaml, as SuperCollider writes it
+void ssd1322_update(cairo_surface_t *surface, bool should_translate_color) {  # norns' own declaration (hardware/screen/ssd1322.h), defined
+(void)should_translate_color;  # marks norns' parameter as unused
+ev->enc.delta = delta;  # norns' event field (event_types.h), filled as its own input code does
+pthread_t thread;  # a thread variable
+struct timespec now;  # the declaration clock_gettime needs
+FILE *f = fopen(path, "w");  # opening a file for writing, in C
+trap 'rm -rf "$T"' EXIT  # the shell idiom for removing a temporary folder when the script ends

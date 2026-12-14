@@ -1,0 +1,258 @@
+#!/bin/bash
+# next/linux/zyxdrasil.sh: starts Zyxdrasil, built on upstream norns (next/linux/build.sh).
+#
+#   next/linux/zyxdrasil.sh [--terminal]
+#     --terminal: norns' Lua prompt and log in this terminal (otherwise ~/zyxdrasil/norns.log)
+#
+# What runs: norns (matron, which runs Zyxdrasil's Lua, and crone, norns' audio mixer and
+# softcut) and SuperCollider (sclang, which starts scsynth, Zyxdrasil's engine). Their
+# sound goes through PipeWire, as any other program's on the desktop. Closing the window,
+# SLEEP or ctrl-c stops all of it; RESTART starts norns and SuperCollider again.
+#
+# Zyxdrasil's home is ~/zyxdrasil (or $ZYXDRASIL_HOME). norns and SuperCollider run with
+# it as their HOME, laid out as a norns' /home/we:
+#   norns                a link to the built norns (build-new/norns: Lua, SuperCollider
+#                        classes, fonts)
+#   dust/code/zyxdrasil  a link to the Zyxdrasil this app comes with (build-new/zyxdrasil)
+#   dust/audio, dust/data  your samples, projects and settings
+#   matronrc.lua         norns' devices: the window (written at every start)
+#   norns.log, sclang.log  the logs; the run before's as norns.log.1, sclang.log.1
+# Zyxdrasil names /home/we in places: next/src/home_we maps it to this home.
+
+set -u
+
+IN_TERMINAL=0
+case "${1:-}" in
+    --terminal) IN_TERMINAL=1 ;;
+    "") ;;
+    *)
+        echo "usage: $0 [--terminal]" >&2
+        exit 2
+        ;;
+esac
+
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+BUILD="$REPO/build-new"
+NORNS_BIN="$BUILD/waf/next/norns"
+HOME_WE_LIB="$BUILD/waf/next/libzyxdrasil-home-we.so"
+NORNS_TREE="$BUILD/norns"
+SCRIPT="$BUILD/zyxdrasil"
+
+say() { echo "zyxdrasil: $*"; }
+fail() {
+    say "$*" >&2
+    exit 1
+}
+
+for f in "$NORNS_BIN" "$HOME_WE_LIB" "$NORNS_TREE/lua/core/norns.lua" "$SCRIPT/zyxdrasil.lua"; do
+    [ -e "$f" ] || fail "not built ($f is missing): run next/linux/build.sh"
+done
+command -v sclang >/dev/null || fail "no SuperCollider: sudo apt install supercollider-language supercollider-server"
+
+ZHOME="${ZYXDRASIL_HOME:-$HOME/zyxdrasil}"
+mkdir -p "$ZHOME" || fail "can't make $ZHOME"
+ZHOME="$(cd "$ZHOME" && pwd -P)"
+
+# one Zyxdrasil at a time (the current tree's too: its norns is also called "norns")
+exec 9>"$ZHOME/.lock"
+if ! flock -n 9 || pgrep -u "$(id -u)" -x norns >/dev/null; then
+    fail "Zyxdrasil is running already"
+fi
+
+#### the home
+
+# a link pointing at `target`, unless something that isn't a link is in the way
+link() {
+    local target="$1" name="$2"
+    if [ -L "$name" ]; then
+        [ "$(readlink "$name")" = "$target" ] || ln -sfn "$target" "$name"
+    elif [ -e "$name" ]; then
+        fail "$name is in the way (not a link): move it elsewhere"
+    else
+        ln -s "$target" "$name"
+    fi
+}
+
+cd "$ZHOME"
+mkdir -p dust/code dust/audio/tape dust/data
+link "$NORNS_TREE" norns
+link "$SCRIPT" dust/code/zyxdrasil
+# the norns release this is: scripts can ask for it (norns.version)
+cp "$NORNS_TREE/update/version.txt" version.txt
+
+# norns' devices. input:sdl only where the norns has it (the current tree's doesn't)
+cat > "$ZHOME/matronrc.lua" <<'END'
+-- Zyxdrasil's window (written by the launcher at every start): the screen, each pixel 6x6
+-- to start, and the computer's keyboard. next/src/window
+_boot.add_io('screen:sdl', {scale = 6})
+pcall(_boot.add_io, 'input:sdl', {})
+END
+
+# SuperCollider's class folders: norns' and the scripts' (as norns-config.sc sets them up)
+mkdir -p .config/SuperCollider .local/share/SuperCollider/Extensions
+cat > .config/SuperCollider/sclang_conf.yaml <<EOF
+includePaths:
+    - "$ZHOME/norns/sc/core"
+    - "$ZHOME/norns/sc/engines"
+    - "$ZHOME/dust"
+excludePaths:
+    []
+postInlineWarnings: false
+EOF
+
+#### sound: PipeWire, through its JACK library
+
+AUDIO_RATE=48000
+AUDIO_PERIOD=256
+if [ -f audio.conf ]; then
+    while IFS='=' read -r key value; do
+        case "$key=$value" in
+            rate=44100 | rate=48000 | rate=88200 | rate=96000) AUDIO_RATE="$value" ;;
+            period=64 | period=128 | period=256 | period=512 | period=1024) AUDIO_PERIOD="$value" ;;
+        esac
+    done < audio.conf
+fi
+
+PW_JACK=""
+for d in "/usr/lib/$(uname -m)-linux-gnu/pipewire-0.3/jack" /usr/lib64/pipewire-0.3/jack /usr/lib/pipewire-0.3/jack; do
+    if [ -e "$d/libjack.so.0" ]; then
+        PW_JACK="$d"
+        break
+    fi
+done
+[ -n "$PW_JACK" ] || fail "no PipeWire JACK library: sudo apt install pipewire-jack"
+export LD_LIBRARY_PATH="$PW_JACK${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# the desktop's default output and input as system:playback_N / system:capture_N, the
+# names norns connects to; the buffer and rate from SYSTEM > AUDIO (audio.conf)
+export PIPEWIRE_PROPS="{ jack.default-as-system = true }"
+export PIPEWIRE_QUANTUM="$AUDIO_PERIOD/$AUDIO_RATE"
+export JACK_NO_START_SERVER=1
+jack_lsp >/dev/null 2>&1 || fail "PipeWire doesn't answer (is it running? systemctl --user status pipewire)"
+say "sound through PipeWire, $AUDIO_RATE Hz, buffer $AUDIO_PERIOD"
+
+#### what norns and SuperCollider run with
+
+export HOME="$ZHOME"
+export ZYXDRASIL_HOME_WE="$ZHOME"
+# sclang without a display of its own (no help browser or plot windows)
+export QT_QPA_PLATFORM=offscreen
+# the window's name for the desktop (the .desktop file's StartupWMClass)
+export SDL_VIDEO_X11_WMCLASS=zyxdrasil SDL_VIDEO_WAYLAND_WMCLASS=zyxdrasil
+# /home/we in the programs norns and SuperCollider start, not in the launcher's own
+PRELOAD="$HOME_WE_LIB${LD_PRELOAD:+:$LD_PRELOAD}"
+
+#### running
+
+NORNS_JOB=""
+SCLANG_PID=""
+
+new_log() {
+    [ -f "$1" ] && mv -f "$1" "$1.1"
+    : > "$1"
+}
+
+start_norns() {
+    # the computer's input starts off unless it was left on (the window's input switch),
+    # so a laptop's speakers can't howl into its microphone
+    if [ -f .mic-on ]; then unset NORNS_INPUT_OFF; else export NORNS_INPUT_OFF=1; fi
+    rm -f .zyxdrasil-restart
+    if [ $IN_TERMINAL -eq 1 ]; then
+        # a background job's input is /dev/null unless it is given another: this terminal
+        LD_PRELOAD="$PRELOAD" "$NORNS_BIN" <&0 &
+    else
+        new_log norns.log
+        LD_PRELOAD="$PRELOAD" "$NORNS_BIN" < /dev/null >> norns.log 2>&1 &
+    fi
+    NORNS_JOB=$!
+}
+
+# crone's ports are there: norns' audio is up, SuperCollider can connect to it
+crone_up() {
+    jack_lsp 2>/dev/null | grep -qx 'crone:input_1'
+}
+
+start_sclang() {
+    local n=0
+    until crone_up; do
+        n=$((n + 1))
+        if [ $n -gt 100 ] || ! kill -0 "$NORNS_JOB" 2>/dev/null; then
+            say "norns' audio did not start (norns.log), SuperCollider not started"
+            return
+        fi
+        sleep 0.1
+    done
+    new_log sclang.log
+    # a session of its own, so that stopping it stops scsynth too
+    LD_PRELOAD="$PRELOAD" setsid sclang -D < /dev/null >> sclang.log 2>&1 &
+    SCLANG_PID=$!
+}
+
+stop_sclang() {
+    [ -n "$SCLANG_PID" ] || return 0
+    kill -TERM -- "-$SCLANG_PID" 2>/dev/null
+    local n=0
+    while kill -0 -- "-$SCLANG_PID" 2>/dev/null && [ $n -lt 30 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    kill -KILL -- "-$SCLANG_PID" 2>/dev/null
+    SCLANG_PID=""
+}
+
+stop_norns() {
+    [ -n "$NORNS_JOB" ] || return 0
+    kill -TERM "$NORNS_JOB" 2>/dev/null
+    local n=0
+    while kill -0 "$NORNS_JOB" 2>/dev/null && [ $n -lt 30 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    kill -KILL "$NORNS_JOB" 2>/dev/null
+    wait "$NORNS_JOB" 2>/dev/null
+    NORNS_JOB=""
+}
+
+# Zyxdrasil's own programs (oscnotify, osccpu, oscconnect, aubiogo), started in the
+# background by the script: they live in its folder, and nothing else does
+stop_helpers() {
+    local dir p exe
+    dir="$(cd "$SCRIPT" 2>/dev/null && pwd -P)"
+    # no folder, nothing to stop (an empty one would match every program)
+    [ -n "$dir" ] && [ "$dir" != / ] || return 0
+    for p in /proc/[0-9]*; do
+        exe="$(readlink "$p/exe" 2>/dev/null)" || continue
+        case "$exe" in "$dir"/*) kill -TERM "${p#/proc/}" 2>/dev/null ;; esac
+    done
+}
+
+stop_all() {
+    trap '' INT TERM
+    stop_helpers
+    stop_sclang
+    stop_norns
+}
+trap stop_all EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+start_norns
+start_sclang
+[ $IN_TERMINAL -eq 1 ] || say "running (log: $ZHOME/norns.log). Close the window to stop."
+
+while :; do
+    wait "$NORNS_JOB"
+    [ -f .zyxdrasil-restart ] || break
+    say "restarting"
+    stop_helpers
+    stop_sclang
+    NORNS_JOB=""
+    # crone's ports go with norns
+    n=0
+    while crone_up && [ $n -lt 30 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    start_norns
+    start_sclang
+done
+NORNS_JOB=""

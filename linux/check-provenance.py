@@ -13,6 +13,10 @@ trivial lines (braces, "end", "return", includes of a header, ...) don't count.
   --allow     a file of accepted coincidences, default linux/provenance-allow.txt: one
               line per entry, "<line without whitespace>  # why"
   --quiet     only the summary
+  --lines     each matching line too, with its line number
+
+A patch (.patch, .diff) is checked on the lines it adds, without their "+": the others
+are norns' own.
 
 Exit status 1 when a checked file has Verdandi's own lines, so CI can run it.
 Verdandi at 420b55c499c3b8abc69b8e0acbeff0b8e0119aa1 (its main branch, as Skuld forked it).
@@ -80,6 +84,7 @@ def main():
     ap.add_argument("--norns", default=os.path.join(REPO, "third-party", "norns"))
     ap.add_argument("--allow", default=os.path.join(REPO, "linux", "provenance-allow.txt"))
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--lines", action="store_true")
     ap.add_argument("paths", nargs="*")
     a = ap.parse_args()
 
@@ -108,21 +113,28 @@ def main():
         lines = text_lines(p)
         if not lines:
             continue
-        hits, run, longest = 0, 0, 0
-        for line in lines:
+        if p.endswith((".patch", ".diff")):
+            # only what the patch adds; the rest is the file as norns has it
+            lines = [l[1:] if l.startswith("+") and not l.startswith("+++") else "" for l in lines]
+        hits, run, longest, found = 0, 0, 0, []
+        for i, line in enumerate(lines, 1):
             if norm(line) in verdandi_own:
                 hits += 1
                 run += 1
                 longest = max(longest, run)
+                found.append((i, line.strip()))
             else:
                 run = 0
         if hits:
             total += hits
-            bad.append((os.path.relpath(p, REPO), hits, len(lines), longest))
+            bad.append((os.path.relpath(p, REPO), hits, len(lines), longest, found))
     bad.sort(key=lambda b: -b[1])
     if not a.quiet:
-        for name, hits, n, longest in bad:
+        for name, hits, n, longest, found in bad:
             print(f"{hits:6d} of {n:5d} lines  (longest run {longest:3d})  {name}")
+            if a.lines:
+                for i, line in found:
+                    print(f"         {i:5d}: {line}")
     print(f"check-provenance: {len(files)} files checked, {len(bad)} with Verdandi's own lines, "
           f"{total} lines in all ({len(verdandi_own)} lines are Verdandi's own)")
     return 1 if bad else 0

@@ -45,3 +45,6 @@ dist/
 # linux build tools (linux/setup-deps.sh)
 /deps/
 __pycache__/
+
+# the rebuild on upstream norns (next/linux/build.sh)
+/build-new/

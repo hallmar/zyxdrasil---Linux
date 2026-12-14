@@ -1,0 +1,130 @@
+crone and a computer's sound card, through PipeWire.
+
+On a norns crone connects its two inputs and outputs to the first two physical ports, and
+stops (an exception) when one won't connect. A computer can have a one-channel microphone,
+no input at all, or MIDI ports that PipeWire lists as physical. Now:
+- only audio ports, the "system" ones first (PipeWire's default devices);
+- a one-channel device takes both channels;
+- a port that won't connect is reported, and crone runs on;
+- with NORNS_INPUT_OFF set (the launcher sets it unless the input was left on), the input
+  is not connected at the start, so a laptop's speakers can't howl into its microphone.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+next/linux/build.sh to its copy, with patch -p1.
+
+diff --git a/crone/src/Client.h b/crone/src/Client.h
+--- a/crone/src/Client.h
++++ b/crone/src/Client.h
+@@ -17,6 +17,7 @@
+ #include <iostream>
+ #include <string>
+ 
++#include <cerrno>
+ #include <jack/jack.h>
+ #include <sstream>
+ 
+@@ -157,45 +158,50 @@ class Client {
+         jack_deactivate(client);
+     }
+ 
+-    void connectAdcPorts() {
+-        const char **ports = jack_get_ports(client, nullptr, nullptr,
+-                                            JackPortIsPhysical | JackPortIsOutput);
+-
++    // the computer's sound card, as JACK lists it: its audio ports only (PipeWire also lists
++    // MIDI ports as physical), the "system" ones first. nullptr when there is none
++    const char **soundCardPorts(unsigned long direction) {
++        const char **ports = jack_get_ports(client, "^system:", JACK_DEFAULT_AUDIO_TYPE,
++                                            JackPortIsPhysical | direction);
+         if (ports == nullptr) {
+-            throw std::runtime_error("no ADC ports found");
++            ports = jack_get_ports(client, nullptr, JACK_DEFAULT_AUDIO_TYPE,
++                                   JackPortIsPhysical | direction);
+         }
++        return ports;
++    }
+ 
+-        for (int i = 0; i < NumIns; ++i) {
+-            if (i > 1) {
+-                break;
+-            }
+-            if (jack_connect(client, ports[i], jack_port_name(inPort[i]))) {
+-
+-                std::cerr << "failed to connect input port " << i << std::endl;
+-                throw std::runtime_error("connectAdcPorts() failed");
++    // connects norns' first two channels with the sound card's: on a computer it may have one
++    // channel (a laptop's microphone), which then takes both, or none at all. a port that
++    // won't connect is reported, and norns runs on without it
++    void connectSoundCard(unsigned long direction, jack_port_t **own, const char *what) {
++        const char **ports = soundCardPorts(direction);
++        if (ports == nullptr || ports[0] == nullptr) {
++            std::cerr << "crone: no sound card " << what << std::endl;
++            free(ports);
++            return;
++        }
++        int count = 0;
++        for (const char **p = ports; *p != nullptr; ++p) {
++            ++count;
++        }
++        for (int i = 0; i < 2; ++i) {
++            const char *card = ports[i < count ? i : count - 1];
++            int err = direction == JackPortIsOutput
++                          ? jack_connect(client, card, jack_port_name(own[i]))
++                          : jack_connect(client, jack_port_name(own[i]), card);
++            if (err != 0 && err != EEXIST) {
++                std::cerr << "crone: " << what << " " << (i + 1) << " not connected to " << card << std::endl;
+             }
+         }
+         free(ports);
+     }
+ 
+-    void connectDacPorts() {
+-        const char **ports = jack_get_ports(client, nullptr, nullptr,
+-                                            JackPortIsPhysical | JackPortIsInput);
+-
+-        if (ports == nullptr) {
+-            throw std::runtime_error("no DAC ports found");
+-        }
++    void connectAdcPorts() {
++        connectSoundCard(JackPortIsOutput, inPort.data(), "input");
++    }
+ 
+-        for (int i = 0; i < NumOuts; ++i) {
+-            if (i > 1) {
+-                break;
+-            }
+-            if (jack_connect(client, jack_port_name(outPort[i]), ports[i])) {
+-                std::cerr << "failed to connect output port " << i << std::endl;
+-                throw std::runtime_error("failed to connect output port");
+-            }
+-        }
+-        free(ports);
++    void connectDacPorts() {
++        connectSoundCard(JackPortIsInput, outPort.data(), "output");
+     }
+ 
+     //---- getters
+diff --git a/crone/src/main.cpp b/crone/src/main.cpp
+--- a/crone/src/main.cpp
++++ b/crone/src/main.cpp
+@@ -3,6 +3,7 @@
+ //
+ 
+ #include <chrono>
++#include <cstdlib>
+ #include <iostream>
+ #include <memory>
+ #include <thread>
+@@ -53,7 +54,11 @@ int crone_main() {
+     sc->start();
+ 
+     cout << "connecting ports... " << endl;
+-    m->connectAdcPorts();
++    // NORNS_INPUT_OFF (the launcher, unless the input was left on): the sound card's input
++    // stays unplugged, so a laptop's speakers can't howl into its own microphone at start
++    if (std::getenv("NORNS_INPUT_OFF") == nullptr) {
++        m->connectAdcPorts();
++    }
+     m->connectDacPorts();
+     m->connect<2, 2>(sc.get(), MixerClient::SinkCut, SoftcutClient::SourceAdc);
+     sc->connect<6, 6>(m.get(), 0, MixerClient::SourceCut);

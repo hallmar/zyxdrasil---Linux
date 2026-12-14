@@ -1,0 +1,72 @@
+A device with no name doesn't crash matron.
+
+get_device_name did strdup(NULL) for a device with no "product" anywhere up its udev
+chain (a Bluetooth speaker's media keys, virtual and built-in input devices): matron
+crashed when one was plugged in. The name now falls back to "name", then "unknown
+device". get_alsa_midi_node checks the subsystem and the folder, and closes the folder.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+next/linux/build.sh to its copy, with patch -p1.
+
+diff --git a/matron/src/device/device_monitor.cc b/matron/src/device/device_monitor.cc
+--- a/matron/src/device/device_monitor.cc
++++ b/matron/src/device/device_monitor.cc
+@@ -327,37 +327,45 @@ const char *get_alsa_midi_node(struct udev_device *dev) {
+ 
+     subsys = udev_device_get_subsystem(dev);
+ 
+-    if (strcmp(subsys, "sound") == 0) {
++    if (subsys != NULL && strcmp(subsys, "sound") == 0) {
+         syspath = udev_device_get_syspath(dev);
+-        sysdir = opendir(syspath);
++        // a device gone again before this runs has no folder
++        sysdir = syspath != NULL ? opendir(syspath) : NULL;
++        if (sysdir == NULL) {
++            return NULL;
++        }
+ 
+         while ((sysdir_ent = readdir(sysdir)) != NULL) {
+             if (sscanf(sysdir_ent->d_name, "midiC%uD%u", &alsa_card, &alsa_dev) == 2) {
++                free(result);
++                result = NULL;
+                 if (asprintf(&result, "/dev/snd/%s", sysdir_ent->d_name) < 0) {
+                     fprintf(stderr, "dev_monitor: failed to create alsa device path for %s\n", sysdir_ent->d_name);
++                    closedir(sysdir);
+                     return NULL;
+                 }
+             }
+         }
++        closedir(sysdir);
+     }
+ 
+     return result;
+ }
+ 
+ char *get_device_name(struct udev_device *dev) {
+-    char *current_name = NULL;
+-    struct udev_device *current_dev = dev;
+-
+-    while (current_name == NULL) {
+-        current_name = (char *)udev_device_get_sysattr_value(current_dev, "product");
+-        current_dev = udev_device_get_parent(current_dev);
+-
+-        if (current_dev == NULL) {
+-            break;
++    // "product" (usb) on the device or a parent, else "name" (input devices with no usb
++    // parent: bluetooth, e.g. a speaker's AVRCP keys, virtual and built-in ones). a device
++    // with neither gets a placeholder: strdup(NULL) crashed matron when one was plugged in
++    static const char *attrs[] = {"product", "name"};
++    for (size_t a = 0; a < sizeof attrs / sizeof attrs[0]; a++) {
++        for (struct udev_device *d = dev; d != NULL; d = udev_device_get_parent(d)) {
++            const char *v = udev_device_get_sysattr_value(d, attrs[a]);
++            if (v != NULL) {
++                return strdup(v);
++            }
+         }
+     }
+-
+-    return strdup(current_name);
++    return strdup("unknown device");
+ }
+ 
+ int is_dev_monome_grid(struct udev_device *dev) {

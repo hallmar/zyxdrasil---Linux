@@ -1,0 +1,59 @@
+norns quits cleanly (SLEEP, the window's close button).
+
+On a norns SLEEP powers the device off, and norns never quits by itself. Here it does,
+and its way out had three faults:
+- matron_cleanup ended with exit(0), so norns/main.cpp never stopped crone (its JACK
+  clients) or the sidecar;
+- that exit(0) ran matron_cleanup a second time (it is an atexit function too), which
+  freed the OSC server's Avahi announcement twice: Avahi's compatibility library aborts;
+- C++'s static destructors then destroy crone's disk worker (BufDiskWorker) under its
+  thread, which is never stopped: norns hangs.
+Now matron_cleanup runs once and returns, crone and the sidecar are stopped, and norns
+ends with _exit after flushing its output.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+next/linux/build.sh to its copy, with patch -p1.
+
+diff --git a/matron/src/main.cc b/matron/src/main.cc
+--- a/matron/src/main.cc
++++ b/matron/src/main.cc
+@@ -40,6 +40,14 @@
+ void print_version(void);
+ 
+ void matron_cleanup(void) {
++    // once: norns/main.cpp calls this when the event loop ends, and it is an atexit function
++    // too. a second pass frees everything twice, and avahi's compatibility library aborts
++    // norns on it. (it called exit(0) itself, and norns/main.cpp never got to crone)
++    static bool cleaned_up = false;
++    if (cleaned_up) {
++        return;
++    }
++    cleaned_up = true;
+     dev_monitor_deinit();
+     osc_deinit();
+     o_deinit();
+@@ -53,7 +61,6 @@ void matron_cleanup(void) {
+     ssd1322_deinit();
+     screen_results_deinit();
+     fprintf(stderr, "matron shutdown complete\n");
+-    exit(0);
+ }
+ 
+ int matron_main(int argc, char **argv) {
+diff --git a/norns/main.cpp b/norns/main.cpp
+--- a/norns/main.cpp
++++ b/norns/main.cpp
+@@ -65,6 +65,12 @@ int main(int argc, char **argv) {
+         matron_cleanup();
+         crone_cleanup();
+         sidecar_client_cleanup();
++
++        // end here, without C++'s static destructors: crone's disk worker
++        // (crone/src/BufDiskWorker) is a static thread that is never stopped, and destroying
++        // its condition variable under it hangs norns (or std::thread's aborts it)
++        fflush(NULL);
++        _exit(0);
+     }
+     return 0;
+ }
+\ No newline at end of file

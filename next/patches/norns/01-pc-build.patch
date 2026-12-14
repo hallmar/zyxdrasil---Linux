@@ -1,0 +1,44 @@
+Builds with a PC's compiler (GCC 13, Ubuntu 24.04).
+
+- crone/src/BufDiskWorker.h uses std::string without including <string>; GCC 13's
+  headers no longer bring it in by the way.
+- crone/src/Client.h named its JACK ports with os.str().c_str(): a pointer into a string
+  that is gone by the next line. The name is now used while the string is still there.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+next/linux/build.sh to its copy, with patch -p1.
+
+diff --git a/crone/src/BufDiskWorker.h b/crone/src/BufDiskWorker.h
+--- a/crone/src/BufDiskWorker.h
++++ b/crone/src/BufDiskWorker.h
+@@ -21,6 +21,7 @@
+ #include <memory>
+ #include <mutex>
+ #include <queue>
++#include <string>
+ #include <thread>
+ 
+ namespace crone {
+diff --git a/crone/src/Client.h b/crone/src/Client.h
+--- a/crone/src/Client.h
++++ b/crone/src/Client.h
+@@ -115,8 +115,7 @@ class Client {
+         for (int i = 0; i < NumIns; ++i) {
+             std::ostringstream os;
+             os << "input_" << (i + 1);
+-            const char *name = os.str().c_str();
+-            inPort[i] = jack_port_register(client, name,
++            inPort[i] = jack_port_register(client, os.str().c_str(),
+                                            JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput, 0);
+             if (inPort[i] == nullptr) {
+                 throw std::runtime_error("no inputs available");
+@@ -126,8 +125,7 @@ class Client {
+         for (int i = 0; i < NumOuts; ++i) {
+             std::ostringstream os;
+             os << "output_" << (i + 1);
+-            const char *name = os.str().c_str();
+-            outPort[i] = jack_port_register(client, name,
++            outPort[i] = jack_port_register(client, os.str().c_str(),
+                                             JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput, 0);
+             if (outPort[i] == nullptr) {
+                 os << " failed to connect";

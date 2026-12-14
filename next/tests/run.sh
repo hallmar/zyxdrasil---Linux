@@ -1,0 +1,107 @@
+#!/bin/bash
+# the new tree's tests (next/). run from anywhere, after next/linux/build.sh:
+#   next/tests/run.sh [--no-build] [--verdandi <verdandi checkout>]
+# --no-build: only what needs no build (CI). with --verdandi (or VERDANDI set) the
+# provenance check runs too.
+# needs: a C compiler, pkg-config, libsdl2-dev, lua5.3, patch, git
+
+set -u
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$REPO"
+VERDANDI="${VERDANDI:-}"
+NO_BUILD=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --no-build) NO_BUILD=1 ;;
+    --verdandi) VERDANDI="${2:?--verdandi needs a folder}"; shift ;;
+    *) echo "usage: $0 [--no-build] [--verdandi <checkout>]" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+OUT="$REPO/build-new"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+fails=0
+run() { # name, command...
+    local name="$1"
+    shift
+    if "$@" >"$T/out" 2>&1; then
+        echo "ok    $name"
+    else
+        echo "FAIL  $name"
+        sed 's/^/      /' "$T/out"
+        fails=$((fails + 1))
+    fi
+}
+
+# norns stays as monome published it: every change is a patch in next/patches/norns
+pristine() {
+    local s
+    s="$(git -C third-party/norns status --porcelain --ignore-submodules=none)"
+    [ -z "$s" ] || { echo "third-party/norns has changes:"; echo "$s"; return 1; }
+    [ "$(git -C third-party/norns describe --tags --exact-match 2>/dev/null)" = v3.0.2 ] ||
+        { echo "third-party/norns is not at v3.0.2"; return 1; }
+}
+run "norns untouched, at v3.0.2" pristine
+
+# each patch applies exactly (no fuzz, no offset guessing) on norns, in order
+patches() {
+    mkdir "$T/norns"
+    cp -a third-party/norns/{matron,crone,lua,sc,norns} "$T/norns/"
+    local p
+    for p in next/patches/norns/*.patch; do
+        patch -d "$T/norns" -p1 --forward --batch --fuzz=0 --quiet <"$p" ||
+            { echo "does not apply exactly: $p"; return 1; }
+    done
+    find "$T/norns" \( -name '*.rej' -o -name '*.orig' \) | grep . && return 1
+    return 0
+}
+run "patches apply exactly" patches
+
+# each patch says why it is there
+headers() {
+    local p
+    for p in next/patches/norns/*.patch; do
+        grep -q "Zyxdrasil for Linux, patch to monome/norns v3.0.2" "$p" || { echo "no header: $p"; return 1; }
+    done
+}
+run "patches have their header" headers
+
+run "keymap" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I next/src/window \$(pkg-config --cflags sdl2) \
+    next/tests/keymap_test.c next/src/window/keymap.c -o '$T/keymap' && '$T/keymap'"
+
+# on the copy the patches test made
+run "only zyxdrasil" sh -c "cd '$T/norns' && lua5.3 '$REPO/next/tests/only_zyxdrasil_test.lua'"
+
+if [ $NO_BUILD -eq 1 ]; then
+    echo "skip  /home/we, build paths (--no-build)"
+elif [ -f "$OUT/waf/next/libzyxdrasil-home-we.so" ]; then
+    run "/home/we" bash next/tests/home_we_test.sh "$OUT/waf/next/libzyxdrasil-home-we.so"
+else
+    echo "FAIL  /home/we: not built (next/linux/build.sh)"
+    fails=$((fails + 1))
+fi
+
+# the programs carry no path of the computer they were built on, and no sudo
+leaks() {
+    local f bad=0
+    for f in "$OUT/waf/next/norns" "$OUT/waf/next/libzyxdrasil-home-we.so"; do
+        [ -f "$f" ] || { echo "not built: $f"; return 1; }
+        if grep -qa -- "$REPO" "$f"; then echo "the build folder is in $f"; bad=1; fi
+        if grep -qa "$HOME" "$f"; then echo "the home folder is in $f"; bad=1; fi
+        if grep -qaw sudo "$f"; then echo "sudo is in $f"; bad=1; fi
+    done
+    return $bad
+}
+[ $NO_BUILD -eq 1 ] || run "no build paths or sudo in the programs" leaks
+
+if [ -n "$VERDANDI" ]; then
+    run "no Verdandi code" python3 linux/check-provenance.py --verdandi "$VERDANDI" --lines \
+        next linux/check-provenance.py linux/provenance-allow.txt
+else
+    echo "skip  no Verdandi code (give --verdandi <checkout>)"
+fi
+
+[ $fails -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit $((fails != 0))

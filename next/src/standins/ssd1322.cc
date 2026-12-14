@@ -1,0 +1,27 @@
+// Zyxdrasil for Linux: the OLED chip's functions, doing nothing (see ssd1322.h here).
+//
+// With the desktop build (NORNS_DESKTOP) screen.cc sends every frame to the screen slots
+// (screen:sdl, our window) and never to ssd1322_update; brightness, contrast, gamma and
+// inversion would set registers of the chip.
+
+#include "hardware/screen/ssd1322.h"
+
+void ssd1322_init() {}
+void ssd1322_deinit() {}
+void ssd1322_refresh() {}
+
+void ssd1322_update(cairo_surface_t *surface, bool should_translate_color) {
+    (void)surface;
+    (void)should_translate_color;
+}
+
+void ssd1322_set_brightness(uint8_t b) { (void)b; }
+void ssd1322_set_contrast(uint8_t c) { (void)c; }
+void ssd1322_set_display_mode(ssd1322_display_mode_t mode) { (void)mode; }
+void ssd1322_set_gamma(double g) { (void)g; }
+void ssd1322_set_refresh_rate(uint8_t hz) { (void)hz; }
+
+uint8_t *ssd1322_resize_buffer(size_t size) {
+    (void)size;
+    return NULL;
+}

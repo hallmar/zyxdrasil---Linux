@@ -1,0 +1,52 @@
+Offline: norns doesn't touch the network or the computer's settings.
+
+- core/startup.lua: no wifi.init (it reads the saved connections with nmcli and prints
+  them into the log).
+- core/menu/system.lua: no WIFI, UPDATE or SETTINGS (whose password page runs sudo
+  chpasswd); RESET moves from SETTINGS to SYSTEM (core/menu/reset.lua goes back there).
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+next/linux/build.sh to its copy, with patch -p1.
+
+diff --git a/lua/core/menu/reset.lua b/lua/core/menu/reset.lua
+--- a/lua/core/menu/reset.lua
++++ b/lua/core/menu/reset.lua
+@@ -4,7 +4,7 @@ local m = {
+ 
+ m.key = function(n,z)
+   if n==2 and z==1 then
+-    _menu.set_page("SETTINGS")
++    _menu.set_page("SYSTEM") -- RESET is in SYSTEM here (core/menu/system.lua)
+   elseif n==3 and z==1 then
+     m.confirmed = true
+     _menu.redraw()
+diff --git a/lua/core/menu/system.lua b/lua/core/menu/system.lua
+--- a/lua/core/menu/system.lua
++++ b/lua/core/menu/system.lua
+@@ -1,8 +1,10 @@
+ local m = {
+   pos = 1,
+-  -- no MODS: only Zyxdrasil runs here (core/startup.lua loads no mods)
+-  list = {"DEVICES > ", "WIFI >", "SETTINGS >", "RESTART", "UPDATE"},
+-  pages = {"DEVICES", "WIFI", "SETTINGS", "RESTART", "UPDATE"}
++  -- no MODS: only Zyxdrasil runs here (core/startup.lua loads no mods).
++  -- on a computer the system owns wifi, the password and updates: no WIFI, UPDATE or
++  -- SETTINGS (its password page would change the system's with sudo). its RESET is here
++  list = {"DEVICES > ", "RESET", "RESTART"},
++  pages = {"DEVICES", "RESET", "RESTART"}
+ }
+ 
+ m.key = function(n,z)
+diff --git a/lua/core/startup.lua b/lua/core/startup.lua
+--- a/lua/core/startup.lua
++++ b/lua/core/startup.lua
+@@ -87,7 +87,8 @@ _norns.startup_status.ok = function()
+   _norns.poll_start_tape()
+   -- report engines
+   _norns.report_engines()
+-  wifi.init()
++  -- no wifi.init(): on a computer the system owns the network. norns would read the
++  -- saved connections (nmcli) and print them into the log
+ end
+ 
+ _norns.startup_status.timeout = function()

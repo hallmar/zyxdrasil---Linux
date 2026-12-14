@@ -1,0 +1,170 @@
+Only Zyxdrasil runs.
+
+- core/script.lua: Script.load refuses every file but <dust>/code/zyxdrasil/zyxdrasil.lua,
+  whoever asks (a menu, a script, the REPL); a refused load leaves Zyxdrasil running.
+- core/state.lua: norns always starts Zyxdrasil.
+- core/menu/select.lua: SELECT lists Zyxdrasil only, by its path here (norns wrote
+  /home/we/dust/code/ into it, and took the folder off as a Lua pattern).
+- core/startup.lua: no mods (they are scripts too).
+- core/menu/system.lua: no MODS page.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+next/linux/build.sh to its copy, with patch -p1.
+
+diff --git a/lua/core/menu/select.lua b/lua/core/menu/select.lua
+--- a/lua/core/menu/select.lua
++++ b/lua/core/menu/select.lua
+@@ -11,7 +11,8 @@ local m = {
+ local function menu_table_entry(file)
+   local p = string.match(file,".*/")
+   local n = string.gsub(file,'.lua','/')
+-  n = string.gsub(n,paths.code,'')
++  -- the folder as plain text, not a pattern (a '-' in a user name is one)
++  if n:sub(1, #paths.code) == paths.code then n = n:sub(#paths.code + 1) end
+   n = string.sub(n,0,-2)
+   local a,b = string.match(n,"(.+)/(.+)$") -- strip similar dir/script
+   if a==b and a then n = a end
+@@ -28,7 +29,8 @@ local function sort_select_tree(results)
+ 
+   local t = {}
+   for filename in results:gmatch("[^\r\n]+") do
+-    table.insert(t,'/home/we/dust/code/' .. filename)
++    -- the scripts' folder as it is here (norns wrote the norns' own, /home/we/dust/code/)
++    table.insert(t,_path.code .. filename)
+   end
+ 
+   for _,file in pairs(t) do
+@@ -57,12 +59,10 @@ m.init = function()
+     m.favorites = {}
+     tabutil.save(m.favorites, paths.favorites)
+   end
+-  -- weird command, but it is fast, recursive, skips hidden dirs, and sorts
+-  norns.system_cmd('find ~/dust/code/ -mindepth 2 ' ..
+-                   '-name .git -prune -o -type f -name "*.lua" -printf "%P\n" | ' ..
+-                   'grep -Ev "/(lib|data|crow|test|docs)/" | ' ..
+-                   'sort',
+-                   sort_select_tree)
++  -- Zyxdrasil for Linux: the one script there is (core/script.lua refuses any other)
++  local only = norns.script.only_file()
++  m.favorites = {}
++  sort_select_tree(util.file_exists(only) and (norns.script.ONLY .. "\n") or "")
+ end
+ 
+ m.deinit = norns.none
+diff --git a/lua/core/menu/system.lua b/lua/core/menu/system.lua
+--- a/lua/core/menu/system.lua
++++ b/lua/core/menu/system.lua
+@@ -1,7 +1,8 @@
+ local m = {
+   pos = 1,
+-  list = {"DEVICES > ", "WIFI >", "MODS >", "SETTINGS >", "RESTART", "UPDATE"},
+-  pages = {"DEVICES", "WIFI", "MODS", "SETTINGS", "RESTART", "UPDATE"}
++  -- no MODS: only Zyxdrasil runs here (core/startup.lua loads no mods)
++  list = {"DEVICES > ", "WIFI >", "SETTINGS >", "RESTART", "UPDATE"},
++  pages = {"DEVICES", "WIFI", "SETTINGS", "RESTART", "UPDATE"}
+ }
+ 
+ m.key = function(n,z)
+diff --git a/lua/core/script.lua b/lua/core/script.lua
+--- a/lua/core/script.lua
++++ b/lua/core/script.lua
+@@ -6,6 +6,35 @@ local hook = require 'core/hook'
+ 
+ local Script = {}
+ 
++--- Zyxdrasil for Linux runs one script: Zyxdrasil. every load goes through Script.load,
++-- whatever asks for it (a menu, the REPL, a script), and any other file is refused
++-- there. the path is <dust>/code/zyxdrasil/zyxdrasil.lua: the copy the app comes with.
++Script.ONLY = "zyxdrasil/zyxdrasil.lua"
++
++--- the one script's file
++Script.only_file = function()
++  return _path.code .. Script.ONLY
++end
++
++-- a path with "//" and "/./" folded; nil when it climbs out with ".."
++local function normalize(p)
++  if type(p) ~= "string" or p == "" then return nil end
++  local parts = {}
++  for seg in p:gmatch("[^/]+") do
++    if seg == ".." then return nil end
++    if seg ~= "." then table.insert(parts, seg) end
++  end
++  return (p:sub(1, 1) == "/" and "/" or "") .. table.concat(parts, "/")
++end
++
++--- true for Zyxdrasil's own file (absolute, or relative to dust), false for anything else
++Script.allowed = function(filename)
++  if type(filename) ~= "string" then return false end
++  if filename:sub(1, 1) ~= "/" then filename = _path.dust .. filename end
++  local n = normalize(filename)
++  return n ~= nil and n == normalize(Script.only_file())
++end
++
+ --- reset script environment.
+ -- ie redirect draw, key, enc functions, stop timers, clear engine, etc.
+ Script.clear = function()
+@@ -173,6 +202,12 @@ Script.load = function(filename)
+     end
+   end
+ 
++  -- only Zyxdrasil runs here. a refused load leaves whatever runs (Zyxdrasil) as it is
++  if not Script.allowed(filename) then
++    print("# script load refused, only zyxdrasil runs here: " .. tostring(filename))
++    return
++  end
++
+   local f=io.open(filename,"r")
+   if f==nil then
+     print("# script load failed, file not found: " .. filename)
+diff --git a/lua/core/startup.lua b/lua/core/startup.lua
+--- a/lua/core/startup.lua
++++ b/lua/core/startup.lua
+@@ -117,5 +117,5 @@ _norns.start_audio()
+ 
+ -- load matron mods and invoke system hooks
+ local mods = require 'core/mods'
+-mods.load_enabled()
+-mods.load(mods.scan() or {}, true) -- only load enabled mods
++-- Zyxdrasil for Linux: no mods. they are lua scripts too, and only Zyxdrasil runs here
++print("mods: off (only zyxdrasil runs here)")
+diff --git a/lua/core/state.lua b/lua/core/state.lua
+--- a/lua/core/state.lua
++++ b/lua/core/state.lua
+@@ -77,26 +77,19 @@ state.resume = function()
+   arc.update_devices()
+   hid.update_devices()
+ 
+-  -- only resume the script if we shut down cleanly
+-  if state.clean_shutdown and state.script ~= '' then
+-    -- resume last file
+-    local f = io.open(state.script, "r")
+-    if f ~= nil then
+-      io.close(f)
+-      print("last file loaded: " .. state.script)
+-      norns.script.load()
+-    else
+-      norns.script.clear()
+-      norns.scripterror("NO SCRIPT")
+-    end
+-    -- reset clean_shutdown flag and save state so that
+-    -- if the script causes a crash we don't restart into it
+-    state.clean_shutdown = false
+-    state.save_state()
++  -- Zyxdrasil for Linux: Zyxdrasil starts, whatever ran before and however norns stopped
++  -- (it comes with the app, core/script.lua refuses any other script)
++  local only = norns.script.only_file()
++  if util.file_exists(only) then
++    print("loading zyxdrasil: " .. only)
++    norns.script.load(only)
+   else
+     norns.script.clear()
+-    norns.scripterror("NO SCRIPT")
++    print("### zyxdrasil is missing: " .. only)
++    norns.scripterror("NO ZYXDRASIL")
+   end
++  state.clean_shutdown = false
++  state.save_state()
+ end
+ 
+ -- save current norns state to system.pset and system.state
