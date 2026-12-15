@@ -48,7 +48,7 @@ modules of Zyxdrasil's programs.
 | scsynth | 127.0.0.1:57110/udp | SuperCollider's sound server (its default address). |
 | the DAW bridge | 127.0.0.1:10200/udp | the DAW plugin's other end ([The DAW bridge](#the-daw-bridge)). |
 | the plugin host | `~/zyxdrasil/.plugin-rack.sock` (UNIX socket) | between norns and `plugin_rack`: load, unload, open the window. Made with umask 077: only you can connect. |
-| norns' sidecar | `/tmp/norns-sidecar.ipc` (UNIX socket) | matron's way of running shell commands (`os.execute`, `util.os_capture`) without forking itself. As norns has it; see [Open questions](#open-questions). |
+| norns' sidecar | `$XDG_RUNTIME_DIR/zyxdrasil-sidecar.ipc` (UNIX socket; `/run/user/<uid>`) | matron's way of running shell commands (`os.execute`, `util.os_capture`) without forking itself. Mode 600: only you can connect ([Protection](#protection)). |
 
 Zyxdrasil's other programs (`aubiogo`, `osccpu`, `oscnotify`) listen on nothing; they send
 their results as OSC to 127.0.0.1:10111.
@@ -72,6 +72,12 @@ commands. liblo can't bind one address, so each socket is tied to the loopback i
 > **Opening them again:** if a feature ever needs OSC from the LAN on 8888 or 9999, take
 > `patches/norns/06-loopback-osc.patch` out. OSC from the LAN is meant for port 10111,
 > which stays open.
+
+**norns' sidecar is yours alone** (patch 21). The sidecar runs the shell commands matron
+asks for. norns has its socket at `/tmp/norns-sidecar.ipc`, a fixed name in a folder
+every user of the computer can write to: another user who made that name first would keep
+the sidecar from starting, or receive matron's commands. Here it is in your own
+`/run/user/<uid>` (`$XDG_RUNTIME_DIR`), or else in `~/zyxdrasil`, with mode 600.
 
 **Only Zyxdrasil runs** (patch 09): norns refuses any other script, and mods are off, so
 nothing in `~/zyxdrasil/dust` runs unless it is the Zyxdrasil the package brings.
@@ -215,14 +221,6 @@ None is needed only for building. The package also ships libmonome (built from t
 commit above, in `/opt/zyxdrasil/lib`), audiowaveform (BBC's build, pinned above, in
 `/opt/zyxdrasil/bin`) and Zyxdrasil with its programs.
 
-## Open questions
-
-- **norns' sidecar socket is in `/tmp`** under a fixed name, `/tmp/norns-sidecar.ipc`. Its
-  mode comes from your umask: with Ubuntu's (0002) it is 775, so other users can't
-  connect. But `/tmp` is shared: another user who made that name first would stop the
-  sidecar from starting, or receive the shell commands matron sends. This matters only on
-  a computer other people log in to. Not changed yet.
-
 ## For Zyxdrasil
 
 Notes on the Zyxdrasil script (`github.com/hallmar/zyxdrasil`), which this framework ships
@@ -264,7 +262,9 @@ unpacked into a scratch folder and run from there, with an empty home:
      query; their name lookups went to the system's name service cache (nscd), as every
      program's do.
    - **UNIX sockets:** PipeWire, D-Bus (avahi's announcement among others), the plugin
-     host's socket, the sidecar's, the system log.
+     host's socket, the sidecar's, the system log. (This run was before patch 21; with
+     it, the sidecar's socket is `/run/user/<uid>/zyxdrasil-sidecar.ipc`, mode 600,
+     checked in a run of its own.)
    - **Listening (`ss -tulpn`):** exactly the ports in the tables above, with 8888 and 9999
      as `0.0.0.0%lo`.
    - **Files:** the home got only `~/zyxdrasil`; nothing was written into the script folder.

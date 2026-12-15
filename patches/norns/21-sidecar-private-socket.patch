@@ -1,0 +1,78 @@
+norns' sidecar listens in a folder only this user can open, not the shared /tmp.
+
+The sidecar runs matron's shell commands (os.execute, util.os_capture). It listened on
+/tmp/norns-sidecar.ipc: a fixed name in a folder every user of the computer can write
+to. Another user who made that name first would keep the sidecar from starting, or
+receive the commands matron sends. Now the socket is in $XDG_RUNTIME_DIR (the user's own
+/run/user/<uid>), or else in $HOME (Zyxdrasil's home: the launcher sets it), and only
+this user can connect to it (mode 600). /tmp stays the last resort, when neither path
+fits a UNIX socket's 108 bytes.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/norns/sidecar.cpp b/norns/sidecar.cpp
+--- a/norns/sidecar.cpp
++++ b/norns/sidecar.cpp
+@@ -22,7 +22,27 @@
+ //---------------------------------
+ //--- common
+ 
+-static const char *url = "ipc:///tmp/norns-sidecar.ipc";
++// Zyxdrasil for Linux: the socket in a folder only this user can open, not the shared
++// /tmp, where another user could take the name first. $XDG_RUNTIME_DIR (the user's
++// /run/user/<uid>), else $HOME (Zyxdrasil's home); /tmp, as norns has it, only when
++// neither gives a path short enough for a UNIX socket
++static const char *sidecar_url(void) {
++    static char url[128];
++    if (url[0] != '\0') {
++        return url;
++    }
++    const char *dirs[] = {getenv("XDG_RUNTIME_DIR"), getenv("HOME")};
++    const char *names[] = {"zyxdrasil-sidecar.ipc", ".sidecar.ipc"};
++    for (int i = 0; i < 2; i++) {
++        // sun_path holds 108 bytes with its ending; "ipc://" isn't part of it
++        int n = dirs[i] != NULL && dirs[i][0] == '/' ? snprintf(url, sizeof url, "ipc://%s/%s", dirs[i], names[i]) : -1;
++        if (n > 0 && n - 6 < 108) {
++            return url;
++        }
++    }
++    snprintf(url, sizeof url, "ipc:///tmp/norns-sidecar.ipc");
++    return url;
++}
+ 
+ static const char *quit_cmd = "__quit__";
+ 
+@@ -309,9 +329,13 @@
+ 
+     // remove stale ipc socket left behind after a hard kill.
+     // safe because only one sidecar instance ever exists.
++    const char *url = sidecar_url();
+     unlink(url + strlen("ipc://"));
+ 
+-    if ((rv = nng_listen(sock, url, &listener, 0)) != 0) {
++    // only this user can connect, whatever the umask
++    if ((rv = nng_listener_create(&listener, sock, url)) != 0 ||
++        (rv = nng_listener_set_int(listener, NNG_OPT_IPC_PERMISSIONS, 0600)) != 0 ||
++        (rv = nng_listener_start(listener, 0)) != 0) {
+         nng_close(sock);
+         sidecar_nng_error("binding socket failed", rv);
+         close(sync_fd);
+@@ -411,7 +435,7 @@
+         return;
+     }
+     client_apply_timeouts();
+-    if (nng_dial(cs.sock, url, &cs.dialer, 0) != 0) {
++    if (nng_dial(cs.sock, sidecar_url(), &cs.dialer, 0) != 0) {
+         fprintf(stderr, "sidecar: resync dial failed\n");
+         return;
+     }
+@@ -592,7 +616,7 @@
+ 
+     client_apply_timeouts();
+ 
+-    if ((rv = nng_dial(cs.sock, url, &cs.dialer, 0)) != 0) {
++    if ((rv = nng_dial(cs.sock, sidecar_url(), &cs.dialer, 0)) != 0) {
+         sidecar_nng_error("sidecar: establishing connection failed", rv);
+         return -1;
+     }

@@ -167,6 +167,8 @@ into `build/daw-plugin`.
   the launcher see Zyxdrasil's home there. Nothing is made at `/home/we`.
 - **Sound** through PipeWire's JACK, at the rate and buffer of SYSTEM > AUDIO
   (`~/zyxdrasil/audio.conf`).
+- **norns' sidecar** (which runs its shell commands) listens in your own
+  `/run/user/<uid>`, not the shared `/tmp`, and only you can connect (patch 21).
 - **The plugin host** talks to norns over a UNIX socket in `~/zyxdrasil` (only you can
   open it); nothing goes over the network.
 - **The DAW bridge** listens on UDP 127.0.0.1:10200, this computer only. Any program on

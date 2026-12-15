@@ -41,7 +41,8 @@ GitHub Actions          setup-deps, build, tests, make-release on a clean Ubuntu
 - **norns stays as monome published it.** Each change is a patch with a header saying
   why: the PC build, the sound card through PipeWire, a steady clock, "Zyxdrasil MIDI",
   internal OSC on loopback, SLEEP and RESTART acting on the app, only Zyxdrasil, offline,
-  the window's menu pages, and fixes norns needs on a PC.
+  the window's menu pages, the sidecar's socket in a private folder, and fixes norns
+  needs on a PC.
 - **norns' own slots, filled by our code.** norns has slots for a desktop screen and input
   (`screen:sdl`, `input:sdl`) whose code doesn't build in v3; `src/window` fills them. The
   Pi's OLED and headphone-amp drivers are replaced by stand-ins that do nothing
