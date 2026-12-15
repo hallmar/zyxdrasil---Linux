@@ -1,115 +1,123 @@
 #!/bin/bash
-# run.sh: the tests that need no build of Zyxdrasil itself, from any folder:
-#   linux/tests/run.sh
-# needs: a C compiler, pkg-config, lua5.3 (with liblua5.3-dev), libcairo2-dev and
-# libsamplerate0-dev, libudev-dev, and the CLAP SDK (third-party/clap). the grid test also needs libmonome (linux/setup-deps.sh installs it),
-# the CLAP test the build (linux/build.sh), the Zyxdrasil build go: each is skipped without it.
-# CI runs this too (.github/workflows/linux-test.yml).
+# Zyxdrasil's tests. run from anywhere, after linux/build.sh:
+#   linux/tests/run.sh [--no-build] [--verdandi <verdandi checkout>]
+# --no-build: only what needs no build (CI). with --verdandi (or VERDANDI set) the
+# provenance check runs too.
+# needs: a C compiler, pkg-config, libsdl2-dev, libcairo2-dev, fonts-dejavu-core, lua5.3,
+# patch, git, golang-go
 
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO"
-L=matron/src/platform/linux
+VERDANDI="${VERDANDI:-}"
+NO_BUILD=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --no-build) NO_BUILD=1 ;;
+    --verdandi) VERDANDI="${2:?--verdandi needs a folder}"; shift ;;
+    *) echo "usage: $0 [--no-build] [--verdandi <checkout>]" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+OUT="$REPO/build"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
-FAILED=()
-
-# run <name> <command...>: the command's last line is shown, its exit status counts
-run() {
-    local name="$1" out
-    shift
-    if out="$("$@" 2>&1)"; then
-        printf '  ok    %-20s %s\n' "$name" "$(printf '%s\n' "$out" | tail -1)"
-    else
-        printf '  FAIL  %-20s\n' "$name"
-        printf '%s\n' "$out" | tail -20 | sed 's/^/        /'
-        FAILED+=("$name")
-    fi
-}
-
-# build <name> <cc args...>: compiles $T/<name>, or records the failure. BUILD_CC: another
-# compiler (C++ tests)
-build() {
+fails=0
+run() { # name, command...
     local name="$1"
     shift
-    if ! ${BUILD_CC:-cc -std=gnu11} -Wall -Wextra "$@" -o "$T/$name" 2> "$T/$name.log"; then
-        printf '  FAIL  %-20s does not compile\n' "$name"
-        sed 's/^/        /' "$T/$name.log" | tail -20
-        FAILED+=("$name")
-        return 1
+    if "$@" >"$T/out" 2>&1; then
+        echo "ok    $name"
+    else
+        echo "FAIL  $name"
+        sed 's/^/      /' "$T/out"
+        fails=$((fails + 1))
     fi
 }
 
-echo "C:"
-build device_skin -I $L linux/tests/device_skin_test.c $L/device_skin.c $L/vgrid_skin.c $L/varc_skin.c \
-    $L/vkeys_skin.c $L/vcrow_skin.c $L/skin_theme.c $(pkg-config --cflags --libs cairo) -lm &&
-    run device_skin "$T/device_skin"
-build window_keys -I $L linux/tests/window_keys_test.c $L/window_keys.c && run window_keys "$T/window_keys"
-BUILD_CC="c++ -std=gnu++17" build clock_time -DNORNS_LINUX_PC -I matron/src linux/tests/clock_time_test.cc \
-    -lpthread && run clock_time "$T/clock_time"
-build dust_import -I $L linux/tests/dust_import_test.c $L/dust_import.c && run dust_import "$T/dust_import"
-build nb_adapter -I linux linux/tests/nb_adapter_test.c linux/nb_adapter.c \
-    $(pkg-config --cflags --libs samplerate) -lm && run nb_adapter "$T/nb_adapter"
-build vcrow -I $L $(pkg-config --cflags lua5.3) linux/tests/vcrow_test.c $L/vcrow_sim.c $L/vcrow_device.c \
-    $(pkg-config --libs lua5.3) -lm && run vcrow "$T/vcrow"
-# libmonome: where linux/setup-deps.sh installs it (its waf picks lib or lib64)
-MONOME_LIB=""
-for d in /usr/local/lib64 /usr/local/lib /usr/lib/x86_64-linux-gnu /usr/lib; do
-    [ -e "$d/libmonome.so.1" ] && MONOME_LIB="$d" && break
-done
-if [ -n "$MONOME_LIB" ]; then
-    # monome_serial.c: matron's own serial lookup, which lets libmonome open the virtual devices
-    build vgrid -I $L -I /usr/local/include linux/tests/vgrid_test.c $L/vgrid_proto.c $L/vgrid_device.c \
-        $L/monome_serial.c -L "$MONOME_LIB" -l:libmonome.so.1 -ludev && run vgrid env LD_LIBRARY_PATH="$MONOME_LIB" "$T/vgrid"
+# norns stays as monome published it: every change is a patch in patches/norns
+pristine() {
+    local s
+    s="$(git -C third-party/norns status --porcelain --ignore-submodules=none)"
+    [ -z "$s" ] || { echo "third-party/norns has changes:"; echo "$s"; return 1; }
+    [ "$(git -C third-party/norns describe --tags --exact-match 2>/dev/null)" = v3.0.2 ] ||
+        { echo "third-party/norns is not at v3.0.2"; return 1; }
+}
+run "norns untouched, at v3.0.2" pristine
+
+# each patch applies exactly (no fuzz, no offset guessing) on norns, in order
+patches() {
+    mkdir "$T/norns"
+    cp -a third-party/norns/{matron,crone,lua,sc,norns} "$T/norns/"
+    local p
+    for p in patches/norns/*.patch; do
+        patch -d "$T/norns" -p1 --forward --batch --fuzz=0 --quiet <"$p" ||
+            { echo "does not apply exactly: $p"; return 1; }
+    done
+    find "$T/norns" \( -name '*.rej' -o -name '*.orig' \) | grep . && return 1
+    # our own Lua next to norns', never in place of a norns file (as build.sh adds it)
+    local f
+    for f in $(find lua -type f -name '*.lua'); do
+        [ ! -e "$T/norns/$f" ] || { echo "$f would replace norns' own"; return 1; }
+        mkdir -p "$(dirname "$T/norns/$f")"
+        cp "$f" "$T/norns/$f"
+    done
+}
+run "patches apply exactly, our Lua beside norns'" patches
+
+# each patch says why it is there
+headers() {
+    local p
+    for p in patches/norns/*.patch; do
+        grep -q "Zyxdrasil for Linux, patch to monome/norns v3.0.2" "$p" || { echo "no header: $p"; return 1; }
+    done
+}
+run "patches have their header" headers
+
+# WINDOW_PNG=<folder>: the window test draws the window there too, to look at
+run "window: layout, looks, drawing" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/window \
+    linux/tests/window_test.c src/window/layout.c src/window/look.c src/window/paint.c \
+    \$(pkg-config --cflags --libs cairo) -lm -o '$T/window' && '$T/window' ${WINDOW_PNG:-}"
+
+run "keymap" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I src/window \$(pkg-config --cflags sdl2) \
+    linux/tests/keymap_test.c src/window/keymap.c -o '$T/keymap' && '$T/keymap'"
+
+# the shipped script: linux/import-zyxdrasil.sh and the programs linux/build-zyxdrasil.sh makes
+run "the shipped Zyxdrasil (import, oscnotify)" bash linux/tests/zyxdrasil_ship_test.sh
+
+# on the copy the patches test made
+run "only zyxdrasil" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/only_zyxdrasil_test.lua'"
+run "SYSTEM > LOOK" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/look_menu_test.lua'"
+
+if [ $NO_BUILD -eq 1 ]; then
+    echo "skip  /home/we, build paths (--no-build)"
+elif [ -f "$OUT/waf/libzyxdrasil-home-we.so" ]; then
+    run "/home/we" bash linux/tests/home_we_test.sh "$OUT/waf/libzyxdrasil-home-we.so"
 else
-    echo "  skip  vgrid                (no libmonome)"
-fi
-if [ -f build/plugin/Zyxdrasil.clap ]; then
-    build plugin_clap -I third-party/DPF/distrho/src linux/tests/plugin_clap_test.c -ldl -lm &&
-        run plugin_clap "$T/plugin_clap" build/plugin/Zyxdrasil.clap
-else
-    echo "  skip  plugin_clap          (no build/plugin/Zyxdrasil.clap)"
+    echo "FAIL  /home/we: not built (linux/build.sh)"
+    fails=$((fails + 1))
 fi
 
-# the CLAP plugin host's core, with a test instrument; a copy of it named Zyxdrasil.clap
-# stands for Zyxdrasil's own plugin, which a scan leaves out
-CLAP_SDK="-I third-party/clap/include"
-if [ -f third-party/clap/include/clap/clap.h ]; then
-    mkdir -p "$T/clap" &&
-        build rack_test_synth -shared -fPIC $CLAP_SDK linux/tests/rack_test_synth.c -lm &&
-        mv "$T/rack_test_synth" "$T/clap/test.clap" && cp "$T/clap/test.clap" "$T/clap/Zyxdrasil.clap" &&
-        build rack_host -I linux/rack $CLAP_SDK linux/tests/rack_host_test.c linux/rack/rack_host.c \
-            -ldl -lm -lpthread && run rack_host "$T/rack_host" "$T/clap"
+# the programs carry no path of the computer they were built on, and no sudo
+leaks() {
+    local f bad=0
+    for f in "$OUT/waf/norns" "$OUT/waf/libzyxdrasil-home-we.so"; do
+        [ -f "$f" ] || { echo "not built: $f"; return 1; }
+        if grep -qa -- "$REPO" "$f"; then echo "the build folder is in $f"; bad=1; fi
+        if grep -qa "$HOME" "$f"; then echo "the home folder is in $f"; bad=1; fi
+        if grep -qaw sudo "$f"; then echo "sudo is in $f"; bad=1; fi
+    done
+    return $bad
+}
+[ $NO_BUILD -eq 1 ] || run "no build paths or sudo in the programs" leaks
+
+if [ -n "$VERDANDI" ]; then
+    run "no Verdandi code" python3 linux/check-provenance.py --verdandi "$VERDANDI" --lines \
+        patches src lua linux wscript readme.md .github
 else
-    echo "  skip  rack_host            (no third-party/clap: git submodule update --init)"
+    echo "skip  no Verdandi code (give --verdandi <checkout>)"
 fi
 
-echo "zyxdrasil:"
-# the import from a Zyxdrasil checkout, and the oscnotify wrapper
-run zyxdrasil_ship bash linux/tests/zyxdrasil_ship_test.sh
-# the shipped script's programs, built (needs go, and the Go modules: the module proxy or Go's
-# cache)
-if command -v go >/dev/null; then
-    run zyxdrasil_build bash -c 'linux/build-zyxdrasil.sh "$1/zyxdrasil" &&
-        for h in aubiogo/aubiogo acrostic/acrostic oscconnect/oscconnect osccpu/osccpu oscnotify/oscnotify oscnotify/oscnotify.bin; do
-            [ -x "$1/zyxdrasil/lib/$h" ] || { echo "no $h"; exit 1; }
-        done && echo "5 programs and the oscnotify wrapper"' _ "$T"
-else
-    echo "  skip  zyxdrasil_build      (no go)"
-fi
-
-echo "lua:"
-for t in menu_pages input_modes output_fader device_slots fileselect_finder only_zyxdrasil look_menu \
-    plugin_menu; do
-    run "$t" lua5.3 "linux/tests/${t}_test.lua"
-done
-run keyboard_hardware env NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/keyboard_hardware_test.lua
-mkdir -p "$T/home"
-run virtual_home env HOME="$T/home" lua5.3 linux/tests/virtual_home_test.lua lua/core/virtual_home.lua
-run norns_lua ./test-lua.sh
-
-if [ ${#FAILED[@]} -gt 0 ]; then
-    echo "failed: ${FAILED[*]}"
-    exit 1
-fi
-echo "all passed"
+[ $fails -eq 0 ] && echo "all passed" || echo "$fails failed"
+exit $((fails != 0))

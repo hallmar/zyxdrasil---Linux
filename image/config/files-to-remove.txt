@@ -1,4 +1,0 @@
-etc/systemd/system/norns-crone.service
-etc/systemd/system/norns-supernova.service
-etc/systemd/system/norns-matron.service
-etc/rsyslog.d/rsyslog

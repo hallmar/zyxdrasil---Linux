@@ -1,15 +1,14 @@
 name: linux test
 
-# the tests that need no build of Zyxdrasil (linux/tests/run.sh): the window's drawing and
-# keys, the virtual crow, the Zyxdrasil-only lock, the menus, norns' own lua tests, and the
-# import and build of the shipped Zyxdrasil script (its Go programs: golang-go).
-# the rebuild job: the new tree (next/tests/run.sh, the parts that need no build), and that
-# it has none of Verdandi's own code (linux/check-provenance.py, Verdandi at a pinned commit).
+# the tests that need no build of norns (linux/tests/run.sh --no-build): norns untouched,
+# the patches, the window's drawing and keys, the Zyxdrasil-only lock, the LOOK page, the
+# import and programs of the shipped Zyxdrasil; and that the tree has none of Verdandi's own
+# code (linux/check-provenance.py, Verdandi at a pinned commit, only to compare with).
 # actions are pinned by commit (the tag in the comment).
 
 on:
   push:
-    branches: [main, framework, rebuild]
+    branches: [main, rebuild]
   pull_request:
   workflow_dispatch:
 
@@ -22,24 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # the CLAP SDK's headers, for the plugin host's test
-      - name: clap sdk
-        run: git submodule update --init --depth 1 third-party/clap
-
-      - name: dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y build-essential pkg-config lua5.3 liblua5.3-dev \
-            libcairo2-dev libsamplerate0-dev libudev-dev golang-go
-
-      - name: tests
-        run: linux/tests/run.sh
-
-  rebuild:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       # monome/norns v3.0.2, with its tags (the test checks it is untouched, at v3.0.2)
       - name: norns
         run: git submodule update --init third-party/norns
@@ -48,13 +29,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y build-essential pkg-config libsdl2-dev libcairo2-dev fonts-dejavu-core \
-            lua5.3 patch
+            lua5.3 patch golang-go
 
-      # Verdandi at the commit Skuld forked, only to compare with: nothing of it is built
       - name: verdandi
         run: |
           git clone --quiet --filter=blob:none https://github.com/ha1dcre/verdandi "$RUNNER_TEMP/verdandi"
           git -C "$RUNNER_TEMP/verdandi" checkout --quiet 420b55c499c3b8abc69b8e0acbeff0b8e0119aa1
 
       - name: tests
-        run: next/tests/run.sh --no-build --verdandi "$RUNNER_TEMP/verdandi"
+        run: linux/tests/run.sh --no-build --verdandi "$RUNNER_TEMP/verdandi"

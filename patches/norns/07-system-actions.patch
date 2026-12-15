@@ -1,0 +1,211 @@
+SLEEP and RESTART act on Zyxdrasil, never on the computer.
+
+On a norns they run `sudo shutdown now` and `sudo systemctl restart ...`, and UPDATE
+installs a norns update. Here "shutdown" quits norns (the launcher then stops the rest),
+"reset" leaves ~/zyxdrasil/.zyxdrasil-restart and quits (the launcher starts norns and
+SuperCollider again), and "update" is refused. Nothing runs in a shell or as root.
+
+norns/sidecar.cpp ran those actions as `sudo -n systemd-run ... /bin/sh -c <command>`.
+Nothing asks for that any more, and it is taken out: the sidecar refuses such a request.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/matron/src/system_cmd.cc b/matron/src/system_cmd.cc
+--- a/matron/src/system_cmd.cc
++++ b/matron/src/system_cmd.cc
+@@ -136,24 +136,30 @@ static void post_launch_done(const char *cmd, void *ctx, const sidecar_status_t
+     event_post(ev);
+ }
+ 
+-typedef struct {
+-    const char *name;
+-    const char *cmd;
+-    const char *unit;
+-} system_action_t;
+-
+-static const system_action_t system_actions[] = {
+-    {"shutdown", "sleep 0.5; sudo shutdown now", "norns-shutdown"},
+-    {"reset", "sudo systemctl restart norns-sclang.service norns-main.service", "norns-reset"},
+-    {"update", NULL, "norns-update"},
+-};
+-
+-static void build_update_cmd(char *buf, size_t len) {
++// Zyxdrasil for Linux: norns' system actions act on Zyxdrasil, never on the computer.
++// on a norns they run `sudo shutdown now`, restart its systemd services, or install an
++// update. here norns quits (its launcher, linux/zyxdrasil.sh, then stops SuperCollider
++// and the rest), and for "reset" it leaves the mark that has the launcher start norns and
++// SuperCollider again. nothing is run in a shell, nothing as root
++#define RESTART_MARK ".zyxdrasil-restart"
++
++static void quit_norns(void) {
++    event_post(event_data_new(EVENT_QUIT));
++}
++
++static bool leave_restart_mark(void) {
+     const char *home = getenv("HOME");
+-    if (home == NULL || home[0] == '\0') {
+-        home = "/home/we";
++    char path[512];
++    if (home == NULL || snprintf(path, sizeof path, "%s/" RESTART_MARK, home) >= (int)sizeof path) {
++        return false;
+     }
+-    snprintf(buf, len, "/bin/bash %s/norns/update/update.sh", home);
++    FILE *f = fopen(path, "w");
++    if (f == NULL) {
++        perror("system_action: restart mark");
++        return false;
++    }
++    fclose(f);
++    return true;
+ }
+ 
+ //-------------------------------
+@@ -194,18 +200,21 @@ bool system_cmd_detached(const char *cmd, const char *unit, int cb_ref) {
+ }
+ 
+ bool system_action(const char *action, int cb_ref) {
+-    for (size_t i = 0; i < sizeof(system_actions) / sizeof(system_actions[0]); ++i) {
+-        const system_action_t *a = &system_actions[i];
+-        if (strcmp(a->name, action) != 0) {
+-            continue;
+-        }
+-        if (a->cmd != NULL) {
+-            return system_cmd_detached(a->cmd, a->unit, cb_ref);
++    (void)cb_ref; // no answer comes: norns is quitting
++    if (strcmp(action, "shutdown") == 0) {
++        // SLEEP, and the window's close button
++        quit_norns();
++        return true;
++    }
++    if (strcmp(action, "reset") == 0) {
++        // RESTART and RESET
++        if (!leave_restart_mark()) {
++            return false;
+         }
+-        char cmd[512];
+-        build_update_cmd(cmd, sizeof(cmd));
+-        return system_cmd_detached(cmd, a->unit, cb_ref);
++        quit_norns();
++        return true;
+     }
+-    fprintf(stderr, "system_action: unknown action (%s)\n", action);
++    // "update": Zyxdrasil is updated with its package, never by norns
++    fprintf(stderr, "system_action: %s is not done here\n", action);
+     return false;
+ }
+diff --git a/norns/sidecar.cpp b/norns/sidecar.cpp
+--- a/norns/sidecar.cpp
++++ b/norns/sidecar.cpp
+@@ -285,105 +285,13 @@ static void sidecar_server_stream_cmd(nng_socket sock, const char *cmd, uint8_t
+     }
+ }
+ 
++// Zyxdrasil for Linux: no detached commands. on a norns they run as root through sudo and
++// systemd-run (shutdown, restarting norns' services, updates); here those actions act on
++// Zyxdrasil itself (matron/src/system_cmd.cc), and nothing is run as root
+ static void sidecar_server_detach_cmd(nng_socket sock, const char *unit, const char *cmd, uint8_t req_id) {
+-    char unit_arg[128];
+-    char user_prop[96];
+-    char group_prop[96];
+-
+-    if ((size_t)snprintf(unit_arg, sizeof(unit_arg), "--unit=%s", unit) >= sizeof(unit_arg)) {
+-        frame_send_error(sock, req_id, "unit name too long");
+-        return;
+-    }
+-
+-    struct passwd *pw = getpwuid(getuid());
+-    if (pw != NULL) {
+-        snprintf(user_prop, sizeof(user_prop), "User=%s", pw->pw_name);
+-    } else {
+-        snprintf(user_prop, sizeof(user_prop), "User=%u", (unsigned)getuid());
+-    }
+-    struct group *gr = getgrgid(getgid());
+-    if (gr != NULL) {
+-        snprintf(group_prop, sizeof(group_prop), "Group=%s", gr->gr_name);
+-    } else {
+-        snprintf(group_prop, sizeof(group_prop), "Group=%u", (unsigned)getgid());
+-    }
+-
+-    const char *argv[] = {
+-        "/usr/bin/sudo", "-n", "/usr/bin/env", "SYSTEMD_LOG_COLOR=0",
+-        "systemd-run", "--no-block", "--collect", unit_arg,
+-        "-p", user_prop, "-p", group_prop, "--service-type=oneshot",
+-        "/bin/sh", "-c", cmd, NULL};
+-
+-    int fds[2];
+-    if (pipe(fds) != 0) {
+-        frame_send_error(sock, req_id, "pipe() failed");
+-        return;
+-    }
+-
+-    pid_t pid = fork();
+-    if (pid < 0) {
+-        close(fds[0]);
+-        close(fds[1]);
+-        frame_send_error(sock, req_id, "fork() failed");
+-        return;
+-    }
+-
+-    if (pid == 0) {
+-        dup2(fds[1], STDOUT_FILENO);
+-        dup2(fds[1], STDERR_FILENO);
+-        close(fds[0]);
+-        close(fds[1]);
+-        execv(argv[0], (char *const *)argv);
+-        fprintf(stderr, "exec of %s failed\n", argv[0]); // reaches the pipe
+-        _exit(127);
+-    }
+-
+-    close(fds[1]);
+-    char output[SIDECAR_DETACH_OUTPUT_BYTES];
+-    size_t out_len = 0;
+-    for (;;) {
+-        char scrap[256];
+-        bool full = out_len >= sizeof(output) - 1;
+-        ssize_t n = read(fds[0],
+-                         full ? scrap : output + out_len,
+-                         full ? sizeof(scrap) : sizeof(output) - 1 - out_len);
+-        if (n < 0 && errno == EINTR) {
+-            continue;
+-        }
+-        if (n <= 0) {
+-            break;
+-        }
+-        if (!full) {
+-            out_len += (size_t)n;
+-        }
+-    }
+-    close(fds[0]);
+-    output[out_len] = '\0';
+-
+-    int status = 0;
+-    pid_t waited;
+-    do {
+-        waited = waitpid(pid, &status, 0);
+-    } while (waited < 0 && errno == EINTR);
+-    if (waited < 0) {
+-        frame_send_error(sock, req_id, "waitpid() failed");
+-        return;
+-    }
+-
+-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+-        frame_send_end(sock, req_id, false, 0);
+-        return;
+-    }
+-
+-    fprintf(stderr, "sidecar: detach failed for unit %s\n", unit);
+-    if (out_len == 0) {
+-        if (WIFEXITED(status)) {
+-            snprintf(output, sizeof(output), "systemd-run exit status %d", WEXITSTATUS(status));
+-        } else {
+-            snprintf(output, sizeof(output), "systemd-run killed by signal %d", WTERMSIG(status));
+-        }
+-    }
+-    frame_send_error(sock, req_id, output);
++    (void)cmd;
++    fprintf(stderr, "sidecar: %s is not run here\n", unit);
++    frame_send_error(sock, req_id, "not run on this computer");
+ }
+ 
+ int sidecar_server_main(int sync_fd) {

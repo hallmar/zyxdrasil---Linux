@@ -17,8 +17,9 @@
 #   don't exist here, and it stops on a path that doesn't exist. it also stops on a link
 #   (it doesn't follow one), and dust/code/zyxdrasil is one. so lib/oscnotify/oscnotify is a
 #   small wrapper: /home/we becomes this home ($HOME, ~/zyxdrasil), a link the folder it
-#   points to, and it starts the real program, lib/oscnotify/oscnotify.bin. (Lua's own
-#   /home/we paths are translated by lua/core/virtual_home.lua; a shell script's aren't.)
+#   points to, and it starts the real program, lib/oscnotify/oscnotify.bin. (Other programs'
+#   /home/we paths go through src/home_we, a library the launcher preloads; a Go program
+#   built without cgo doesn't load it.)
 # - replaces the output as a whole, at the end
 
 set -eu

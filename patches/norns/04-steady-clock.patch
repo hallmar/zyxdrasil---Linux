@@ -1,0 +1,39 @@
+The clocks use the computer's steady clock (CLOCK_MONOTONIC).
+
+norns counts its audio interface's frames. Under PipeWire the device behind that count
+changes (a DAW, a Bluetooth speaker, a new default output) and the count jumps: back, and
+every clock.sleep / clock.sync waits (Zyxdrasil's screen and sequencer freeze); forward,
+and they all fire at once. Only the clocks and their scheduler use this time.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/matron/src/clock.cc b/matron/src/clock.cc
+--- a/matron/src/clock.cc
++++ b/matron/src/clock.cc
+@@ -4,6 +4,7 @@
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <time.h>
+ 
+ #include "clock.h"
+ #include "clocks/clock_crow.h"
+@@ -26,8 +27,16 @@ void clock_reference_init(clock_reference_t *reference) {
+     clock_update_source_reference(reference, 0, 0.5);
+ }
+ 
++// the clocks' time: the computer's steady clock. a norns counts its audio interface's
++// frames, which always tick on. under PipeWire the device that drives the count changes (a
++// DAW takes the sound card, a Bluetooth speaker switches profile, another output becomes the
++// default), and the count jumps to the new one's: back, and every clock.sleep and clock.sync
++// waits until it is passed again (the script's screen and sequencer freeze); forward, and
++// they all fire at once. only the clocks and their scheduler use this time
+ double clock_get_system_time() {
+-    return jack_client_get_current_time();
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+ }
+ 
+ double clock_get_beats() {

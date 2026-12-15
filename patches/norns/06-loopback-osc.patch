@@ -1,0 +1,63 @@
+matron's and crone's internal OSC ports take nothing from the network.
+
+Ports 8888 (matron, from crone and SuperCollider) and 9999 (crone) are for programs on
+this computer, but listen on every interface. liblo can't bind one address, so the socket
+is tied to the loopback interface (SO_BINDTODEVICE "lo"). Port 10111, OSC for scripts
+from other devices, is left as norns has it (SECURITY.md).
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/crone/src/OscInterface.cpp b/crone/src/OscInterface.cpp
+--- a/crone/src/OscInterface.cpp
++++ b/crone/src/OscInterface.cpp
+@@ -5,6 +5,8 @@
+ //
+ 
+ #include <thread>
++#include <cstdio>
++#include <sys/socket.h>
+ #include <utility>
+ 
+ #include "effects/CompressorParams.h"
+@@ -39,6 +41,14 @@ void OscInterface::init(MixerClient *m, SoftcutClient *sc) {
+     port = "9999";
+ 
+     st = lo_server_thread_new(port.c_str(), handleLoError);
++    // matron and SuperCollider talk to crone here, on this computer: the port takes no
++    // packets from the network. liblo can't bind one address, so the socket is tied to the
++    // loopback interface instead
++    if (st != nullptr &&
++        setsockopt(lo_server_get_socket_fd(lo_server_thread_get_server(st)), SOL_SOCKET, SO_BINDTODEVICE, "lo",
++                   sizeof "lo") != 0) {
++        perror("crone: port open to the network, SO_BINDTODEVICE");
++    }
+     addServerMethods();
+ 
+     mixerClient = m;
+diff --git a/matron/src/oracle.cc b/matron/src/oracle.cc
+--- a/matron/src/oracle.cc
++++ b/matron/src/oracle.cc
+@@ -14,6 +14,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/socket.h>
+ 
+ #include <lo/lo.h>
+ 
+@@ -147,6 +148,14 @@ void o_init(void) {
+ 
+     ext_addr = lo_address_new("127.0.0.1", ext_port);
+     st = lo_server_thread_new(local_port, lo_error_handler);
++    // this port is for crone and SuperCollider, which run on this computer: it takes no
++    // packets from the network. liblo can't bind one address, so the socket is tied to the
++    // loopback interface instead. (OSC for scripts from other devices is port 10111, osc.cc)
++    if (st != NULL &&
++        setsockopt(lo_server_get_socket_fd(lo_server_thread_get_server(st)), SOL_SOCKET, SO_BINDTODEVICE, "lo",
++                   sizeof "lo") != 0) {
++        perror("oracle: port open to the network, SO_BINDTODEVICE");
++    }
+ 
+     // crone ready
+     lo_server_thread_add_method(st, "/crone/ready", "", handle_crone_ready, NULL);

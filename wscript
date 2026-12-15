@@ -1,163 +1,198 @@
-import os
-import sys
+# Zyxdrasil for Linux, rebuilt on upstream norns: the build (waf 2.1, deps/linux/bin/waf).
+#
+# Run by linux/build.sh, which first makes build/norns-src: a copy of the submodule
+# third-party/norns (monome/norns, never changed) with patches/norns applied and the
+# stand-ins of src/standins put in. This file builds from that copy:
+#   build/waf/norns                    matron + crone + the sidecar, as norns builds them,
+#                                      with our window (src/window) in its desktop slots
+#                                      and our stand-ins for the Pi's chips
+#   build/waf/libzyxdrasil-home-we.so  /home/we for Zyxdrasil (src/home_we)
+#
+# Not built (a norns' own, not used here): the Pi's OLED, gpio and i2c drivers, maiden-repl,
+# ws-wrapper, the watcher. The Pi's keys and encoders reader (hardware/input/gpio.cc) is
+# plain evdev and is built: norns lists it, and nothing here asks for it.
 
-from waflib.Build import BuildContext
-from waflib.Tools import waf_unit_test
+import os
+import subprocess
 
 top = '.'
-out = 'build'
+out = 'build/waf'
 
+NORNS = 'build/norns-src'          # the patched copy (linux/build.sh)
+UPSTREAM = 'third-party/norns'     # its third-party code, used as it is
 
-class TestContext(BuildContext):
-    cmd = 'test'
-    fun = 'test'
-
-def get_version_hash():
-    import subprocess
-    try:
-        return subprocess.check_output([
-            'git', 'rev-parse', '--verify', '--short', 'HEAD'
-        ]).decode().strip()
-    except subprocess.CalledProcessError:
-        return ''
 
 def options(opt):
-    opt.load('compiler_c compiler_cxx waf_unit_test')
-    opt.add_option('--desktop', action='store_true', default=False)
-    opt.add_option('--linux-pc', action='store_true', default=False,
-        help='linux computer without norns hardware (no oled, gpio, battery, i2c); '
-             'implied by --desktop on x86 (see BUILDING.md)')
-    opt.add_option('--release', action='store_true', default=False,
-        help='enable specific arm target architecture optimizations')
-    opt.add_option('--enable-debug', action='store_true', default=False,
-        help='enable debug code and emit symbols')
-    opt.add_option('--enable-profile', action='store_true', default=False,
-        help='emit gprof profiling data')
-    opt.add_option('--enable-ableton-link', action='store_true', default=True)
-    opt.add_option('--enable-lua-cjson', action='store_true', default=True)
-    opt.add_option('--profile-matron', action='store_true', default=False)
-    # ensure doctest prints success lines by default
-    opt.parser.set_defaults(testcmd='%s --success')
-    opt.add_option(
-        '--test-dry-run',
-        action='store_true',
-        default=False,
-        help='preview discovered tests without building',
-    )
-    opt.add_option(
-        '--skip-self-test',
-        action='store_true',
-        default=False,
-        help='skip test runner self-test validation',
-    )
+    opt.load('compiler_c compiler_cxx')
+
+
+def norns_commit(conf):
+    try:
+        return subprocess.check_output(
+            ['git', '-C', conf.path.find_dir(UPSTREAM).abspath(), 'rev-parse', '--short', 'HEAD'],
+            stderr=subprocess.DEVNULL).decode().strip()
+    except (subprocess.CalledProcessError, OSError):
+        return ''
 
 
 def configure(conf):
-    conf.load('compiler_c compiler_cxx waf_unit_test')
+    conf.load('compiler_c compiler_cxx')
 
+    # norns' own version numbers (it reports 0.0.0 and its commit)
     conf.define('VERSION_MAJOR', 0)
     conf.define('VERSION_MINOR', 0)
     conf.define('VERSION_PATCH', 0)
-    conf.define('VERSION_HASH', get_version_hash())
-
-    conf.env.append_unique('CFLAGS', ['-std=gnu11', '-Wall', '-Wextra', '-Werror'])
-    conf.env.append_unique('CFLAGS', ['-g'])
-    conf.env.append_unique('CXXFLAGS', ['-std=c++14', '-faligned-new'])
+    conf.define('VERSION_HASH', norns_commit(conf))
     conf.define('_GNU_SOURCE', 1)
+    conf.define('NORNS_DESKTOP', True)
+    conf.define('HAVE_ABLETON_LINK', True)
+    conf.define('HAVE_LUA_CJSON', True)
 
-    # a linux computer (not the pi): the device window, no norns hardware
-    conf.env.NORNS_LINUX_PC = bool(
-        conf.options.linux_pc or (conf.options.desktop and conf.env.DEST_CPU in ('x86', 'x86_64')))
-    conf.check_cfg(package='alsa', args=['--cflags', '--libs'])
-    conf.check_cfg(package='libudev', args=['--cflags', '--libs'])
-    conf.check_cfg(package='libevdev', args=['--cflags', '--libs'])
-    if conf.env.NORNS_LINUX_PC:
-        configure_linux_pc(conf)
-    else:
-        conf.check_cfg(package='libgpiod', args=['--cflags', '--libs'])
-    conf.check_cfg(package='liblo', args=['--cflags', '--libs'])
-    conf.check_cfg(package='cairo', args=['--cflags', '--libs'])
-    conf.check_cfg(package='cairo-ft', args=['--cflags', '--libs'])
-    conf.check_cfg(package='lua53', args=['--cflags', '--libs'])
+    conf.env.append_unique('CFLAGS', ['-std=gnu11', '-O2', '-g', '-Wall', '-Wextra'])
+    conf.env.append_unique('CXXFLAGS', ['-std=c++14', '-O2', '-g', '-Wall'])
+    # keep the build's folder (it has the user name in it) out of the programs
+    repo = conf.srcnode.abspath()
+    prefix_map = '-ffile-prefix-map=%s=.' % repo
+    conf.env.append_unique('CFLAGS', [prefix_map])
+    conf.env.append_unique('CXXFLAGS', [prefix_map])
 
-    conf.check_cfg(package='avahi-compat-libdns_sd', args=['--cflags', '--libs'])
-    conf.check_cfg(package='sndfile', args=['--cflags', '--libs'])
-    conf.check_cfg(package='jack', args=['--cflags', '--libs'])
+    for pkg in ('alsa', 'libudev', 'libevdev', 'liblo', 'cairo', 'cairo-ft', 'lua53',
+                'avahi-compat-libdns_sd', 'sndfile', 'jack', 'sdl2', 'glib-2.0'):
+        conf.check_cfg(package=pkg, args=['--cflags', '--libs'])
 
-    conf.check_cc(msg='Checking for libmonome',
-        define_name='HAVE_LIBMONOME',
-        mandatory=True,
-        lib='monome',
-        header_name='monome.h',
-        uselib_store='LIBMONOME')
-
-    conf.check_cc(msg='Checking for nng',
-        define_name='HAVE_NNG',
-        mandatory=True,
-        lib='nng',
-        header_name='nng/nng.h',
-        uselib_store='NNG')
-
-    conf.check_cc(msg='Checking for atomic',
-        define_name='HAVE_ATOMIC',
-        mandatory=True,
-        lib='atomic',
-        uselib_store='ATOMIC')
-
-    if conf.options.desktop:
-        conf.check_cfg(package='sdl2', args=['--cflags', '--libs'])
-        conf.define('NORNS_DESKTOP', True)
-
-    conf.env.NORNS_DESKTOP = conf.options.desktop
-
-    if conf.options.release:
-        conf.define('NORNS_RELEASE', True)
-    conf.env.NORNS_RELEASE = conf.options.release
-
-    if conf.options.enable_debug:
-        conf.define('NORNS_DEBUG', True)
-    conf.env.NORNS_DEBUG = conf.options.enable_debug
-
-    conf.env.NORNS_PROFILE = conf.options.enable_profile
-
-    conf.env.ENABLE_ABLETON_LINK = conf.options.enable_ableton_link
-    conf.define('HAVE_ABLETON_LINK', conf.options.enable_ableton_link)
-
-    conf.env.ENABLE_LUA_CJSON = conf.options.enable_lua_cjson
-    conf.define('HAVE_LUA_CJSON', conf.options.enable_lua_cjson)
-
-def configure_linux_pc(conf):
-    # the window is always there (screen:sdl), see BUILDING.md
-    conf.options.desktop = True
-    conf.define('NORNS_LINUX_PC', True)
-    # libmonome's default install goes to /usr/local/lib64 on some distributions
+    # libmonome (linux/setup-deps.sh) installs to /usr/local/lib64 on Ubuntu
     for d in ('/usr/local/lib', '/usr/local/lib64'):
         if os.path.isdir(d):
             conf.env.append_unique('LIBPATH', [d])
             conf.env.append_unique('RPATH', [d])
     conf.env.append_unique('INCLUDES', ['/usr/local/include'])
-    # the plugin bridge (linux/wscript) resamples between the DAW's clock and jack's
-    conf.check_cfg(package='samplerate', args=['--cflags', '--libs'], mandatory=False)
-    # the plugin host (linux/rack) shows a CLAP plugin's own window, which needs X11
-    # (XWayland on a Wayland desktop)
-    conf.check_cfg(package='x11', args=['--cflags', '--libs'], mandatory=False)
-    # keep build paths (they contain the user name) out of the binaries
-    for flags in ('CFLAGS', 'CXXFLAGS'):
-        conf.env.append_value(flags, ['-ffile-prefix-map=%s=/build/norns' % conf.path.abspath()])
-    conf.msg('linux pc (no norns hardware)', 'yes')
+    conf.check_cc(msg='Checking for libmonome', lib='monome', header_name='monome.h',
+                  uselib_store='LIBMONOME')
+    conf.check_cc(msg='Checking for nng', lib='nng', header_name='nng/nng.h', uselib_store='NNG')
+    conf.check_cc(msg='Checking for atomic', lib='atomic', uselib_store='ATOMIC')
+    conf.check_cc(msg='Checking for dl', lib='dl', uselib_store='DL')
+
 
 def build(bld):
-    #bld.recurse('matron')
-    #bld.recurse('crone')
-    bld.recurse('third-party')
-    if bld.env.NORNS_LINUX_PC:
-        bld.recurse('linux')
-    else:
-        # pi-only: watches the hardware power/keys
-        bld.recurse('watcher')
-    bld.recurse('norns')
+    # the copy of norns, made by linux/build.sh
+    if bld.path.find_dir(NORNS + '/matron') is None:
+        bld.fatal('no build/norns-src: run linux/build.sh')
 
-def test(bld):
-    bld.recurse('tests')
-    bld.add_post_fun(waf_unit_test.summary)
-    bld.add_post_fun(waf_unit_test.set_exit_code)
+    # third-party code of norns, as norns' third-party/wscript builds it
+    bld.stlib(features='cxx cxxstlib',
+        source=[UPSTREAM + '/third-party/link/extensions/abl_link/src/abl_link.cpp'],
+        target='link-c',
+        includes=[UPSTREAM + '/third-party/link/extensions/abl_link/include',
+                  UPSTREAM + '/third-party/link/include',
+                  UPSTREAM + '/third-party/link/modules/asio-standalone/asio/include'],
+        cxxflags=['-Wno-multichar', '-Wno-psabi'],
+        defines=['LINK_PLATFORM_LINUX'],
+        name='LIBLINK_C')
+    bld.stlib(features='c cstlib',
+        source=[UPSTREAM + '/third-party/lua-cjson/' + f
+                for f in ('lua_cjson.c', 'strbuf.c', 'fpconv.c')],
+        target='lua-cjson',
+        includes=[UPSTREAM + '/third-party/lua-cjson'],
+        cflags=['-Wimplicit-fallthrough=0', '-Wno-sign-compare', '-Wno-unused-parameter'],
+        defines=['NDEBUG'],
+        use=['LUA53'],
+        name='LUA_CJSON')
+
+    matron = [NORNS + '/matron/src/' + f for f in (
+        'config.cc',
+        'device/device.cc',
+        'device/device_hid.cc',
+        'device/device_list.cc',
+        'device/device_midi.cc',
+        'device/device_monitor.cc',
+        'device/device_monome.cc',
+        'device/device_crow.cc',
+        'device/device_serial.cc',
+        'osc.cc',
+        'hardware/battery.cc',
+        'hardware/input.cc',
+        'hardware/io.cc',
+        'hardware/platform.cc',
+        'hardware/screen.cc',
+        'hardware/stat.cc',
+        'hardware/input/gpio.cc',
+        'args.cc',
+        'events.cc',
+        'hello.cc',
+        'input.cc',
+        'jack_client.cpp',
+        'lua_eval.cc',
+        'lua_shell.cc',
+        'main.cc',
+        'metro.cc',
+        'oracle.cc',
+        'weaver.cc',
+        'screen_events.cc',
+        'screen_results.cc',
+        'snd_file.cc',
+        'system_cmd.cc',
+        'clock.cc',
+        'clocks/clock_internal.cc',
+        'clocks/clock_midi.cc',
+        'clocks/clock_crow.cc',
+        'clocks/clock_scheduler.cc',
+        'clocks/clock_link.cc',
+        'time_since.cc',
+    )]
+    crone = [NORNS + '/crone/' + f for f in (
+        'src/crone_param_dispatch.cpp',
+        'src/crone.cpp',
+        'src/main.cpp',
+        'src/BufDiskWorker.cpp',
+        'src/Commands.cpp',
+        'src/MixerClient.cpp',
+        'src/OscInterface.cpp',
+        'src/SoftcutClient.cpp',
+        'src/Taper.cpp',
+        'src/Window.cpp',
+        'softcut/softcut-lib/src/FadeCurves.cpp',
+        'softcut/softcut-lib/src/ReadWriteHead.cpp',
+        'softcut/softcut-lib/src/SubHead.cpp',
+        'softcut/softcut-lib/src/Svf.cpp',
+        'softcut/softcut-lib/src/Voice.cpp',
+    )]
+    sidecar = [NORNS + '/norns/' + f for f in (
+        'main.cpp', 'sidecar.cpp', 'sidecar_lines.cpp', 'sidecar_msg.cpp', 'sidecar_shell.cpp')]
+    ours = [
+        'src/standins/ssd1322.cc',      # the Pi's OLED chip: nothing (the window shows the screen)
+        'src/standins/i2c.cc',          # the Pi's headphone amplifier: nothing
+        'src/window/window.c',
+        'src/window/keymap.c',
+        'src/window/layout.c',
+        'src/window/look.c',
+        'src/window/paint.c',
+        'src/window/norns_slots.cc',    # screen:sdl and input:sdl
+    ]
+
+    bld.program(features='c cxx cxxprogram',
+        target='norns',
+        source=sidecar + matron + crone + ours,
+        includes=[NORNS + '/norns',
+                  NORNS + '/matron/src',
+                  NORNS + '/matron/src/device',
+                  NORNS + '/matron/src/hardware',
+                  NORNS + '/crone',
+                  NORNS + '/crone/src',
+                  NORNS + '/crone/softcut/softcut-lib/include',
+                  UPSTREAM + '/third-party/concurrentqueue',
+                  UPSTREAM + '/third-party/readerwriterqueue',
+                  UPSTREAM + '/third-party/link/extensions/abl_link/include',
+                  'src/window'],
+        use=['ALSA', 'LIBUDEV', 'LIBEVDEV', 'CAIRO', 'CAIRO-FT', 'LUA53', 'LIBLO', 'LIBMONOME',
+             'NNG', 'ATOMIC', 'SNDFILE', 'AVAHI-COMPAT-LIBDNS_SD', 'JACK', 'SDL2', 'GLIB-2.0',
+             'LIBLINK_C', 'LUA_CJSON'],
+        lib=['pthread', 'm', 'stdc++'],
+        ldflags=['-Wl,-export-dynamic'])
+
+    # /home/we for Zyxdrasil. -U_FORTIFY_SOURCE: it defines open, realpath ... itself, which
+    # the C library's fortified headers would turn into inline functions of their own
+    bld.shlib(features='c cshlib',
+        source=['src/home_we/home_we.c'],
+        target='zyxdrasil-home-we',
+        cflags=['-U_FORTIFY_SOURCE', '-fvisibility=default'],
+        use=['DL'])

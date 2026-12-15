@@ -1,50 +1,19 @@
-# ignore objects and archives
-*.[oa]
-
-# ignore emacs cruft
-\#*\#
-.\#*
-*.*~
-
-# vim
-*.swp
-*.swo
-
-# waf
+# what the build makes (linux/build.sh), and waf's own files
+/build/
 .lock-waf*
 .waf*
-build/
-
-# xcode
-*.xcbkptlist
-*.xcuserstate
-
-# vscode
-.vscode/
-
-crone/\.idea/
-
-crone/cmake-build-debug/
-
-crone/build-debinfo/
-
-crone/build-release/
-
-# Jekyll
-_site
-
-# macos finder droppings
-.DS_Store
-._.DS_Store
-
-# macOS metadata (exFAT / network volumes)
-._*
-.DS_Store
-dist/
-
-# linux build tools (linux/setup-deps.sh)
-/deps/
+*.[oa]
 __pycache__/
 
-# the rebuild on upstream norns (next/linux/build.sh)
-/build-new/
+# what linux/setup-deps.sh fetches
+/deps/
+
+# release files
+/dist/
+
+# editors
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store

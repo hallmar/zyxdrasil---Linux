@@ -28,7 +28,7 @@ import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKIP_DIRS = {".git", "build", "build-new", "deps", "dist", "third-party", "zyxdrasil", "__pycache__"}
+SKIP_DIRS = {".git", "build", "deps", "dist", "third-party", "zyxdrasil", "__pycache__"}
 MIN_LEN = 16  # shorter lines (without whitespace) are too common to tell anything
 TRIVIAL = re.compile(r"^[\W_]*$|^(#include|#import|#pragma|#endif|#else|#ifdef|#ifndef|import |from )")
 

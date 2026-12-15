@@ -1,0 +1,51 @@
+A MIDI device in use by another program doesn't stop norns from starting.
+
+snd_rawmidi_open waits until the device is free when another program has it open (a DAW,
+a synth, anything connected to it through ALSA's sequencer): norns' start stopped there,
+with no window content and no sound. It is now opened without waiting, so a busy device
+is skipped with a message, and switched back to the blocking reads and writes norns uses.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/matron/src/device/device_midi.cc b/matron/src/device/device_midi.cc
+--- a/matron/src/device/device_midi.cc
++++ b/matron/src/device/device_midi.cc
+@@ -11,6 +11,23 @@
+ 
+ #define DEV_MIDI_INPUT_BUFFER_SIZE 128
+ 
++// a MIDI device another program has open (a DAW, a synth, through ALSA's sequencer) makes
++// snd_rawmidi_open wait until it is free, and norns' start with it. so it is opened without
++// waiting (a busy device fails at once), and then reads and writes as norns expects
++static int open_without_waiting(snd_rawmidi_t **in, snd_rawmidi_t **out, const char *name) {
++    int err = snd_rawmidi_open(in, out, name, SND_RAWMIDI_NONBLOCK);
++    if (err < 0) {
++        return err;
++    }
++    if (in != NULL) {
++        snd_rawmidi_nonblock(*in, 0);
++    }
++    if (out != NULL) {
++        snd_rawmidi_nonblock(*out, 0);
++    }
++    return 0;
++}
++
+ unsigned int dev_midi_port_count(const char *path) {
+     int card;
+     int alsa_dev;
+@@ -68,9 +85,10 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
+         return -1;
+     }
+ 
+-    if (snd_rawmidi_open(&midi->handle_in, &midi->handle_out, alsa_name, 0) < 0) {
+-        if (snd_rawmidi_open(NULL, &midi->handle_out, alsa_name, 0) < 0) {
+-            if (snd_rawmidi_open(&midi->handle_in, NULL, alsa_name, 0) < 0) {
++    if (open_without_waiting(&midi->handle_in, &midi->handle_out, alsa_name) < 0) {
++        if (open_without_waiting(NULL, &midi->handle_out, alsa_name) < 0) {
++            if (open_without_waiting(&midi->handle_in, NULL, alsa_name) < 0) {
++                fprintf(stderr, "midi device %s not opened (in use by another program?)\n", alsa_name);
+                 return -1;
+             } else {
+                 fprintf(stderr, "device opened OK, only input ports\n");

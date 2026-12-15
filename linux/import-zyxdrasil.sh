@@ -12,7 +12,7 @@
 # - stops if a prebuilt program (an ELF file) would still be copied: then the ignore list
 #   needs that file
 #
-# Then: linux/build.sh (or linux/make-release.sh), and commit zyxdrasil/.
+# Then: linux/build.sh, and commit zyxdrasil/.
 
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

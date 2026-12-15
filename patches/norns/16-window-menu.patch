@@ -1,0 +1,30 @@
+The window's own page: SYSTEM > LOOK, the look of Zyxdrasil's window (NORNS or TERM, TERM's
+palette and glow). The page is ours, lua/core/menu/look.lua; it talks to the window
+through _norns.window_look (src/window/norns_slots.cc).
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/lua/core/menu.lua b/lua/core/menu.lua
+--- a/lua/core/menu.lua
++++ b/lua/core/menu.lua
+@@ -345,3 +345,5 @@ m["SLEEP"] = require 'core/menu/sleep'
+ m["MIX"] = require 'core/menu/mix'
+ m["TAPE"] = require 'core/menu/tape'
+ m["MODS"] = require 'core/menu/mods'
++-- Zyxdrasil's window: its look (lua/core/menu/look.lua)
++m["LOOK"] = require 'core/menu/look'
+diff --git a/lua/core/menu/system.lua b/lua/core/menu/system.lua
+--- a/lua/core/menu/system.lua
++++ b/lua/core/menu/system.lua
+@@ -3,8 +3,8 @@ local m = {
+   -- no MODS: only Zyxdrasil runs here (core/startup.lua loads no mods).
+   -- on a computer the system owns wifi, the password and updates: no WIFI, UPDATE or
+   -- SETTINGS (its password page would change the system's with sudo). its RESET is here
+-  list = {"DEVICES > ", "RESET", "RESTART"},
+-  pages = {"DEVICES", "RESET", "RESTART"}
++  list = {"DEVICES > ", "LOOK >", "RESET", "RESTART"},
++  pages = {"DEVICES", "LOOK", "RESET", "RESTART"}
+ }
+ 
+ m.key = function(n,z)

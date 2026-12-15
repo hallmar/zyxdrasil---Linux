@@ -1,90 +1,88 @@
--- SYSTEM > LOOK (computers only, see core/menu/system.lua): the window's look. NORNS (dark
--- and flat) or TERM (a terminal: the screen as phosphor, the controls in a monospace font),
--- and for TERM its palette and glow. it changes at once; the window keeps it for
--- the next start (~/.look). the switch under MUTE and F12 change it too.
--- E2 picks a row, E3 or K3 changes it, K2 goes back.
+-- SYSTEM > LOOK: how Zyxdrasil's window looks (src/window/look.h). NORNS is dark and
+-- flat; TERM is a terminal, its screen in a palette, with or without a glow. a change shows
+-- at once, and the window keeps it for the next start. F12 and the window's NORNS / TERM
+-- switch change it too.
+--   E2 a line, E3 or K3 its value, K2 back
 
-local util = require 'util'
+local m = {line = 1}
 
+local LINES = {"LOOK", "PALETTE", "GLOW"}
 local PALETTES = {"green", "amber", "modern"}
-local ROWS = {"LOOK", "PALETTE", "GLOW"}
 
-local m = {
-  pos = 1,
-}
-
-local function index_of(list, v)
-  for i, x in ipairs(list) do if x == v then return i end end
-  return 1
-end
-
--- the look now, from the window
-local function get()
-  if _norns.window_look == nil then return nil end
+-- the window's look, or nil without the window
+local function now()
+  if not _norns.window_look then return nil end
   local term, palette, glow = _norns.window_look()
   return {term = term, palette = palette, glow = glow}
 end
 
--- row pos one step on (d: +1 / -1)
-local function change(pos, d)
-  local l = get()
-  if l == nil then return end
-  if pos == 1 then
-    l.term = not l.term
-  elseif pos == 2 then
-    local i = index_of(PALETTES, l.palette) + d
-    l.palette = PALETTES[(i - 1) % #PALETTES + 1]
-  elseif pos == 3 then
-    l.glow = not l.glow
+local function step_palette(name, by)
+  local at = 1
+  for i, p in ipairs(PALETTES) do
+    if p == name then at = i end
   end
-  _norns.window_look(l.term, l.palette, l.glow)
+  return PALETTES[(at - 1 + by) % #PALETTES + 1]
 end
 
-local function value_text(l, pos)
-  if pos == 1 then return l.term and "TERM" or "NORNS"
-  elseif pos == 2 then return l.palette
-  elseif pos == 3 then return l.glow and "on" or "off" end
+-- the value on line n, one step (by: 1 or -1)
+local function change(n, by)
+  local look = now()
+  if look == nil then return end
+  if n == 1 then
+    look.term = not look.term
+  elseif n == 2 then
+    look.palette = step_palette(look.palette, by)
+  else
+    look.glow = not look.glow
+  end
+  _norns.window_look(look.term, look.palette, look.glow)
 end
 
-m.init = norns.none
-m.deinit = norns.none
+local function value(look, n)
+  if n == 1 then return look.term and "TERM" or "NORNS" end
+  if n == 2 then return look.palette end
+  return look.glow and "on" or "off"
+end
+
+m.init = function() end
+m.deinit = function() end
 
 m.key = function(n, z)
-  if z ~= 1 then return end
+  if z == 0 then return end
   if n == 2 then
     _menu.set_page("SYSTEM")
   elseif n == 3 then
-    change(m.pos, 1)
+    change(m.line, 1)
     _menu.redraw()
   end
 end
 
-m.enc = function(n, delta)
+m.enc = function(n, d)
   if n == 2 then
-    m.pos = util.clamp(m.pos + delta, 1, #ROWS)
-  elseif n == 3 and delta ~= 0 then
-    change(m.pos, delta > 0 and 1 or -1)
+    m.line = util.clamp(m.line + d, 1, #LINES)
+  elseif n == 3 and d ~= 0 then
+    change(m.line, d > 0 and 1 or -1)
   end
   _menu.redraw()
 end
 
 m.redraw = function()
   screen.clear()
-  local l = get()
-  for i, row in ipairs(ROWS) do
-    -- palette and glow are TERM's: dimmer while NORNS is on
-    local term_only = i > 1 and l ~= nil and not l.term
-    screen.level(i == m.pos and 15 or (term_only and 2 or 4))
-    screen.move(0, 10 * i)
-    screen.text(row)
-    if l ~= nil then
-      screen.move(127, 10 * i)
-      screen.text_right(value_text(l, i))
+  local look = now()
+  for n, name in ipairs(LINES) do
+    -- PALETTE and GLOW are TERM's: dim while NORNS is on
+    local dim = look ~= nil and n > 1 and not look.term
+    screen.level(n == m.line and 15 or (dim and 2 or 4))
+    screen.move(0, 10 * n)
+    screen.text(name)
+    if look ~= nil then
+      screen.move(127, 10 * n)
+      screen.text_right(value(look, n))
     end
   end
   screen.level(2)
   screen.move(0, 62)
-  screen.text(l == nil and "only in the window" or "F12, or click NORNS / TERM")
+  screen.text(look and "also F12, or NORNS / TERM" or "only with the window")
   screen.update()
 end
 
