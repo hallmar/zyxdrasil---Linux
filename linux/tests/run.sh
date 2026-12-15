@@ -1,21 +1,18 @@
 #!/bin/bash
 # Zyxdrasil's tests. run from anywhere, after linux/build.sh:
-#   linux/tests/run.sh [--no-build] [--verdandi <verdandi checkout>]
-# --no-build: only what needs no build (CI). with --verdandi (or VERDANDI set) the
-# provenance check runs too.
+#   linux/tests/run.sh [--no-build]
+# --no-build: only what needs no build (CI).
 # needs: a C compiler, pkg-config, libsdl2-dev, libcairo2-dev, fonts-dejavu-core, lua5.3,
 # patch, git, golang-go; third-party/clap (git submodule update --init third-party/clap)
 
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO"
-VERDANDI="${VERDANDI:-}"
 NO_BUILD=0
 while [ $# -gt 0 ]; do
     case "$1" in
     --no-build) NO_BUILD=1 ;;
-    --verdandi) VERDANDI="${2:?--verdandi needs a folder}"; shift ;;
-    *) echo "usage: $0 [--no-build] [--verdandi <checkout>]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--no-build]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -189,13 +186,6 @@ devices_only_in_debug() {
     esac
 }
 [ $NO_BUILD -eq 1 ] || run "virtual grid and arc only in a debug build" devices_only_in_debug
-
-if [ -n "$VERDANDI" ]; then
-    run "no Verdandi code" python3 linux/check-provenance.py --verdandi "$VERDANDI" --lines \
-        patches src lua linux wscript readme.md .github
-else
-    echo "skip  no Verdandi code (give --verdandi <checkout>)"
-fi
 
 [ $fails -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails != 0))

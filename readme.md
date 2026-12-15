@@ -31,7 +31,7 @@ On Ubuntu 24.04 or Linux Mint 22 (more in [BUILDING.md](BUILDING.md)):
 linux/setup-deps.sh       # once: packages (apt), monome/norns, waf, libmonome
 linux/build.sh            # into build/ (--debug: a debug build, below)
 linux/zyxdrasil.sh        # the window; --terminal: norns' Lua prompt in the terminal
-linux/tests/run.sh [--verdandi <checkout>]
+linux/tests/run.sh
 linux/dev.sh [--debug] [--terminal]   # all three: build, test, run
 linux/install.sh          # the DAW plugin and a menu entry, for a checkout
 linux/make-release.sh     # the release files, into dist/
@@ -144,8 +144,7 @@ third-party/DPF     DPF (ISC), the plugin framework of the DAW plugin
 lua/                our own Lua, added beside norns' (never in place of a norns file)
 wscript             the build (waf), only what Zyxdrasil needs
 linux/              setup-deps.sh, build.sh, the launcher zyxdrasil.sh, tests/; the import
-                    and build of the shipped Zyxdrasil; make-release.sh (the package);
-                    the Verdandi check
+                    and build of the shipped Zyxdrasil; make-release.sh (the package)
 zyxdrasil/          the Zyxdrasil script this app comes with (linux/import-zyxdrasil.sh)
 ```
 

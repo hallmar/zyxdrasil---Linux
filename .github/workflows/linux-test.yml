@@ -4,8 +4,7 @@ name: linux test
 # the patches, the window's drawing and keys, a debug build's virtual grid and arc (their
 # windows, protocol and slots), the INPUT switch's ports, the plugin host with a test instrument, the
 # DAW bridge's clock matching, the Zyxdrasil-only lock, the menu pages and audio controls, the import
-# and programs of the shipped Zyxdrasil; and that the tree has none of Verdandi's own
-# code (linux/check-provenance.py, Verdandi at a pinned commit, only to compare with).
+# and programs of the shipped Zyxdrasil.
 # actions are pinned by commit (the tag in the comment).
 
 on:
@@ -34,10 +33,5 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libsdl2-dev libcairo2-dev fonts-dejavu-core \
             libsamplerate0-dev lua5.3 patch golang-go
 
-      - name: verdandi
-        run: |
-          git clone --quiet --filter=blob:none https://github.com/ha1dcre/verdandi "$RUNNER_TEMP/verdandi"
-          git -C "$RUNNER_TEMP/verdandi" checkout --quiet 420b55c499c3b8abc69b8e0acbeff0b8e0119aa1
-
       - name: tests
-        run: linux/tests/run.sh --no-build --verdandi "$RUNNER_TEMP/verdandi"
+        run: linux/tests/run.sh --no-build

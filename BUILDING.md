@@ -91,11 +91,6 @@ header the others have (what it changes and why). To make one: change the copy i
 (no fuzz) and has its header. Our own Lua goes in `lua/`, beside norns' files, never in
 place of one.
 
-`linux/check-provenance.py --verdandi <checkout>` checks that none of this repository's
-code is Verdandi's (an earlier macOS port of norns), at the commit its header names; the
-test workflow runs it. Write new code; a plain line that matches by chance goes into
-`linux/provenance-allow.txt` with its reason.
-
 ## The Zyxdrasil script
 
 The script is part of this repository: [zyxdrasil/](zyxdrasil) is a copy of
@@ -229,7 +224,7 @@ linux release > Run workflow) only keeps the files as the run's artifact.
 ## Tests
 
 ```
-linux/tests/run.sh [--no-build] [--verdandi <checkout>]
+linux/tests/run.sh [--no-build]
 ```
 
 norns untouched and the patches; the window's drawing, keys and looks; the INPUT switch's
@@ -238,7 +233,7 @@ plugin against a stand-in bridge; the Zyxdrasil-only lock, the menu pages and au
 controls; the import and programs of the shipped Zyxdrasil; no build paths or `sudo` in
 the programs; the build's kind (no virtual grid or arc in a release); with a debug build,
 the virtual grid and arc. `--no-build` runs what needs no build (the test workflow, on
-every push); `--verdandi` adds the provenance check.
+every push).
 
 ## Names
 

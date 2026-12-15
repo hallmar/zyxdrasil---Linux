@@ -117,10 +117,7 @@ norns is `third-party/norns`, monome/norns at **v3.0.2**
 (`cc4ba9e75ff6e97165895421780a6a9e0a8e284b`), never changed: `linux/tests/run.sh` checks
 that it is untouched and at that tag. Every change to it is a patch in `patches/norns/`,
 each with a header saying why. The rest is this repository's own code (`src/`, `lua/`,
-`linux/`). `linux/check-provenance.py` checks that none of it is copied from Verdandi (an
-earlier macOS port of norns), against Verdandi at
-`420b55c499c3b8abc69b8e0acbeff0b8e0119aa1`; Verdandi is only compared with, never built
-or shipped.
+`linux/`).
 
 ### Zyxdrasil
 
