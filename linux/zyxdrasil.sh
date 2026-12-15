@@ -58,7 +58,9 @@ ZHOME="${ZYXDRASIL_HOME:-$HOME/zyxdrasil}"
 mkdir -p "$ZHOME" || fail "can't make $ZHOME"
 ZHOME="$(cd "$ZHOME" && pwd -P)"
 
-# one Zyxdrasil at a time (an older build's too: its norns is also called "norns")
+# one Zyxdrasil at a time (an older build's too: its norns is also called "norns"). only
+# this script holds the lock: the programs it starts get it closed (9>&-), so one left
+# behind can't keep the next start out (stop_strays stops it)
 exec 9>"$ZHOME/.lock"
 if ! flock -n 9 || pgrep -u "$(id -u)" -x norns >/dev/null; then
     fail "Zyxdrasil is running already"
@@ -177,10 +179,10 @@ start_norns() {
     rm -f .zyxdrasil-restart
     if [ $IN_TERMINAL -eq 1 ]; then
         # a background job's input is /dev/null unless it is given another: this terminal
-        LD_PRELOAD="$PRELOAD" "$NORNS_BIN" <&0 &
+        LD_PRELOAD="$PRELOAD" "$NORNS_BIN" <&0 9>&- &
     else
         new_log norns.log
-        LD_PRELOAD="$PRELOAD" "$NORNS_BIN" < /dev/null >> norns.log 2>&1 &
+        LD_PRELOAD="$PRELOAD" "$NORNS_BIN" < /dev/null >> norns.log 2>&1 9>&- &
     fi
     NORNS_JOB=$!
 }
@@ -207,7 +209,7 @@ keep_running() {
             sleep 1
         done
         echo "zyxdrasil: $called stopped three times in a row; not started again" >> "$log"
-    ) &
+    ) 9>&- &
 }
 
 # stops a job keep_running started (its id: $1), and what it runs
@@ -267,7 +269,7 @@ start_sclang() {
     done
     new_log sclang.log
     # a session of its own, so that stopping it stops scsynth too
-    LD_PRELOAD="$PRELOAD" setsid sclang -D < /dev/null >> sclang.log 2>&1 &
+    LD_PRELOAD="$PRELOAD" setsid sclang -D < /dev/null >> sclang.log 2>&1 9>&- &
     SCLANG_PID=$!
 }
 
@@ -309,6 +311,47 @@ stop_helpers() {
     done
 }
 
+# what an earlier run in this home left when it was stopped without its cleanup (kill -9,
+# a terminal closed by force): its helper loops (this script, in this home), the plugin
+# host and the DAW bridge (this build's), SuperCollider (in this home) and Zyxdrasil's
+# programs. they hold the DAW's port and SuperCollider's. called with the lock held, so
+# that run is gone
+stop_strays() {
+    local p pid exe cwd ppid pids="" names=""
+    for p in /proc/[0-9]*; do
+        pid="${p#/proc/}"
+        [ "$pid" != $$ ] || continue
+        exe="$(readlink "$p/exe" 2>/dev/null)" || continue
+        cwd="$(readlink "$p/cwd" 2>/dev/null)" || continue
+        ppid="$(sed -n 's/^PPid:[[:space:]]*//p' "$p/status" 2>/dev/null)"
+        [ "$ppid" != $$ ] || continue # this script's own
+        case "$exe" in
+            "$RACK_BIN" | "$BRIDGE_BIN") ;;
+            */sclang | */scsynth) [ "$cwd" = "$ZHOME" ] || continue ;;
+            */bash)
+                [ "$cwd" = "$ZHOME" ] || continue
+                tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -q "linux/zyxdrasil.sh" || continue
+                ;;
+            *) continue ;;
+        esac
+        kill -TERM "$pid" 2>/dev/null || continue
+        pids="$pids $pid"
+        names="$names ${exe##*/}"
+    done
+    stop_helpers
+    [ -n "$pids" ] || return 0
+    say "stopped what an earlier run left:$names"
+    local n=0
+    while [ $n -lt 30 ]; do
+        local alive=0
+        for pid in $pids; do kill -0 "$pid" 2>/dev/null && alive=1; done
+        [ $alive -eq 1 ] || return 0
+        sleep 0.1
+        n=$((n + 1))
+    done
+    for pid in $pids; do kill -KILL "$pid" 2>/dev/null; done
+}
+
 stop_all() {
     trap '' INT TERM
     stop_helpers
@@ -321,6 +364,7 @@ trap stop_all EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+stop_strays
 start_rack
 start_bridge
 start_norns
