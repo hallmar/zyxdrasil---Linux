@@ -90,8 +90,9 @@ latency, which the DAW is told. One track at a time: a second Zyxdrasil plugin g
 answer while one plays, and passes its track through. Zyxdrasil's side is the DAW bridge
 (`daw_bridge`), which matches the DAW's clock and rate to PipeWire's.
 
-**Sample rate and buffer:** SYSTEM > AUDIO. APPLY restarts Zyxdrasil with them; the last
-line says what PipeWire runs it at (another program can ask for a smaller buffer).
+**Buffer:** SYSTEM > AUDIO. APPLY restarts Zyxdrasil with it; the last line says what
+PipeWire runs it at (another program can ask for a smaller buffer). The sample rate is
+always 48 kHz, as on a norns; PipeWire converts for a sound card at another rate.
 
 NORNS is dark and flat; TERM looks like a terminal, with a glowing screen in green, amber
 or a modern grey. Click TERM again for the next colours; SYSTEM > LOOK has them and the
@@ -164,7 +165,7 @@ into `build/daw-plugin`.
   screen would smear.
 - **`/home/we`**: Zyxdrasil writes to `/home/we/...` as on a norns; programs started by
   the launcher see Zyxdrasil's home there. Nothing is made at `/home/we`.
-- **Sound** through PipeWire's JACK, at the rate and buffer of SYSTEM > AUDIO
+- **Sound** through PipeWire's JACK, at 48 kHz and the buffer of SYSTEM > AUDIO
   (`~/zyxdrasil/audio.conf`).
 - **norns' sidecar** (which runs its shell commands) listens in your own
   `/run/user/<uid>`, not the shared `/tmp`, and only you can connect (patch 21).

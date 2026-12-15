@@ -43,28 +43,27 @@ _menu = {set_page = function(p) page_now = p end, redraw = function() end}
 
 local page = require 'core/menu/audio_rate'
 
--- no audio.conf: 48000 and 256
+-- no audio.conf: 48000 and 256, on BUFFER
 page.init()
 page.redraw()
 expect("rate", drawn[2], "48000")
 expect("buffer", drawn[4], "256  5.3 ms")
 expect("now", drawn[#drawn], "now: 48000 Hz, buffer 1024")
 
--- E3 on RATE and BUFFER, past their ends
-page.enc(3, 1)
-page.enc(2, 1)
+-- E2 can't reach RATE; E3 on BUFFER, past its end
+page.enc(2, -5)
 page.enc(3, -9)
 page.redraw()
-expect("rate up", drawn[2], "88200")
-expect("buffer down to its least", drawn[4], "64  0.7 ms")
+expect("rate stays", drawn[2], "48000")
+expect("buffer down to its least", drawn[4], "64  1.3 ms")
 page.key(3, 1)
 expect("K3 not on APPLY: nothing", restarted, 0)
 expect("K3 not on APPLY: no file", read(), nil)
 
--- APPLY: written, restarted, nothing more while restarting
+-- APPLY: written (the buffer only), restarted, nothing more while restarting
 page.enc(2, 5)
 page.key(3, 1)
-expect("written", read(), "rate=88200\nperiod=64\n")
+expect("written", read(), "period=64\n")
 expect("restarted", restarted, 1)
 page.key(3, 1)
 page.enc(3, 1)
@@ -72,18 +71,23 @@ expect("once", restarted, 1)
 page.redraw()
 expect("restarting", drawn[#drawn], "restarting...")
 
--- read back; values it doesn't offer are left at their default
+-- read back; a rate from before is left out, a buffer it doesn't offer is the default
 page.init()
 page.redraw()
-expect("read: rate", drawn[2], "88200")
-expect("read: buffer", drawn[4], "64  0.7 ms")
+expect("read: buffer", drawn[4], "64  1.3 ms")
 local f = io.open(conf, "w")
-f:write("rate=22050\nperiod=1024\nnoise\n")
+f:write("rate=44100\nperiod=1024\nnoise\n")
 f:close()
 page.init()
 page.redraw()
-expect("odd rate: default", drawn[2], "48000")
+expect("old rate: still 48000", drawn[2], "48000")
 expect("buffer read", drawn[4], "1024  21.3 ms")
+f = io.open(conf, "w")
+f:write("period=100\n")
+f:close()
+page.init()
+page.redraw()
+expect("odd buffer: default", drawn[4], "256  5.3 ms")
 
 page.key(2, 1)
 expect("K2: SYSTEM", page_now, "SYSTEM")

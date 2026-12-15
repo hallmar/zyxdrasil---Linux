@@ -1,4 +1,4 @@
-Zyxdrasil's audio in norns' menu: SYSTEM > AUDIO (the sample rate and buffer) and
+Zyxdrasil's audio in norns' menu: SYSTEM > AUDIO (the buffer) and
 SYSTEM > PLUGIN (a CLAP plugin in norns' input), and the window's audio controls (INPUT,
 PLUGIN, OUT, MUTE). The pages and the controls are ours: lua/core/menu/audio_rate.lua,
 lua/core/menu/plugin.lua and lua/core/zyxdrasil_audio.lua.
@@ -28,7 +28,7 @@ diff --git a/lua/core/menu.lua b/lua/core/menu.lua
  -- Zyxdrasil's window: its look (lua/core/menu/look.lua)
  m["LOOK"] = require 'core/menu/look'
 +-- Zyxdrasil's audio: the window's INPUT, PLUGIN, OUT and MUTE (lua/core/zyxdrasil_audio.lua),
-+-- the sample rate and buffer, and the CLAP plugin in norns' input
++-- the buffer, and the CLAP plugin in norns' input
 +require 'core/zyxdrasil_audio'
 +m["AUDIO"] = require 'core/menu/audio_rate'
 +m["PLUGIN"] = require 'core/menu/plugin'

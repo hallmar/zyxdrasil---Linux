@@ -59,8 +59,9 @@ SYSTEM > RESTART and SYSTEM > AUDIO's APPLY start norns and SuperCollider again;
 and closing the window quit.
 
 **Audio.** norns joins PipeWire through its JACK library, so the sound card stays shared
-with the desktop and the DAW. SYSTEM > AUDIO sets the sample rate and buffer
-(`~/zyxdrasil/audio.conf`, read at every start).
+with the desktop and the DAW. The sample rate is always 48 kHz, as on a norns: norns
+writes the tape and softcut's files as 48 kHz and counts softcut's seconds at that rate.
+SYSTEM > AUDIO sets the buffer (`~/zyxdrasil/audio.conf`, read at every start).
 
 **The DAW plugin.** `build/daw-plugin` has `Zyxdrasil.vst3`, `Zyxdrasil.clap` and
 `Zyxdrasil.lv2`: a stereo effect that takes MIDI. The launcher starts `daw_bridge` with

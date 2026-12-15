@@ -16,7 +16,7 @@
 #   dust/code/zyxdrasil  a link to the Zyxdrasil this app comes with (build/zyxdrasil)
 #   dust/audio, dust/data  your samples, projects and settings
 #   matronrc.lua         norns' devices: the window (written at every start)
-#   audio.conf           the sample rate and buffer (SYSTEM > AUDIO), read at every start
+#   audio.conf           the buffer (SYSTEM > AUDIO), read at every start
 #   rack/                the plugin host's files: the plugins found, the one in use, their state
 #   norns.log, sclang.log, plugin_rack.log, daw_bridge.log  the logs; the run before's
 #                        as <name>.1
@@ -107,14 +107,15 @@ EOF
 
 #### sound: PipeWire, through its JACK library
 
-# the rate and buffer from SYSTEM > AUDIO (audio.conf), at every start: RESTART applies them
+# the buffer from SYSTEM > AUDIO (audio.conf), at every start: RESTART applies it. the rate
+# is always 48 kHz, as on a norns: norns writes the tape and softcut's files as 48 kHz and
+# counts softcut's seconds at that rate. a rate= line (from before) is left out
 audio_settings() {
     AUDIO_RATE=48000
     AUDIO_PERIOD=256
     if [ -f audio.conf ]; then
         while IFS='=' read -r key value; do
             case "$key=$value" in
-                rate=44100 | rate=48000 | rate=88200 | rate=96000) AUDIO_RATE="$value" ;;
                 period=64 | period=128 | period=256 | period=512 | period=1024) AUDIO_PERIOD="$value" ;;
             esac
         done < audio.conf
