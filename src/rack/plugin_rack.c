@@ -431,6 +431,11 @@ static bool open_gui(void) {
     }
     XSetWMProtocols(dpy, win, &wm_delete, 1);
     XSelectInput(dpy, win, StructureNotifyMask);
+    // the plugin makes its window inside ours through a display connection of its own: ours
+    // must reach the X server first. the first window got there by chance (the atom lookups
+    // above went to the server); once Xlib has the atoms, nothing did, and the next plugin's
+    // window failed (BadWindow) and stayed black
+    XSync(dpy, False);
     uint32_t w = 0, h = 0;
     bool opened = rack_host_gui_open(plug, (unsigned long)win, &w, &h);
     XSetErrorHandler(x_error);
