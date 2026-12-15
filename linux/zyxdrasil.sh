@@ -132,6 +132,11 @@ for d in "/usr/lib/$(uname -m)-linux-gnu/pipewire-0.3/jack" /usr/lib64/pipewire-
 done
 [ -n "$PW_JACK" ] || fail "no PipeWire JACK library: sudo apt install pipewire-jack"
 export LD_LIBRARY_PATH="$PW_JACK${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# from the package (linux/make-release.sh), which brings two things Ubuntu has no package
+# of: libmonome (in lib/, for USB grids and arcs) and audiowaveform (in bin/, last in PATH,
+# so the system's own comes first). A checkout has them from linux/setup-deps.sh
+[ -d "$REPO/lib" ] && export LD_LIBRARY_PATH="$REPO/lib:$LD_LIBRARY_PATH"
+[ -d "$REPO/bin" ] && export PATH="$PATH:$REPO/bin"
 # the desktop's default output and input as system:playback_N / system:capture_N, the
 # names norns connects to
 export PIPEWIRE_PROPS="{ jack.default-as-system = true }"

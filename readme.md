@@ -5,12 +5,27 @@ computer, on a Linux PC**, built on **monome/norns v3.0.2, untouched**
 (`third-party/norns`), plus code written for this project. norns runs Zyxdrasil and
 nothing else, and nothing goes to the internet.
 
-> **Work in progress.** This is the rebuild on upstream norns. It doesn't have the `.deb`
-> package yet (R-last): for that, use the releases built from main.
+## Install
 
-## Build and run
+On Ubuntu 24.04 or Linux Mint 22, on a 64-bit Intel or AMD PC: open a terminal (on Mint:
+Ctrl+Alt+T), paste this line and press Enter. It downloads the newest release and installs
+it with apt, which also brings what Zyxdrasil needs (SuperCollider, PipeWire's JACK
+library, ...). The same line updates it.
 
-On Ubuntu 24.04 or Linux Mint 22:
+```
+cd /tmp && curl -fLO https://github.com/hallmar/zyxdrasil---Linux/releases/latest/download/zyxdrasil_amd64.deb && sudo apt install ./zyxdrasil_amd64.deb
+```
+
+Then start **Zyxdrasil** from the menu, or run `zyxdrasil` (`zyxdrasil --terminal`:
+norns' Lua prompt in that terminal). For grids, arcs, crow and USB keyboards, add yourself
+to two groups once, then log out and back in: `sudo usermod -aG dialout,input $USER`
+
+Zyxdrasil comes in the package: a new version of it comes as a new package. Each release
+has `SHA256SUMS-linux.txt` to check the download with.
+
+## Build from source
+
+On Ubuntu 24.04 or Linux Mint 22 (more in [BUILDING.md](BUILDING.md)):
 
 ```
 linux/setup-deps.sh       # once: packages (apt), monome/norns, waf, libmonome
@@ -18,6 +33,8 @@ linux/build.sh            # into build/ (--debug: a debug build, below)
 linux/zyxdrasil.sh        # the window; --terminal: norns' Lua prompt in the terminal
 linux/tests/run.sh [--verdandi <checkout>]
 linux/dev.sh [--debug] [--terminal]   # all three: build, test, run
+linux/install.sh          # the DAW plugin and a menu entry, for a checkout
+linux/make-release.sh     # the release files, into dist/
 ```
 
 The home is `~/zyxdrasil` (or `ZYXDRASIL_HOME`): your projects, samples and settings, and
@@ -62,9 +79,9 @@ play it through. K3 again opens its window; "none" unloads it. The plugin runs i
 program of its own (`plugin_rack`): if it crashes, Zyxdrasil keeps running, and the host
 starts again without it. Its settings are kept in `~/zyxdrasil/rack`.
 
-**Zyxdrasil in a DAW track.** The build makes a plugin, `build/daw-plugin/`:
-`Zyxdrasil.vst3`, `Zyxdrasil.clap` and `Zyxdrasil.lv2` (until the package installs them,
-link the one your DAW uses into `~/.vst3`, `~/.clap` or `~/.lv2`). Put it on a track while
+**Zyxdrasil in a DAW track.** The package installs a plugin, `Zyxdrasil.vst3`,
+`Zyxdrasil.clap` and `Zyxdrasil.lv2` (a checkout builds it into `build/daw-plugin/`, and
+`linux/install.sh` links it where DAWs look). Put it on a track while
 Zyxdrasil runs: the track's sound goes into Zyxdrasil's input (whatever INPUT says), its
 MIDI to Zyxdrasil's "virtual" MIDI device, and Zyxdrasil's sound comes back into the track
 instead of out of the speakers. When the DAW stops, all is as it was. Without Zyxdrasil
@@ -127,7 +144,8 @@ third-party/DPF     DPF (ISC), the plugin framework of the DAW plugin
 lua/                our own Lua, added beside norns' (never in place of a norns file)
 wscript             the build (waf), only what Zyxdrasil needs
 linux/              setup-deps.sh, build.sh, the launcher zyxdrasil.sh, tests/; the import
-                    and build of the shipped Zyxdrasil; the Verdandi check
+                    and build of the shipped Zyxdrasil; make-release.sh (the package);
+                    the Verdandi check
 zyxdrasil/          the Zyxdrasil script this app comes with (linux/import-zyxdrasil.sh)
 ```
 
@@ -157,6 +175,10 @@ into `build/daw-plugin`.
 - **A debug build's virtual grid and arc** are pseudo terminals only you can open
   (`/dev/pts/N`, mode 600), there while their windows are open; nothing goes over the
   network. A release has none.
+
+More: [BUILDING.md](BUILDING.md) (building, releasing, a new Zyxdrasil),
+[SYSTEM_DIAGRAM.md](SYSTEM_DIAGRAM.md) (how the parts fit together),
+[SECURITY.md](SECURITY.md) (every port, and where the code comes from).
 
 ## Credits and licence
 

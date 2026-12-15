@@ -1,0 +1,78 @@
+name: linux release
+
+# Zyxdrasil for Linux: the installer (.deb) and the DAW plugin (VST3, CLAP, LV2), built on
+# a clean Ubuntu 24.04 (what Linux Mint 22 is based on) with linux/setup-deps.sh,
+# linux/build.sh (a release build: no virtual grid or arc), linux/tests/run.sh and
+# linux/make-release.sh. Zyxdrasil is the copy in zyxdrasil/ (linux/import-zyxdrasil.sh);
+# its Go programs are built here from that source.
+#
+# - a tag v<version> (linux/VERSION, e.g. v0.3.0) pushed: the files are attached to that
+#   tag's release; it is made (with linux/release-notes.md) when there is none yet
+# - run by hand (Actions > linux release > Run workflow): the files are only kept as the
+#   run's artifact, nothing is published
+#
+# actions are pinned by commit (the tag in the comment): a moved tag can't change what runs
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: tag matches linux/VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          v="v$(tr -d ' \n' < linux/VERSION)"
+          if [ "$v" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME, but linux/VERSION says $v"
+            exit 1
+          fi
+
+      - name: dependencies
+        run: |
+          sudo apt-get update
+          # jackd2 asks whether to allow realtime priority: no question here
+          echo 'jackd2 jackd/tweak_rt_limits boolean false' | sudo debconf-set-selections
+          linux/setup-deps.sh
+
+      - name: build
+        run: linux/build.sh
+
+      - name: tests
+        run: linux/tests/run.sh
+
+      - name: release files
+        run: linux/make-release.sh --no-build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zyxdrasil-linux
+          path: |
+            dist/zyxdrasil_amd64.deb
+            dist/Zyxdrasil-linux-x86_64-plugins.tar.gz
+            dist/SHA256SUMS-linux.txt
+
+      - name: attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+              --notes-file linux/release-notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            dist/zyxdrasil_amd64.deb dist/Zyxdrasil-linux-x86_64-plugins.tar.gz dist/SHA256SUMS-linux.txt
