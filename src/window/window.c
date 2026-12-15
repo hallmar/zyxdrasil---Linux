@@ -12,6 +12,7 @@
 #include <SDL2/SDL.h>
 #include <cairo.h>
 
+#include "grid_window.h"
 #include "keymap.h"
 #include "layout.h"
 #include "paint.h"
@@ -45,7 +46,10 @@ static struct {
     int message_ms;
     bool audio_new;
     window_audio_t audio;
-} inbox = {.lock = PTHREAD_MUTEX_INITIALIZER};
+    int grid_want; // the grid's window: -1 as it is, 0 closed, 1 open
+} inbox = {.lock = PTHREAD_MUTEX_INITIALIZER, .grid_want = -1};
+
+static atomic_bool grid_open_now; // the grid's window is open, for any thread to read
 
 static atomic_int look_now; // the look, packed (look_pack), for any thread to read
 
@@ -331,6 +335,7 @@ static void use_look(look_t l, bool say) {
     }
     look_save(l);
     w.dirty_all = true;
+    grid_window_look(l);
     if (say) {
         char text[48];
         if (l.term) {
@@ -421,6 +426,23 @@ static void out_to(double x) {
     }
 }
 
+// the GRID toggle shows whether the grid's window is open (it closes from its own window too)
+static void grid_shown(void) {
+    bool open = grid_window_is_open();
+    atomic_store(&grid_open_now, open);
+    if (open != w.panel.grid_open) {
+        w.panel.grid_open = open;
+        w.dirty_column = true;
+    }
+}
+
+static void grid_open_close(void) {
+    if (!grid_window_toggle(w.look)) {
+        show_message("GRID: can't open", 0);
+    }
+    grid_shown();
+}
+
 // a click on a control that isn't a key or a knob
 static void clicked(control_t c) {
     switch (c) {
@@ -439,10 +461,10 @@ static void clicked(control_t c) {
     case CONTROL_MUTE:
         tell("mute", 0);
         break;
-    // the rest come with the later steps of the rebuild
     case CONTROL_GRID:
-        show_message("GRID: not yet (R4)", 0);
+        grid_open_close();
         break;
+    // the arc comes with the next step of the rebuild
     case CONTROL_ARC:
         show_message("ARC: not yet (R5)", 0);
         break;
@@ -569,11 +591,13 @@ static void toggle_screen_only(void) {
 static void keyboard(const SDL_KeyboardEvent *k) {
     SDL_Scancode sc = k->keysym.scancode;
     // the window's own keys, never norns'
-    if (sc == SDL_SCANCODE_F10 || sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12) {
+    if (sc == SDL_SCANCODE_F6 || sc == SDL_SCANCODE_F10 || sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12) {
         if (k->type != SDL_KEYDOWN || k->repeat) {
             return;
         }
-        if (sc == SDL_SCANCODE_F10) {
+        if (sc == SDL_SCANCODE_F6) {
+            grid_open_close();
+        } else if (sc == SDL_SCANCODE_F10) {
             toggle_screen_only();
         } else if (sc == SDL_SCANCODE_F11) {
             SDL_SetWindowFullscreen(w.sdl, fullscreen() ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
@@ -611,8 +635,13 @@ static void read_inbox(void) {
     int ms = inbox.message_ms;
     bool audio_new = inbox.audio_new;
     window_audio_t audio = inbox.audio;
+    int grid_want = inbox.grid_want;
     inbox.frame_new = inbox.look_new = inbox.message_new = inbox.audio_new = false;
+    inbox.grid_want = -1;
     pthread_mutex_unlock(&inbox.lock);
+    if (grid_want >= 0 && (grid_want == 1) != grid_window_is_open()) {
+        grid_open_close();
+    }
     if (audio_new) {
         w.panel.input = audio.input;
         w.panel.plugin_open = audio.plugin;
@@ -632,11 +661,17 @@ static void read_inbox(void) {
     if (message_new) {
         show_message(message, ms);
     }
+    grid_window_lights();
 }
 
 static void handle(const SDL_Event *e) {
     if (e->type == w.wake_event) {
         read_inbox();
+        return;
+    }
+    // the grid's window has its own
+    if (grid_window_handle(e)) {
+        grid_shown();
         return;
     }
     switch (e->type) {
@@ -672,12 +707,19 @@ static void handle(const SDL_Event *e) {
         case SDL_WINDOWEVENT_EXPOSED:
             w.dirty_all = true;
             break;
+        case SDL_WINDOWEVENT_CLOSE:
+            // the close button: norns quits the way SLEEP does, and closes this window
+            if (w.owner.close != NULL) {
+                w.owner.close();
+            }
+            break;
         default:
             break;
         }
         break;
     case SDL_QUIT:
-        // the close button: norns quits the way SLEEP does, and closes this window
+        // not the close button (a window's close no longer quits SDL, window_main): a
+        // signal SDL caught. norns quits the same way
         if (w.owner.close != NULL) {
             w.owner.close();
         }
@@ -749,6 +791,9 @@ static void *window_main(void *arg) {
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     // the canvas is the window's own size: no smoothing when it is copied
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    // with the grid's window open, closing either is its own event (SDL_WINDOWEVENT_CLOSE),
+    // never "quit"
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "window: no display (%s)\n", SDL_GetError());
@@ -756,6 +801,7 @@ static void *window_main(void *arg) {
         return NULL;
     }
     w.wake_event = SDL_RegisterEvents(1);
+    grid_window_init(w.home, (grid_owner_t){.plug = w.owner.grid_plug, .unplug = w.owner.grid_unplug, .wake = wake});
     if (!open_window()) {
         fprintf(stderr, "window: can't open (%s)\n", SDL_GetError());
         close_window();
@@ -788,8 +834,12 @@ static void *window_main(void *arg) {
         if (anything_dirty() && !atomic_load(&w.stop)) {
             render();
         }
+        if (!atomic_load(&w.stop)) {
+            grid_window_render();
+        }
     }
 
+    grid_window_stop();
     close_window();
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return NULL;
@@ -897,4 +947,17 @@ void window_set_audio(window_audio_t audio) {
     inbox.audio_new = true;
     pthread_mutex_unlock(&inbox.lock);
     wake();
+}
+
+bool window_grid(int open) {
+    if (!atomic_load(&w.running)) {
+        return false;
+    }
+    if (open == 0 || open == 1) {
+        pthread_mutex_lock(&inbox.lock);
+        inbox.grid_want = open;
+        pthread_mutex_unlock(&inbox.lock);
+        wake();
+    }
+    return atomic_load(&grid_open_now);
 }

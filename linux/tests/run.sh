@@ -83,6 +83,14 @@ run "window: layout, looks, drawing" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Wer
 run "keymap" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I src/window \$(pkg-config --cflags sdl2) \
     linux/tests/keymap_test.c src/window/keymap.c -o '$T/keymap' && '$T/keymap'"
 
+# the virtual grid: its window (WINDOW_PNG draws it too), and its side of monome's protocol
+# over a pseudo terminal, with the test as the host
+run "virtual grid: its window" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/window -I src/grid \
+    linux/tests/grid_view_test.c src/window/grid_view.c src/window/look.c src/grid/mext.c \
+    \$(pkg-config --cflags --libs cairo) -lm -o '$T/grid_view' && '$T/grid_view' ${WINDOW_PNG:-}"
+run "virtual grid and arc: the protocol" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/grid \
+    linux/tests/vdevice_test.c src/grid/mext.c src/grid/vdevice.c -lpthread -o '$T/vdevice' && '$T/vdevice'"
+
 # the INPUT switch: which ports each mode plugs into norns' input
 run "input switch: the ports" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I src/audio \
     linux/tests/route_test.c src/audio/route.c -o '$T/route' && '$T/route'"
@@ -111,11 +119,22 @@ run "SYSTEM > LOOK" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/look_menu_
 run "audio controls: INPUT, PLUGIN, OUT, MUTE" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/audio_controls_test.lua'"
 run "SYSTEM > AUDIO" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/audio_menu_test.lua'"
 run "SYSTEM > PLUGIN" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/plugin_menu_test.lua'"
+run "virtual grid: its slot" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/grid_slots_test.lua'"
+
+# libmonome itself opens the virtual grid and arc, as norns does (libmonome comes with
+# linux/setup-deps.sh, as norns' build needs it)
+libmonome_test() {
+    cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/grid -I /usr/local/include linux/tests/vdevice_libmonome_test.c \
+        src/grid/mext.c src/grid/vdevice.c src/grid/serial_hook.c -L/usr/local/lib64 -L/usr/local/lib \
+        -Wl,-rpath,/usr/local/lib64:/usr/local/lib -lmonome -ldl -lpthread -o "$T/vdevice_libmonome" &&
+        timeout 30 "$T/vdevice_libmonome"
+}
 
 if [ $NO_BUILD -eq 1 ]; then
-    echo "skip  /home/we, build paths (--no-build)"
+    echo "skip  /home/we, libmonome, build paths (--no-build)"
 elif [ -f "$OUT/waf/libzyxdrasil-home-we.so" ]; then
     run "/home/we" bash linux/tests/home_we_test.sh "$OUT/waf/libzyxdrasil-home-we.so"
+    run "virtual grid and arc: libmonome opens them" libmonome_test
 else
     echo "FAIL  /home/we: not built (linux/build.sh)"
     fails=$((fails + 1))

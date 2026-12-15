@@ -13,18 +13,23 @@
 //   _norns.window_audio(input, plugin, out, muted)  how the audio controls are: input "off",
 //                                              "mic", "sys" or "plug"; out 0-1
 //   _norns.window_message(text[, ms])          a short message over the screen
+//   _norns.window_grid([open])                 the virtual grid's window: open or not;
+//                                              with true / false, opens / closes it
 //   _norns.window_control(what, value)         Lua's own: the window calls it when an audio
 //                                              control is used (window.h)
-// with the INPUT switch (src/audio/audio_lua.h) and the plugin host (src/rack/rack_link.h)
+// with the INPUT switch (src/audio/audio_lua.h) and the plugin host (src/rack/rack_link.h).
+// the virtual grid (grid_window.h) is plugged into norns' device list as a grid on USB is.
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <cairo.h>
 #include <lauxlib.h>
 #include <lua.h>
 
+#include "device_list.h"
 #include "event_custom.h"
 #include "event_types.h"
 #include "events.h"
@@ -140,12 +145,27 @@ static void send_control(const char *what, double value) {
     norns_call("window_control", 2, args);
 }
 
+// the virtual grid, as norns' device monitor adds a grid on USB: libmonome opens it before
+// this returns (norns then takes libmonome's name for it, so the name it is given here is
+// norns' to free)
+static void grid_plug(const char *path, const char *name) {
+    char *norns_name = strdup(name);
+    dev_list_add(DEV_TYPE_MONOME, path, norns_name, NULL);
+}
+
+// returns once norns has closed it
+static void grid_unplug(const char *gone) {
+    dev_list_remove(DEV_TYPE_MONOME, gone);
+}
+
 static const window_events_t events = {
     .key = send_key,
     .enc = send_enc,
     .keyboard = send_keyboard,
     .close = send_close,
     .control = send_control,
+    .grid_plug = grid_plug,
+    .grid_unplug = grid_unplug,
 };
 
 //// for Lua
@@ -194,6 +214,13 @@ static int lua_window_message(lua_State *l) {
     return 0;
 }
 
+// _norns.window_grid([open]): whether it is open (before a change asked for here is made)
+static int lua_window_grid(lua_State *l) {
+    int want = lua_isnoneornil(l, 1) ? -1 : lua_toboolean(l, 1) ? 1 : 0;
+    lua_pushboolean(l, window_grid(want));
+    return 1;
+}
+
 // on Lua's thread: the functions into _norns
 static void functions_weave(lua_State *l, void *value, void *context) {
     (void)value;
@@ -207,6 +234,8 @@ static void functions_weave(lua_State *l, void *value, void *context) {
         lua_setfield(l, -2, "window_audio");
         lua_pushcfunction(l, lua_window_message);
         lua_setfield(l, -2, "window_message");
+        lua_pushcfunction(l, lua_window_grid);
+        lua_setfield(l, -2, "window_grid");
         audio_lua_register(l);
         rack_link_register(l);
     }

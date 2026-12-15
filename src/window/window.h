@@ -10,6 +10,8 @@
 //           its left, middle or right third. NORNS / TERM: the look (TERM again: the next
 //           palette). INPUT, PLUGIN, MUTE: told to the owner (control); OUT: click or drag
 //           along it, the wheel over it or MUTE, a double click for 0 dB
+//           GRID: the virtual grid's window (grid_window.h)
+//   F6      the virtual grid's window, open or closed
 //   F10     the screen alone, as large as the window allows (kept for the next start)
 //   F11     full screen (the screen alone)
 //   F12     the other look
@@ -40,6 +42,9 @@ typedef struct {
     // "out" (OUT set to value, 0-1), "out_step" (the wheel: value steps), "out_reset"
     // (a double click on OUT)
     void (*control)(const char *what, double value);
+    // the virtual grid (grid_window.h): a monome device at path for norns, and gone again
+    void (*grid_plug)(const char *path, const char *name);
+    void (*grid_unplug)(const char *path);
 } window_events_t;
 
 // how the audio controls are, as the owner says (window_set_audio)
@@ -74,6 +79,10 @@ void window_message(const char *text, int ms);
 
 // the audio controls as they are now, from any thread
 void window_set_audio(window_audio_t audio);
+
+// the virtual grid's window, from any thread: whether it is open; with open 0 or 1, it is
+// closed or opened first (on the window's thread, shortly after)
+bool window_grid(int open);
 
 #ifdef __cplusplus
 }

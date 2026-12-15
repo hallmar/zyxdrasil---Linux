@@ -1,0 +1,24 @@
+The virtual grid (the window's GRID) gives its slot back when it is gone.
+
+norns keeps each grid slot's device by name, also over a restart (system.state), and gives
+a new grid the first slot with no name. The virtual grid comes and goes with its window:
+its name would hold slot 1 after the window closed, and a grid on USB would land in slot 2,
+where Zyxdrasil doesn't look. lua/core/zyxdrasil_grid.lua hands such a slot to a connected
+grid that has none, or back to "none", whenever norns brings its slots up to date. It is
+loaded right after norns' grid module.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/lua/core/startup.lua b/lua/core/startup.lua
+--- a/lua/core/startup.lua
++++ b/lua/core/startup.lua
+@@ -13,6 +13,8 @@
+ screen = require 'core/screen'
+ crow = require 'core/crow'
+ grid = require 'core/grid'
++-- Zyxdrasil's virtual grid gives its slot back when it is gone (lua/core/zyxdrasil_grid.lua)
++require 'core/zyxdrasil_grid'
+ arc = require 'core/arc'
+ hid = require 'core/hid'
+ metro = require 'core/metro'
