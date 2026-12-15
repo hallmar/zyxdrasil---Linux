@@ -41,9 +41,13 @@ static void expect(const char *what, const char *want) {
 }
 
 static keymap_t k;
-static void down(SDL_Scancode sc, bool alt) { keymap_key(&k, sc, true, false, alt, &ev); }
-static void held(SDL_Scancode sc, bool alt) { keymap_key(&k, sc, true, true, alt, &ev); }
-static void up(SDL_Scancode sc, bool alt) { keymap_key(&k, sc, false, false, alt, &ev); }
+static bool shift = false;
+static bool switched = false; // the last key switched norns mode
+static void down(SDL_Scancode sc, bool alt) {
+    switched = keymap_key(&k, sc, true, false, (keymods_t){alt, shift}, &ev);
+}
+static void held(SDL_Scancode sc, bool alt) { keymap_key(&k, sc, true, true, (keymods_t){alt, shift}, &ev); }
+static void up(SDL_Scancode sc, bool alt) { keymap_key(&k, sc, false, false, (keymods_t){alt, shift}, &ev); }
 
 int main(void) {
     keymap_init(&k);
@@ -101,6 +105,71 @@ int main(void) {
     down(SDL_SCANCODE_C, false);
     up(SDL_SCANCODE_C, false);
     expect("down twice", "kb46:1 kb46:0 kb46:1 kb46:0");
+
+    // yes and back, and the arrows, with Alt
+    down(SDL_SCANCODE_RETURN, true);
+    up(SDL_SCANCODE_RETURN, true);
+    down(SDL_SCANCODE_SPACE, true);
+    up(SDL_SCANCODE_SPACE, true);
+    down(SDL_SCANCODE_BACKSPACE, true);
+    up(SDL_SCANCODE_BACKSPACE, true);
+    expect("alt+enter, space, backspace", "K3:1 K3:0 K3:1 K3:0 K2:1 K2:0");
+    down(SDL_SCANCODE_UP, true);
+    down(SDL_SCANCODE_DOWN, true);
+    down(SDL_SCANCODE_LEFT, true);
+    held(SDL_SCANCODE_LEFT, true);
+    down(SDL_SCANCODE_RIGHT, true);
+    keymap_release_all(&k, &ev);
+    expect("alt+arrows", "E2:-1 E2:1 E3:-1 E3:-1 E3:1");
+    // without Alt, the arrows are the keyboard's
+    down(SDL_SCANCODE_UP, false);
+    up(SDL_SCANCODE_UP, false);
+    expect("up", "kb103:1 kb103:0");
+
+    // Shift: 5 steps at once, also while held; a K key is still one press
+    shift = true;
+    down(SDL_SCANCODE_W, true);
+    held(SDL_SCANCODE_W, true);
+    up(SDL_SCANCODE_W, true);
+    down(SDL_SCANCODE_1, true);
+    up(SDL_SCANCODE_1, true);
+    shift = false;
+    expect("shift", "E1:5 E1:5 K1:1 K1:0");
+
+    // Alt + Esc: norns mode. the keys work without Alt, Esc is K2; the others still type
+    down(SDL_SCANCODE_ESCAPE, true);
+    if (!switched || !keymap_norns_mode(&k)) {
+        printf("FAIL alt+esc: norns mode not on\n");
+        fails++;
+    }
+    up(SDL_SCANCODE_ESCAPE, true);
+    expect("alt+esc sends nothing", "");
+    down(SDL_SCANCODE_2, false);
+    up(SDL_SCANCODE_2, false);
+    down(SDL_SCANCODE_ESCAPE, false);
+    up(SDL_SCANCODE_ESCAPE, false);
+    down(SDL_SCANCODE_S, false);
+    down(SDL_SCANCODE_P, false);
+    up(SDL_SCANCODE_P, false);
+    keymap_release_all(&k, &ev);
+    expect("norns mode", "K2:1 K2:0 K2:1 K2:0 E2:1 kb25:1 kb25:0");
+    down(SDL_SCANCODE_ESCAPE, true);
+    if (!switched || keymap_norns_mode(&k)) {
+        printf("FAIL alt+esc again: norns mode not off\n");
+        fails++;
+    }
+    up(SDL_SCANCODE_ESCAPE, true);
+    down(SDL_SCANCODE_ESCAPE, false);
+    up(SDL_SCANCODE_ESCAPE, false);
+    expect("norns mode off: esc types", "kb1:1 kb1:0");
+    // a key pressed in norns mode is let go as it went down, after the mode is off
+    down(SDL_SCANCODE_ESCAPE, true);
+    up(SDL_SCANCODE_ESCAPE, true);
+    down(SDL_SCANCODE_3, false);
+    down(SDL_SCANCODE_ESCAPE, true);
+    up(SDL_SCANCODE_ESCAPE, true);
+    up(SDL_SCANCODE_3, false);
+    expect("mode off while K3 held", "K3:1 K3:0");
 
     // the table: a few by their linux name
     struct {

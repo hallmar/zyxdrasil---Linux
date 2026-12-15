@@ -3,11 +3,16 @@
 // (hardware/screen/sdl.cc, hardware/input/sdl.cc) don't build in norns 3, so the build
 // compiles this file instead.
 //
-//   _boot.add_io('screen:sdl', {scale = 6})   the window, each screen pixel 6x6 to start
-//   _boot.add_io('input:sdl', {})             the keyboard into norns (window/keymap.h)
+//   _boot.add_io('screen:sdl', {})   the window (window.h)
+//   _boot.add_io('input:sdl', {})    the keyboard into norns (keymap.h)
+//
+// and for Lua (SYSTEM > LOOK, core/menu/look.lua):
+//   _norns.window_look()                       -> term, palette, glow
+//   _norns.window_look(term, palette, glow)    sets it (palette "green", "amber", "modern")
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <cairo.h>
 #include <lauxlib.h>
@@ -23,7 +28,6 @@
 #include "window.h"
 
 #define WINDOW_TITLE "Zyxdrasil"
-#define DEFAULT_SCALE 6
 
 //// from the window to norns (on the window's thread: everything goes through norns' event
 //// queue, and Lua runs on norns' own thread)
@@ -123,25 +127,54 @@ static const window_events_t events = {
     .close = send_close,
 };
 
-//// screen:sdl
+//// for Lua
 
-typedef struct {
-    int scale;
-} screen_priv_t;
+// _norns.window_look([term, palette, glow]): the look, after setting it when given
+static int lua_window_look(lua_State *l) {
+    look_t look = window_look();
+    if (lua_gettop(l) >= 3) {
+        look.term = lua_toboolean(l, 1);
+        int p = look_palette_find(lua_tostring(l, 2));
+        if (p >= 0) {
+            look.palette = p;
+        }
+        look.glow = lua_toboolean(l, 3);
+        window_set_look(look);
+        look = look_valid(look);
+    }
+    lua_pushboolean(l, look.term);
+    lua_pushstring(l, look_palette_name(look.palette));
+    lua_pushboolean(l, look.glow);
+    return 3;
+}
+
+// on Lua's thread: the functions into _norns
+static void functions_weave(lua_State *l, void *value, void *context) {
+    (void)value;
+    (void)context;
+    int top = lua_gettop(l);
+    lua_getglobal(l, "_norns");
+    if (lua_istable(l, -1)) {
+        lua_pushcfunction(l, lua_window_look);
+        lua_setfield(l, -2, "window_look");
+    }
+    lua_settop(l, top);
+}
+
+static struct event_custom_ops functions_ops = {
+    .type_name = "window functions",
+    .weave = functions_weave,
+    .free = NULL,
+};
+
+//// screen:sdl
 
 // the frame norns draws into (screen.cc), bound once at its start
 static cairo_surface_t *source = NULL;
 
 static int screen_config(matron_io_t *io, lua_State *l) {
-    screen_priv_t *priv = (screen_priv_t *)io->data;
-    priv->scale = DEFAULT_SCALE;
-    if (lua_istable(l, 2)) {
-        lua_getfield(l, 2, "scale");
-        if (lua_isinteger(l, -1)) {
-            priv->scale = (int)lua_tointeger(l, -1);
-        }
-        lua_pop(l, 1);
-    }
+    (void)io;
+    (void)l;
     return 0;
 }
 
@@ -150,11 +183,13 @@ static int screen_setup(matron_io_t *io) {
     // screen.cc draws into its own surface and hands it over in bind
     fb->cairo = NULL;
     fb->surface = NULL;
-    screen_priv_t *priv = (screen_priv_t *)io->data;
-    if (window_start(WINDOW_TITLE, priv->scale, &events) != 0) {
+    // the look and F10 are kept in the home (the launcher's, Zyxdrasil's home)
+    if (window_start(WINDOW_TITLE, getenv("HOME"), &events) != 0) {
         fprintf(stderr, "window: Zyxdrasil runs without its window\n");
         return -1;
     }
+    // norns' Lua is not up yet: its event loop hands this over when it is
+    event_post(event_custom_new(&functions_ops, NULL, NULL));
     return 0;
 }
 
@@ -182,7 +217,7 @@ screen_ops_t screen_sdl_ops = {
         {
             .name = "screen:sdl",
             .type = IO_SCREEN,
-            .data_size = sizeof(screen_priv_t),
+            .data_size = 1,
             .config = screen_config,
             .setup = screen_setup,
             .destroy = screen_destroy,

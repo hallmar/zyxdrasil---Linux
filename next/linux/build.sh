@@ -3,8 +3,8 @@
 # in next/ next to the current tree, and builds into build-new/).
 #
 #   1. build-new/norns: a copy of third-party/norns (monome/norns v3.0.2, a submodule that
-#      is never changed), with next/patches/norns applied in order and the stand-ins of
-#      next/src/standins put in
+#      is never changed), with next/patches/norns applied in order, the stand-ins of
+#      next/src/standins put in, and our own Lua (next/lua) added
 #   2. waf (deps/linux/bin/waf) with next/wscript: build-new/waf/next/norns and the /home/we
 #      library
 #   3. the Zyxdrasil script and its programs: linux/build-zyxdrasil.sh build-new/zyxdrasil
@@ -46,6 +46,12 @@ for p in "$REPO"/next/patches/norns/*.patch; do
 done
 # the Pi's OLED chip header, which needs ARM and GPIO headers: the stand-in's
 cp "$REPO/next/src/standins/ssd1322.h" "$STAGE/matron/src/hardware/screen/ssd1322.h"
+# our own Lua (next/lua), next to norns'. a change to a norns file is a patch, never a copy
+(cd "$REPO/next" && find lua -type f -name '*.lua') | while read -r f; do
+    [ ! -e "$STAGE/$f" ] || fail "next/$f would replace norns' own file: change it with a patch"
+    mkdir -p "$(dirname "$STAGE/$f")"
+    cp "$REPO/next/$f" "$STAGE/$f"
+done
 rm -rf "$OUT/norns"
 mv "$STAGE" "$OUT/norns"
 

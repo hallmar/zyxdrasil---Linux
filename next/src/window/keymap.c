@@ -86,14 +86,16 @@ static const uint16_t linux_codes[SDL_NUM_SCANCODES] = {
     [SDL_SCANCODE_RGUI] = KEY_RIGHTMETA,
 };
 
-// what a held key was taken as
+// what a held key was taken as, so it is let go the same way whatever the modifiers are
+// by then
 enum {
     HELD_NONE = 0,
     HELD_KEYBOARD, // sent to norns' keyboard
     HELD_K1,       // K1, K2, K3: HELD_K1 + 0..2
     HELD_K2,
     HELD_K3,
-    HELD_ENC, // turned an encoder (nothing to release)
+    HELD_ENC,  // turns an encoder (nothing to let go)
+    HELD_MODE, // switched norns mode (nothing to let go)
 };
 
 int keymap_linux_code(SDL_Scancode sc) {
@@ -107,27 +109,40 @@ void keymap_init(keymap_t *k) {
     memset(k, 0, sizeof *k);
 }
 
-// Alt + this key turns an encoder: n 1..3, delta -1 / +1. false for any other key
-static bool alt_enc(SDL_Scancode sc, int *n, int *delta) {
-    switch (sc) {
-    case SDL_SCANCODE_Q: *n = 1; *delta = -1; return true;
-    case SDL_SCANCODE_W: *n = 1; *delta = 1; return true;
-    case SDL_SCANCODE_A: *n = 2; *delta = -1; return true;
-    case SDL_SCANCODE_S: *n = 2; *delta = 1; return true;
-    case SDL_SCANCODE_Z: *n = 3; *delta = -1; return true;
-    case SDL_SCANCODE_X: *n = 3; *delta = 1; return true;
-    default: return false;
-    }
+bool keymap_norns_mode(const keymap_t *k) {
+    return k->norns_mode;
 }
 
-// Alt + this key is K n (1..3), 0 for any other key
-static int alt_key(SDL_Scancode sc) {
+// a norns control for this key, when norns' controls are on (Alt, or norns mode):
+// *key 1..3 for K1..K3, or *enc 1..3 and *delta for E1..E3. false: no control
+static bool control_for(SDL_Scancode sc, int *key, int *enc, int *delta) {
+    *key = 0;
+    *enc = 0;
+    *delta = 0;
     switch (sc) {
-    case SDL_SCANCODE_1: return 1;
-    case SDL_SCANCODE_2: return 2;
-    case SDL_SCANCODE_3: return 3;
-    default: return 0;
+    case SDL_SCANCODE_1: *key = 1; break;
+    case SDL_SCANCODE_2: *key = 2; break;
+    case SDL_SCANCODE_3: *key = 3; break;
+    // yes and back, as on most menus
+    case SDL_SCANCODE_RETURN:
+    case SDL_SCANCODE_KP_ENTER:
+    case SDL_SCANCODE_SPACE: *key = 3; break;
+    case SDL_SCANCODE_BACKSPACE:
+    case SDL_SCANCODE_ESCAPE: *key = 2; break;
+    case SDL_SCANCODE_Q: *enc = 1; *delta = -1; break;
+    case SDL_SCANCODE_W: *enc = 1; *delta = 1; break;
+    case SDL_SCANCODE_A: *enc = 2; *delta = -1; break;
+    case SDL_SCANCODE_S: *enc = 2; *delta = 1; break;
+    case SDL_SCANCODE_Z: *enc = 3; *delta = -1; break;
+    case SDL_SCANCODE_X: *enc = 3; *delta = 1; break;
+    // the arrows: up and down through a list (E2), left and right a value (E3)
+    case SDL_SCANCODE_UP: *enc = 2; *delta = -1; break;
+    case SDL_SCANCODE_DOWN: *enc = 2; *delta = 1; break;
+    case SDL_SCANCODE_LEFT: *enc = 3; *delta = -1; break;
+    case SDL_SCANCODE_RIGHT: *enc = 3; *delta = 1; break;
+    default: return false;
     }
+    return true;
 }
 
 static void release(keymap_t *k, SDL_Scancode sc, const window_events_t *ev) {
@@ -140,16 +155,17 @@ static void release(keymap_t *k, SDL_Scancode sc, const window_events_t *ev) {
     }
 }
 
-void keymap_key(keymap_t *k, SDL_Scancode sc, bool down, bool repeat, bool alt, const window_events_t *ev) {
+bool keymap_key(keymap_t *k, SDL_Scancode sc, bool down, bool repeat, keymods_t mods, const window_events_t *ev) {
     if ((int)sc < 0 || sc >= SDL_NUM_SCANCODES) {
-        return;
+        return false;
     }
     if (!down) {
         release(k, sc, ev);
-        return;
+        return false;
     }
 
-    int n, delta;
+    int key, enc, delta;
+    int steps = mods.shift ? KEYMAP_SHIFT_STEPS : 1;
     if (repeat) {
         // a held key repeats the way it went down: an encoder keeps turning, a key for the
         // keyboard repeats there, a K key stays held
@@ -158,30 +174,39 @@ void keymap_key(keymap_t *k, SDL_Scancode sc, bool down, bool repeat, bool alt, 
             ev->keyboard(linux_codes[sc], 2);
             break;
         case HELD_ENC:
-            if (alt_enc(sc, &n, &delta)) {
-                ev->enc(n, delta);
+            if (control_for(sc, &key, &enc, &delta) && enc != 0) {
+                ev->enc(enc, delta * steps);
             }
             break;
         default:
             break;
         }
-        return;
+        return false;
     }
 
     if (k->held[sc] != HELD_NONE) {
         // down twice without an up between (the window missed it): let go first
         release(k, sc, ev);
     }
-    if (alt && (n = alt_key(sc)) != 0) {
-        k->held[sc] = (uint8_t)(HELD_K1 + n - 1);
-        ev->key(n, 1);
-    } else if (alt && alt_enc(sc, &n, &delta)) {
-        k->held[sc] = HELD_ENC;
-        ev->enc(n, delta);
+    // Alt + Esc: norns mode on or off
+    if (mods.alt && sc == SDL_SCANCODE_ESCAPE) {
+        k->held[sc] = HELD_MODE;
+        k->norns_mode = !k->norns_mode;
+        return true;
+    }
+    if ((mods.alt || k->norns_mode) && control_for(sc, &key, &enc, &delta)) {
+        if (key != 0) {
+            k->held[sc] = (uint8_t)(HELD_K1 + key - 1);
+            ev->key(key, 1);
+        } else {
+            k->held[sc] = HELD_ENC;
+            ev->enc(enc, delta * steps);
+        }
     } else if (linux_codes[sc] != 0) {
         k->held[sc] = HELD_KEYBOARD;
         ev->keyboard(linux_codes[sc], 1);
     }
+    return false;
 }
 
 void keymap_release_all(keymap_t *k, const window_events_t *ev) {

@@ -163,6 +163,9 @@ def build(bld):
         'src/standins/i2c.cc',          # the Pi's headphone amplifier: nothing
         'src/window/window.c',
         'src/window/keymap.c',
+        'src/window/layout.c',
+        'src/window/look.c',
+        'src/window/paint.c',
         'src/window/norns_slots.cc',    # screen:sdl and input:sdl
     ]
 

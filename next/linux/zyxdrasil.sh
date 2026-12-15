@@ -82,9 +82,9 @@ cp "$NORNS_TREE/update/version.txt" version.txt
 
 # norns' devices. input:sdl only where the norns has it (the current tree's doesn't)
 cat > "$ZHOME/matronrc.lua" <<'END'
--- Zyxdrasil's window (written by the launcher at every start): the screen, each pixel 6x6
--- to start, and the computer's keyboard. next/src/window
-_boot.add_io('screen:sdl', {scale = 6})
+-- Zyxdrasil's window (written by the launcher at every start): the screen and its
+-- controls, and the computer's keyboard. next/src/window
+_boot.add_io('screen:sdl', {})
 pcall(_boot.add_io, 'input:sdl', {})
 END
 

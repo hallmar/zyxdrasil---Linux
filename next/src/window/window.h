@@ -1,15 +1,25 @@
-// Zyxdrasil's window: norns' 128x64 screen on the computer's display, and the computer's
-// keyboard into norns.
+// Zyxdrasil's window: norns' 128x64 screen on the left, as large as the window allows, and
+// a narrow column of controls on its right (layout.h), in one of two looks (look.h).
 //
-// One thread of its own owns SDL: it opens the window, draws each new frame, and turns the
-// keyboard into the calls below. norns reaches it through its "screen:sdl" and "input:sdl"
-// slots (norns_slots.cc). R1 of the rebuild: the screen scaled to whole pixels and the
-// keys; the controls column, looks and the rest come in R2.
+// One thread of its own owns SDL: it opens the window, draws what changed, and turns the
+// keyboard (keymap.h) and the mouse into the calls below. norns reaches it through its
+// "screen:sdl" and "input:sdl" slots (norns_slots.cc).
+//
+//   mouse   click K1-K3; drag a knob (up or right turns it up; Shift finer, Ctrl faster)
+//           or turn the wheel over it; over the screen the wheel turns E1, E2 or E3 by
+//           its left, middle or right third. NORNS / TERM: the look (TERM again: the next
+//           palette)
+//   F10     the screen alone, as large as the window allows (kept for the next start)
+//   F11     full screen (the screen alone)
+//   F12     the other look
+// the look is kept in the home as .look, F10 as .screen-only.
 
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "look.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,9 +37,9 @@ typedef struct {
     void (*close)(void);                   // the window's close button
 } window_events_t;
 
-// opens the window (title, each screen pixel as scale x scale on the display) and starts
-// its thread. 0 when the window is open, -1 when it can't be (no display, SDL failed)
-int window_start(const char *title, int scale, const window_events_t *events);
+// opens the window and starts its thread. home: where .look and .screen-only are kept.
+// 0 when the window is open, -1 when it can't be (no display, SDL failed)
+int window_start(const char *title, const char *home, const window_events_t *events);
 
 // closes the window and stops its thread. safe to call more than once
 void window_stop(void);
@@ -40,6 +50,13 @@ void window_frame(const uint8_t *pixels, int stride);
 
 // keys reach norns only after this (the "input:sdl" slot)
 void window_keys_enable(bool on);
+
+// the look, from any thread. setting it draws the window again and keeps it in .look
+look_t window_look(void);
+void window_set_look(look_t look);
+
+// a short message over the screen's corner for ms milliseconds, from any thread
+void window_message(const char *text, int ms);
 
 #ifdef __cplusplus
 }

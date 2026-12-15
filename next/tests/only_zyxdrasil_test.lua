@@ -55,6 +55,6 @@ local startup, system = read("lua/core/startup.lua"), read("lua/core/menu/system
 expect("no wifi at the start", startup:find("wifi.init", 1, true), nil)
 expect("no mods at the start", startup:find("mods.load_enabled", 1, true), nil)
 expect("SYSTEM: no WIFI, MODS, SETTINGS or UPDATE",
-  system:match('list = (%b{})'), '{"DEVICES > ", "RESET", "RESTART"}')
+  system:match('list = (%b{})'), '{"DEVICES > ", "LOOK >", "RESET", "RESTART"}')
 
 if fails == 0 then print("only zyxdrasil: ok") else print("only zyxdrasil: " .. fails .. " failed"); os.exit(1) end

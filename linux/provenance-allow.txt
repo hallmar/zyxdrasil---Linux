@@ -25,3 +25,19 @@ pthread_t thread;  # a thread variable
 struct timespec now;  # the declaration clock_gettime needs
 FILE *f = fopen(path, "w");  # opening a file for writing, in C
 trap 'rm -rf "$T"' EXIT  # the shell idiom for removing a temporary folder when the script ends
+cairo_set_font_size(cr, size);  # cairo's call, with the size given
+cairo_new_sub_path(cr);  # cairo's call before an arc, as its manual shows
+cairo_set_source_rgb(cr, 0, 0, 0);  # cairo's call for black
+cairo_set_line_width(cr, 1);  # cairo's call with a plain width
+cairo_set_line_width(cr, 1.2);  # cairo's call with a plain width
+cairo_set_line_width(cr, 1.6);  # cairo's call with a plain width
+cairo_set_line_width(cr, 2);  # cairo's call with a plain width
+cairo_surface_t *canvas;  # a cairo surface variable
+for (int i = 0; i < 2; i++) {  # a counted loop
+for (int i = 1; i < 3; i++) {  # a counted loop
+for (int i = 0; i < 11; i++) {  # a counted loop
+FILE *f = fopen(path, "r");  # opening a file for reading, in C
+case SDL_MOUSEBUTTONDOWN:  # SDL's event name, as a case label
+case SDL_MOUSEBUTTONUP:  # SDL's event name, as a case label
+case SDL_MOUSEMOTION:  # SDL's event name, as a case label
+case SDL_MOUSEWHEEL:  # SDL's event name, as a case label

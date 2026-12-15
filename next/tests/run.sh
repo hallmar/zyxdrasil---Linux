@@ -3,7 +3,8 @@
 #   next/tests/run.sh [--no-build] [--verdandi <verdandi checkout>]
 # --no-build: only what needs no build (CI). with --verdandi (or VERDANDI set) the
 # provenance check runs too.
-# needs: a C compiler, pkg-config, libsdl2-dev, lua5.3, patch, git
+# needs: a C compiler, pkg-config, libsdl2-dev, libcairo2-dev, fonts-dejavu-core, lua5.3,
+# patch, git
 
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -55,9 +56,15 @@ patches() {
             { echo "does not apply exactly: $p"; return 1; }
     done
     find "$T/norns" \( -name '*.rej' -o -name '*.orig' \) | grep . && return 1
-    return 0
+    # our own Lua next to norns', never in place of a norns file (as build.sh adds it)
+    local f
+    for f in $(cd next && find lua -type f -name '*.lua'); do
+        [ ! -e "$T/norns/$f" ] || { echo "next/$f would replace norns' own"; return 1; }
+        mkdir -p "$(dirname "$T/norns/$f")"
+        cp "next/$f" "$T/norns/$f"
+    done
 }
-run "patches apply exactly" patches
+run "patches apply exactly, our Lua beside norns'" patches
 
 # each patch says why it is there
 headers() {
@@ -68,11 +75,17 @@ headers() {
 }
 run "patches have their header" headers
 
+# WINDOW_PNG=<folder>: the window test draws the window there too, to look at
+run "window: layout, looks, drawing" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I next/src/window \
+    next/tests/window_test.c next/src/window/layout.c next/src/window/look.c next/src/window/paint.c \
+    \$(pkg-config --cflags --libs cairo) -lm -o '$T/window' && '$T/window' ${WINDOW_PNG:-}"
+
 run "keymap" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I next/src/window \$(pkg-config --cflags sdl2) \
     next/tests/keymap_test.c next/src/window/keymap.c -o '$T/keymap' && '$T/keymap'"
 
 # on the copy the patches test made
 run "only zyxdrasil" sh -c "cd '$T/norns' && lua5.3 '$REPO/next/tests/only_zyxdrasil_test.lua'"
+run "SYSTEM > LOOK" sh -c "cd '$T/norns' && lua5.3 '$REPO/next/tests/look_menu_test.lua'"
 
 if [ $NO_BUILD -eq 1 ]; then
     echo "skip  /home/we, build paths (--no-build)"
