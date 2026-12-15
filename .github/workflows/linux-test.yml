@@ -1,8 +1,8 @@
 name: linux test
 
 # the tests that need no build of norns (linux/tests/run.sh --no-build): norns untouched,
-# the patches, the window's drawing and keys, the virtual grid (its window, its protocol,
-# its slot), the INPUT switch's ports, the plugin host with a test instrument, the
+# the patches, the window's drawing and keys, a debug build's virtual grid and arc (their
+# windows, protocol and slots), the INPUT switch's ports, the plugin host with a test instrument, the
 # Zyxdrasil-only lock, the menu pages and audio controls, the import
 # and programs of the shipped Zyxdrasil; and that the tree has none of Verdandi's own
 # code (linux/check-provenance.py, Verdandi at a pinned commit, only to compare with).

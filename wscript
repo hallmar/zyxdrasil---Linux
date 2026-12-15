@@ -25,6 +25,9 @@ UPSTREAM = 'third-party/norns'     # its third-party code, used as it is
 
 def options(opt):
     opt.load('compiler_c compiler_cxx')
+    # linux/build.sh --debug. a release is built without it
+    opt.add_option('--debug-devices', action='store_true', default=False,
+                   help='a debug build: with the virtual grid and arc (src/window/debug_build.h)')
 
 
 def norns_commit(conf):
@@ -167,18 +170,27 @@ def build(bld):
         'src/window/layout.c',
         'src/window/look.c',
         'src/window/paint.c',
-        'src/window/grid_view.c',       # the virtual grid's window: its keys, drawn
-        'src/window/grid_window.c',     # and opened, played and plugged into norns
         'src/window/norns_slots.cc',    # screen:sdl and input:sdl, and Lua's functions
-        'src/grid/mext.c',              # the virtual grid's side of monome's protocol
-        'src/grid/vdevice.c',           # over a pseudo terminal, for libmonome to open
-        'src/grid/serial_hook.c',       # which libmonome takes for a monome
         'src/norns/call.cc',            # calls into Lua from other threads
         'src/audio/route.c',            # the INPUT switch: which ports, for each mode
         'src/audio/input_router.c',     # and its JACK client, which plugs them into crone
         'src/audio/audio_lua.cc',
         'src/rack/rack_link.cc',        # the plugin host's link
     ]
+    # a debug build (--debug-devices): the virtual grid and arc. without it none of their
+    # code is in norns
+    debug = bool(bld.options.debug_devices)
+    if debug:
+        ours += [
+            'src/window/pane.c',        # a window of their own, each
+            'src/window/grid_view.c',   # the virtual grid's window: its keys, drawn
+            'src/window/grid_window.c', # and opened, played and plugged into norns
+            'src/window/arc_view.c',    # the virtual arc's: its rings and knobs
+            'src/window/arc_window.c',  # and opened, turned and plugged into norns
+            'src/grid/mext.c',          # the virtual devices' side of monome's protocol
+            'src/grid/vdevice.c',       # over a pseudo terminal, for libmonome to open
+            'src/grid/serial_hook.c',   # which libmonome takes for a monome
+        ]
 
     bld.program(features='c cxx cxxprogram',
         target='norns',
@@ -198,6 +210,7 @@ def build(bld):
              'NNG', 'ATOMIC', 'SNDFILE', 'AVAHI-COMPAT-LIBDNS_SD', 'JACK', 'SDL2', 'GLIB-2.0',
              'LIBLINK_C', 'LUA_CJSON'],
         lib=['pthread', 'm', 'stdc++', 'dl'],
+        defines=['ZYXDRASIL_DEBUG=%d' % debug],
         ldflags=['-Wl,-export-dynamic'])
 
     # /home/we for Zyxdrasil. -U_FORTIFY_SOURCE: it defines open, realpath ... itself, which

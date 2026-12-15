@@ -12,6 +12,7 @@
 #include <SDL2/SDL.h>
 #include <cairo.h>
 
+#include "arc_window.h"
 #include "grid_window.h"
 #include "keymap.h"
 #include "layout.h"
@@ -47,9 +48,11 @@ static struct {
     bool audio_new;
     window_audio_t audio;
     int grid_want; // the grid's window: -1 as it is, 0 closed, 1 open
-} inbox = {.lock = PTHREAD_MUTEX_INITIALIZER, .grid_want = -1};
+    int arc_want;  // the arc's, the same
+} inbox = {.lock = PTHREAD_MUTEX_INITIALIZER, .grid_want = -1, .arc_want = -1};
 
-static atomic_bool grid_open_now; // the grid's window is open, for any thread to read
+// the grid's and arc's windows are open, for any thread to read
+static atomic_bool grid_open_now, arc_open_now;
 
 static atomic_int look_now; // the look, packed (look_pack), for any thread to read
 
@@ -219,6 +222,7 @@ static bool fit(void) {
     w.cr = cairo_create(w.canvas);
     w.texture = SDL_CreateTexture(w.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, pw, ph);
     w.layout = layout_fit(pw, ph, alone);
+    w.layout.devices = ZYXDRASIL_DEBUG;
     w.dirty_all = true;
     return w.texture != NULL && cairo_status(w.cr) == CAIRO_STATUS_SUCCESS;
 }
@@ -336,6 +340,7 @@ static void use_look(look_t l, bool say) {
     look_save(l);
     w.dirty_all = true;
     grid_window_look(l);
+    arc_window_look(l);
     if (say) {
         char text[48];
         if (l.term) {
@@ -443,6 +448,22 @@ static void grid_open_close(void) {
     grid_shown();
 }
 
+static void arc_shown(void) {
+    bool open = arc_window_is_open();
+    atomic_store(&arc_open_now, open);
+    if (open != w.panel.arc_open) {
+        w.panel.arc_open = open;
+        w.dirty_column = true;
+    }
+}
+
+static void arc_open_close(void) {
+    if (!arc_window_toggle(w.look)) {
+        show_message("ARC: can't open", 0);
+    }
+    arc_shown();
+}
+
 // a click on a control that isn't a key or a knob
 static void clicked(control_t c) {
     switch (c) {
@@ -464,9 +485,8 @@ static void clicked(control_t c) {
     case CONTROL_GRID:
         grid_open_close();
         break;
-    // the arc comes with the next step of the rebuild
     case CONTROL_ARC:
-        show_message("ARC: not yet (R5)", 0);
+        arc_open_close();
         break;
     default:
         break;
@@ -591,12 +611,14 @@ static void toggle_screen_only(void) {
 static void keyboard(const SDL_KeyboardEvent *k) {
     SDL_Scancode sc = k->keysym.scancode;
     // the window's own keys, never norns'
-    if (sc == SDL_SCANCODE_F6 || sc == SDL_SCANCODE_F10 || sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12) {
+    if ((ZYXDRASIL_DEBUG && (sc == SDL_SCANCODE_F6 || sc == SDL_SCANCODE_F7)) || sc == SDL_SCANCODE_F10 || sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12) {
         if (k->type != SDL_KEYDOWN || k->repeat) {
             return;
         }
         if (sc == SDL_SCANCODE_F6) {
             grid_open_close();
+        } else if (sc == SDL_SCANCODE_F7) {
+            arc_open_close();
         } else if (sc == SDL_SCANCODE_F10) {
             toggle_screen_only();
         } else if (sc == SDL_SCANCODE_F11) {
@@ -635,12 +657,15 @@ static void read_inbox(void) {
     int ms = inbox.message_ms;
     bool audio_new = inbox.audio_new;
     window_audio_t audio = inbox.audio;
-    int grid_want = inbox.grid_want;
+    int grid_want = inbox.grid_want, arc_want = inbox.arc_want;
     inbox.frame_new = inbox.look_new = inbox.message_new = inbox.audio_new = false;
-    inbox.grid_want = -1;
+    inbox.grid_want = inbox.arc_want = -1;
     pthread_mutex_unlock(&inbox.lock);
     if (grid_want >= 0 && (grid_want == 1) != grid_window_is_open()) {
         grid_open_close();
+    }
+    if (arc_want >= 0 && (arc_want == 1) != arc_window_is_open()) {
+        arc_open_close();
     }
     if (audio_new) {
         w.panel.input = audio.input;
@@ -662,6 +687,7 @@ static void read_inbox(void) {
         show_message(message, ms);
     }
     grid_window_lights();
+    arc_window_lights();
 }
 
 static void handle(const SDL_Event *e) {
@@ -672,6 +698,10 @@ static void handle(const SDL_Event *e) {
     // the grid's window has its own
     if (grid_window_handle(e)) {
         grid_shown();
+        return;
+    }
+    if (arc_window_handle(e)) {
+        arc_shown();
         return;
     }
     switch (e->type) {
@@ -801,7 +831,9 @@ static void *window_main(void *arg) {
         return NULL;
     }
     w.wake_event = SDL_RegisterEvents(1);
-    grid_window_init(w.home, (grid_owner_t){.plug = w.owner.grid_plug, .unplug = w.owner.grid_unplug, .wake = wake});
+    grid_owner_t devices = {.plug = w.owner.device_plug, .unplug = w.owner.device_unplug, .wake = wake};
+    grid_window_init(w.home, devices);
+    arc_window_init(devices);
     if (!open_window()) {
         fprintf(stderr, "window: can't open (%s)\n", SDL_GetError());
         close_window();
@@ -836,10 +868,12 @@ static void *window_main(void *arg) {
         }
         if (!atomic_load(&w.stop)) {
             grid_window_render();
+            arc_window_render();
         }
     }
 
     grid_window_stop();
+    arc_window_stop();
     close_window();
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return NULL;
@@ -950,7 +984,7 @@ void window_set_audio(window_audio_t audio) {
 }
 
 bool window_grid(int open) {
-    if (!atomic_load(&w.running)) {
+    if (!ZYXDRASIL_DEBUG || !atomic_load(&w.running)) {
         return false;
     }
     if (open == 0 || open == 1) {
@@ -960,4 +994,17 @@ bool window_grid(int open) {
         wake();
     }
     return atomic_load(&grid_open_now);
+}
+
+bool window_arc(int open) {
+    if (!ZYXDRASIL_DEBUG || !atomic_load(&w.running)) {
+        return false;
+    }
+    if (open == 0 || open == 1) {
+        pthread_mutex_lock(&inbox.lock);
+        inbox.arc_want = open;
+        pthread_mutex_unlock(&inbox.lock);
+        wake();
+    }
+    return atomic_load(&arc_open_now);
 }

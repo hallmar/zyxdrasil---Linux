@@ -1,0 +1,37 @@
+A grid or arc with no slot can be unplugged without an error.
+
+norns gives each grid and arc a slot (SYSTEM > DEVICES), but a device can have none: all
+four slots name other devices, or system.state named the slots after the device was
+found. Unplugging such a device stopped _norns.grid.remove / _norns.arc.remove with
+"attempt to index a nil value" (vports[nil]) before the device was taken off the list.
+The dead device then stayed there, matched by name against the slots, so the next device
+of the same name (the virtual grid's window opened again, in a debug build) shared its
+slot with it. Now a device without a slot is simply removed.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/lua/core/grid.lua b/lua/core/grid.lua
+--- a/lua/core/grid.lua
++++ b/lua/core/grid.lua
+@@ -202,7 +202,7 @@
+ _norns.grid.remove = function(id)
+   local g = Grid.devices[id]
+   if g then
+-    if Grid.vports[g.port].remove then
++    if g.port and Grid.vports[g.port].remove then
+       Grid.vports[g.port].remove()
+     end
+     if Grid.remove then
+diff --git a/lua/core/arc.lua b/lua/core/arc.lua
+--- a/lua/core/arc.lua
++++ b/lua/core/arc.lua
+@@ -213,7 +213,7 @@
+ _norns.arc.remove = function(id)
+   local g = Arc.devices[id]
+   if g then
+-    if Arc.vports[g.port].remove then
++    if g.port and Arc.vports[g.port].remove then
+       Arc.vports[g.port].remove()
+     end
+     if Arc.remove then

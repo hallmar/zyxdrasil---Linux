@@ -22,6 +22,17 @@ const rect_t LAYOUT_TOGGLE[4] = {
     {914, 264, 60, 22},
 };
 
+// without GRID and ARC: the input and PLUGIN in one row, halfway between the rules
+static const rect_t ALONE[2] = {{846, 247, 60, 22}, {914, 247, 60, 22}};
+
+bool layout_toggle(const layout_t *l, int i, rect_t *r) {
+    if (i < 0 || i > 3 || (i < 2 && !l->devices)) {
+        return false;
+    }
+    *r = l->devices ? LAYOUT_TOGGLE[i] : ALONE[i - 2];
+    return true;
+}
+
 const double LAYOUT_OUT_X0 = 884, LAYOUT_OUT_X1 = 972, LAYOUT_OUT_Y = 330;
 const rect_t LAYOUT_MUTE = {846, 352, 128, 22};
 const rect_t LAYOUT_SWITCH[2] = {{846, 394, 62, 18}, {912, 394, 62, 18}};
@@ -84,7 +95,8 @@ control_t layout_hit(const layout_t *l, double x, double y) {
         }
     }
     for (int i = 0; i < 4; i++) {
-        if (inside(p, LAYOUT_TOGGLE[i], RECT_REACH)) {
+        rect_t r;
+        if (layout_toggle(l, i, &r) && inside(p, r, RECT_REACH)) {
             return CONTROL_GRID + i;
         }
     }

@@ -83,11 +83,14 @@ run "window: layout, looks, drawing" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Wer
 run "keymap" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I src/window \$(pkg-config --cflags sdl2) \
     linux/tests/keymap_test.c src/window/keymap.c -o '$T/keymap' && '$T/keymap'"
 
-# the virtual grid: its window (WINDOW_PNG draws it too), and its side of monome's protocol
-# over a pseudo terminal, with the test as the host
+# the virtual grid and arc (a debug build's): their windows (WINDOW_PNG draws them too),
+# and their side of monome's protocol over a pseudo terminal, with the test as the host
 run "virtual grid: its window" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/window -I src/grid \
     linux/tests/grid_view_test.c src/window/grid_view.c src/window/look.c src/grid/mext.c \
     \$(pkg-config --cflags --libs cairo) -lm -o '$T/grid_view' && '$T/grid_view' ${WINDOW_PNG:-}"
+run "virtual arc: its window" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/window -I src/grid \
+    linux/tests/arc_view_test.c src/window/arc_view.c src/window/look.c src/grid/mext.c \
+    \$(pkg-config --cflags --libs cairo) -lm -o '$T/arc_view' && '$T/arc_view' ${WINDOW_PNG:-}"
 run "virtual grid and arc: the protocol" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/grid \
     linux/tests/vdevice_test.c src/grid/mext.c src/grid/vdevice.c -lpthread -o '$T/vdevice' && '$T/vdevice'"
 
@@ -119,7 +122,7 @@ run "SYSTEM > LOOK" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/look_menu_
 run "audio controls: INPUT, PLUGIN, OUT, MUTE" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/audio_controls_test.lua'"
 run "SYSTEM > AUDIO" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/audio_menu_test.lua'"
 run "SYSTEM > PLUGIN" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/plugin_menu_test.lua'"
-run "virtual grid: its slot" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/grid_slots_test.lua'"
+run "virtual grid and arc: their slots" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/virtual_slots_test.lua'"
 
 # libmonome itself opens the virtual grid and arc, as norns does (libmonome comes with
 # linux/setup-deps.sh, as norns' build needs it)
@@ -152,6 +155,24 @@ leaks() {
     return $bad
 }
 [ $NO_BUILD -eq 1 ] || run "no build paths or sudo in the programs" leaks
+
+# the virtual grid and arc are only in a debug build (linux/build.sh --debug): a release
+# has none of their code, nor the window's words for them
+devices_only_in_debug() {
+    local kind has=0
+    kind="$(cat "$OUT/waf/build-kind" 2>/dev/null)" || { echo "no build/waf/build-kind: run linux/build.sh"; return 1; }
+    if nm -D "$OUT/waf/norns" | grep -q ' T monome_platform_get_dev_serial$' ||
+        grep -qa 'Zyxdrasil grid\|virtual grid' "$OUT/waf/norns"; then
+        has=1
+    fi
+    echo "a $kind build; the virtual devices: $has"
+    case "$kind" in
+    debug) [ $has -eq 1 ] ;;
+    release) [ $has -eq 0 ] ;;
+    *) false ;;
+    esac
+}
+[ $NO_BUILD -eq 1 ] || run "virtual grid and arc only in a debug build" devices_only_in_debug
 
 if [ -n "$VERDANDI" ]; then
     run "no Verdandi code" python3 linux/check-provenance.py --verdandi "$VERDANDI" --lines \

@@ -1,0 +1,27 @@
+The virtual grid and arc (the window's GRID and ARC, in a debug build) give their slots
+back when they are gone.
+
+norns keeps each grid and arc slot's device by name, also over a restart (system.state),
+and gives a new device the first slot with no name. The virtual devices come and go with
+their windows: their names would hold slot 1 after a window closed, and a grid or arc on
+USB would land in slot 2, where Zyxdrasil doesn't look. lua/core/zyxdrasil_virtual.lua
+hands such a slot to a connected device that has none (or one in a later slot), or back
+to "none", whenever norns brings its slots up to date. It is loaded right after norns'
+grid and arc modules.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/lua/core/startup.lua b/lua/core/startup.lua
+--- a/lua/core/startup.lua
++++ b/lua/core/startup.lua
+@@ -14,6 +14,9 @@
+ crow = require 'core/crow'
+ grid = require 'core/grid'
+ arc = require 'core/arc'
++-- Zyxdrasil's virtual grid and arc give their slots back when they are gone
++-- (lua/core/zyxdrasil_virtual.lua)
++require 'core/zyxdrasil_virtual'
+ hid = require 'core/hid'
+ metro = require 'core/metro'
+ clock = require "core/clock"

@@ -52,6 +52,9 @@ typedef struct {
     int sx, sy;       // the screen's top left, in device pixels
     box_t glass;      // the screen's area round it (black, or TERM's glass)
     box_t column;     // the controls (empty in screen only)
+    bool devices;     // GRID and ARC are in the column (a debug build: window.h); without
+                      // them INPUT and PLUGIN take the middle of their space. false from
+                      // layout_fit: the window sets it
 } layout_t;
 
 // the layout for a window of w x h device pixels
@@ -77,11 +80,15 @@ typedef struct {
     double x, y, w, h;
 } rect_t;
 
+// toggle i (0 GRID, 1 ARC, 2 INPUT, 3 PLUGIN): where it is, in units; false when it isn't
+// in the column (GRID and ARC without l->devices)
+bool layout_toggle(const layout_t *l, int i, rect_t *r);
+
 extern const rect_t LAYOUT_GLASS;     // the screen's area
 extern const point_t LAYOUT_KEY[3];   // K1-K3, centres
 extern const point_t LAYOUT_KNOB[3];  // E1-E3, centres
 extern const double LAYOUT_KEY_R, LAYOUT_KNOB_R;
-extern const rect_t LAYOUT_TOGGLE[4]; // GRID ARC INPUT PLUGIN
+extern const rect_t LAYOUT_TOGGLE[4]; // GRID ARC INPUT PLUGIN, with the devices (layout_toggle)
 extern const double LAYOUT_RULE_Y[2]; // the lines between the groups
 extern const double LAYOUT_OUT_X0, LAYOUT_OUT_X1, LAYOUT_OUT_Y;
 extern const rect_t LAYOUT_MUTE;

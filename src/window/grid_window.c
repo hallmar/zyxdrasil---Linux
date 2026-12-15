@@ -9,6 +9,7 @@
 #include <cairo.h>
 
 #include "grid_view.h"
+#include "pane.h"
 #include "vdevice.h"
 
 #define GRID_NAME "virtual grid"
@@ -24,12 +25,7 @@ static struct {
     atomic_bool lights_new;
     mext_t lights;
 
-    SDL_Window *sdl;
-    Uint32 id; // SDL's number for the window
-    SDL_Renderer *renderer;
-    SDL_Texture *texture;
-    cairo_surface_t *canvas;
-    cairo_t *cr;
+    pane_t pane;
     grid_view_t view;
     bool dirty;
 
@@ -164,73 +160,15 @@ static void latch(int col, int row) {
 // --- the window ----------------------------------------------------------------------------
 
 static void pixels(int x, int y, double *px, double *py) {
-    int ww = 1, wh = 1;
-    SDL_GetWindowSize(g.sdl, &ww, &wh);
-    *px = x * (double)g.view.w / (ww > 0 ? ww : 1);
-    *py = y * (double)g.view.h / (wh > 0 ? wh : 1);
+    pane_pixels(&g.pane, x, y, px, py);
 }
 
 static bool fit(void) {
-    int pw = 0, ph = 0;
-    if (SDL_GetRendererOutputSize(g.renderer, &pw, &ph) != 0 || pw < 1 || ph < 1) {
-        return false;
+    if (pane_fit(&g.pane)) {
+        g.view = grid_view_fit(g.size, g.pane.w, g.pane.h);
+        g.dirty = true;
     }
-    if (g.canvas != NULL && pw == g.view.w && ph == g.view.h) {
-        return true;
-    }
-    if (g.cr != NULL) {
-        cairo_destroy(g.cr);
-        cairo_surface_destroy(g.canvas);
-    }
-    if (g.texture != NULL) {
-        SDL_DestroyTexture(g.texture);
-    }
-    g.canvas = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
-    g.cr = cairo_create(g.canvas);
-    g.texture = SDL_CreateTexture(g.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, pw, ph);
-    g.view = grid_view_fit(g.size, pw, ph);
-    g.dirty = true;
-    return g.texture != NULL && cairo_status(g.cr) == CAIRO_STATUS_SUCCESS;
-}
-
-static void window_close(void) {
-    if (g.cr != NULL) {
-        cairo_destroy(g.cr);
-        cairo_surface_destroy(g.canvas);
-    }
-    if (g.texture != NULL) {
-        SDL_DestroyTexture(g.texture);
-    }
-    if (g.renderer != NULL) {
-        SDL_DestroyRenderer(g.renderer);
-    }
-    if (g.sdl != NULL) {
-        SDL_DestroyWindow(g.sdl);
-    }
-    g.cr = NULL;
-    g.canvas = NULL;
-    g.texture = NULL;
-    g.renderer = NULL;
-    g.sdl = NULL;
-    g.id = 0;
-    g.view.w = g.view.h = 0;
-}
-
-static bool window_open(void) {
-    int w, h;
-    grid_view_start_size(g.size, &w, &h);
-    g.sdl = SDL_CreateWindow("Zyxdrasil grid", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h,
-                             SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    if (g.sdl == NULL) {
-        return false;
-    }
-    SDL_SetWindowMinimumSize(g.sdl, w / 3, h / 3);
-    g.renderer = SDL_CreateRenderer(g.sdl, -1, SDL_RENDERER_PRESENTVSYNC);
-    if (g.renderer == NULL) {
-        g.renderer = SDL_CreateRenderer(g.sdl, -1, SDL_RENDERER_SOFTWARE);
-    }
-    g.id = SDL_GetWindowID(g.sdl);
-    return g.renderer != NULL && fit();
+    return g.pane.image != NULL;
 }
 
 // a new size: a new device in norns, and the window takes the grid's shape
@@ -239,19 +177,16 @@ static void resize(int size) {
         return;
     }
     // as wide a key as now
-    int ww, wh, w0, h0, w1, h1;
-    SDL_GetWindowSize(g.sdl, &ww, &wh);
+    int w0, h0, w1, h1;
     grid_view_start_size(g.size, &w0, &h0);
     grid_view_start_size(size, &w1, &h1);
-    double scale = (double)ww / w0;
     mouse_let_go();
     device_close();
     g.size = size;
     size_save(size);
     device_open();
-    SDL_SetWindowMinimumSize(g.sdl, w1 / 3, h1 / 3);
-    SDL_SetWindowSize(g.sdl, (int)(w1 * scale), (int)(h1 * scale));
-    g.view.w = 0; // fit again
+    pane_reshape(&g.pane, w0, h0, w1, h1);
+    g.view = grid_view_fit(size, g.pane.w, g.pane.h);
     g.dirty = true;
 }
 
@@ -263,25 +198,27 @@ void grid_window_init(const char *home, grid_owner_t owner) {
 }
 
 bool grid_window_is_open(void) {
-    return g.sdl != NULL;
+    return g.pane.sdl != NULL;
 }
 
 bool grid_window_toggle(look_t look) {
-    if (g.sdl != NULL) {
+    if (g.pane.sdl != NULL) {
         mouse_let_go();
         device_close();
-        window_close();
+        pane_close(&g.pane);
         return true;
     }
     g.look = look;
     g.size = size_load();
-    if (!window_open()) {
+    int w, h;
+    grid_view_start_size(g.size, &w, &h);
+    if (!pane_open(&g.pane, "Zyxdrasil grid", w, h)) {
         fprintf(stderr, "grid: no window (%s)\n", SDL_GetError());
-        window_close();
         return false;
     }
+    g.view = grid_view_fit(g.size, g.pane.w, g.pane.h);
     if (!device_open()) {
-        window_close();
+        pane_close(&g.pane);
         return false;
     }
     g.dirty = true;
@@ -334,13 +271,13 @@ static void motion(int x, int y) {
 }
 
 bool grid_window_handle(const SDL_Event *e) {
-    if (g.sdl == NULL) {
+    if (g.pane.sdl == NULL) {
         return false;
     }
     switch (e->type) {
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP:
-        if (e->button.windowID != g.id) {
+        if (e->button.windowID != g.pane.id) {
             return false;
         }
         if (e->button.button == SDL_BUTTON_LEFT) {
@@ -355,15 +292,15 @@ bool grid_window_handle(const SDL_Event *e) {
         }
         return true;
     case SDL_MOUSEMOTION:
-        if (e->motion.windowID != g.id) {
+        if (e->motion.windowID != g.pane.id) {
             return false;
         }
         motion(e->motion.x, e->motion.y);
         return true;
     case SDL_MOUSEWHEEL:
-        return e->wheel.windowID == g.id;
+        return e->wheel.windowID == g.pane.id;
     case SDL_WINDOWEVENT:
-        if (e->window.windowID != g.id) {
+        if (e->window.windowID != g.pane.id) {
             return false;
         }
         switch (e->window.event) {
@@ -407,19 +344,15 @@ void grid_window_look(look_t look) {
 }
 
 void grid_window_render(void) {
-    if (g.sdl == NULL || !fit() || !g.dirty) {
+    if (g.pane.sdl == NULL || !fit() || !g.dirty) {
         return;
     }
     g.dirty = false;
-    grid_view_paint(g.cr, &g.view, g.look, &g.lights, (const uint8_t(*)[MEXT_SIDE_MAX])g.held, g.size,
+    grid_view_paint(g.pane.cr, &g.view, g.look, &g.lights, (const uint8_t(*)[MEXT_SIDE_MAX])g.held, g.size,
                     g.size_hover);
-    cairo_surface_flush(g.canvas);
-    SDL_UpdateTexture(g.texture, NULL, cairo_image_surface_get_data(g.canvas), cairo_image_surface_get_stride(g.canvas));
-    SDL_RenderClear(g.renderer);
-    SDL_RenderCopy(g.renderer, g.texture, NULL, NULL);
-    SDL_RenderPresent(g.renderer);
+    pane_show(&g.pane);
 }
 
 void grid_window_stop(void) {
-    window_close();
+    pane_close(&g.pane);
 }

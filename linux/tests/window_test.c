@@ -63,10 +63,27 @@ static void layout_sizes(void) {
             c = layout_hit(&l, dx(&l, LAYOUT_KNOB[i].x + LAYOUT_KNOB_R), dy(&l, LAYOUT_KNOB[i].y));
             expect(c == CONTROL_E1 + i, "%dx%d: E%d's edge finds %d", w, h, i + 1, c);
         }
-        for (int i = 0; i < 4; i++) {
-            rect_t r = LAYOUT_TOGGLE[i];
-            control_t c = layout_hit(&l, dx(&l, r.x + r.w / 2), dy(&l, r.y + r.h / 2));
-            expect(c == CONTROL_GRID + i, "%dx%d: toggle %d finds %d", w, h, i, c);
+        // the toggles: GRID and ARC only in a debug build (l.devices); then INPUT and PLUGIN
+        // sit lower, and where GRID and ARC were is nothing
+        for (int devices = 0; devices < 2; devices++) {
+            layout_t t = l;
+            t.devices = devices;
+            for (int i = 0; i < 4; i++) {
+                rect_t r;
+                bool there = layout_toggle(&t, i, &r);
+                expect(there == (i >= 2 || devices), "%dx%d: toggle %d there (devices %d)", w, h, i, devices);
+                if (there) {
+                    control_t c = layout_hit(&t, dx(&t, r.x + r.w / 2), dy(&t, r.y + r.h / 2));
+                    expect(c == CONTROL_GRID + i, "%dx%d: toggle %d finds %d (devices %d)", w, h, i, c, devices);
+                    expect(r.y > LAYOUT_RULE_Y[0] && r.y + r.h < LAYOUT_RULE_Y[1], "%dx%d: toggle %d between the rules",
+                           w, h, i);
+                }
+                if (!devices && i < 2) {
+                    rect_t was = LAYOUT_TOGGLE[i];
+                    control_t c = layout_hit(&t, dx(&t, was.x + was.w / 2), dy(&t, was.y + 2));
+                    expect(c != CONTROL_GRID + i, "%dx%d: no toggle %d without the devices", w, h, i);
+                }
+            }
         }
         control_t c = layout_hit(&l, dx(&l, (LAYOUT_OUT_X0 + LAYOUT_OUT_X1) / 2), dy(&l, LAYOUT_OUT_Y));
         expect(c == CONTROL_OUT, "%dx%d: OUT finds %d", w, h, c);
@@ -180,6 +197,7 @@ static void draw(const char *dir, const char *name, int w, int h, bool screen_on
     cairo_surface_t *picture = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     cairo_t *cr = cairo_create(picture);
     layout_t l = layout_fit(w, h, screen_only);
+    l.devices = p->grid_open; // the "used" panel as a debug build has it
     paint_window(cr, &l, look);
     paint_column(cr, &l, look, p);
     paint_screen(cr, &l, look, frame, message);

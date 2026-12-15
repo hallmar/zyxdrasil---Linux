@@ -177,7 +177,7 @@ static void norns_toggle(cairo_t *cr, rect_t r, const char *name, bool on, bool 
     }
 }
 
-static void norns_controls(cairo_t *cr, const panel_t *p) {
+static void norns_controls(cairo_t *cr, const layout_t *l, const panel_t *p) {
     for (int i = 0; i < 3; i++) {
         // a key: an outline, filled while held
         bool up = p->hover == CONTROL_K1 + i;
@@ -207,8 +207,11 @@ static void norns_controls(cairo_t *cr, const panel_t *p) {
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
     }
     for (int i = 0; i < 4; i++) {
-        norns_toggle(cr, LAYOUT_TOGGLE[i], toggle_name(p, i), toggle_on(p, i), p->hover == CONTROL_GRID + i,
-                     p->pressed == CONTROL_GRID + i);
+        rect_t r;
+        if (layout_toggle(l, i, &r)) {
+            norns_toggle(cr, r, toggle_name(p, i), toggle_on(p, i), p->hover == CONTROL_GRID + i,
+                         p->pressed == CONTROL_GRID + i);
+        }
     }
 
     // OUT: a thin track, lit up to the level (not while muted), and a small cap
@@ -262,7 +265,7 @@ static void term_toggle(cairo_t *cr, const palette_t *pal, double x, double y, c
     words(cr, x, y, s, LEFT);
 }
 
-static void term_controls(cairo_t *cr, const palette_t *pal, const panel_t *p) {
+static void term_controls(cairo_t *cr, const layout_t *l, const palette_t *pal, const panel_t *p) {
     for (int i = 0; i < 3; i++) {
         // a key: a box with its name, inverted while held
         bool up = p->hover == CONTROL_K1 + i;
@@ -303,7 +306,10 @@ static void term_controls(cairo_t *cr, const palette_t *pal, const panel_t *p) {
 
     char s[24];
     for (int i = 0; i < 4; i++) {
-        rect_t r = LAYOUT_TOGGLE[i];
+        rect_t r;
+        if (!layout_toggle(l, i, &r)) {
+            continue;
+        }
         bool on = toggle_on(p, i), up = p->hover == CONTROL_GRID + i || p->pressed == CONTROL_GRID + i;
         if (i == 2) {
             snprintf(s, sizeof s, "IN:%s", toggle_name(p, i));
@@ -368,10 +374,10 @@ void paint_column(cairo_t *cr, const layout_t *l, look_t look, const panel_t *p)
     units(cr, l);
     if (look.term) {
         term_labels(cr, pal);
-        term_controls(cr, pal, p);
+        term_controls(cr, l, pal, p);
     } else {
         norns_labels(cr);
-        norns_controls(cr, p);
+        norns_controls(cr, l, p);
     }
     paint_switch(cr, look, p);
     cairo_restore(cr);

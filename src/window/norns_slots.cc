@@ -14,7 +14,9 @@
 //                                              "mic", "sys" or "plug"; out 0-1
 //   _norns.window_message(text[, ms])          a short message over the screen
 //   _norns.window_grid([open])                 the virtual grid's window: open or not;
-//                                              with true / false, opens / closes it
+//                                              with true / false, opens / closes it (a
+//                                              debug build only: debug_build.h)
+//   _norns.window_arc([open])                  the same for the virtual arc
 //   _norns.window_control(what, value)         Lua's own: the window calls it when an audio
 //                                              control is used (window.h)
 // with the INPUT switch (src/audio/audio_lua.h) and the plugin host (src/rack/rack_link.h).
@@ -39,6 +41,7 @@
 
 #include "audio_lua.h"
 #include "call.h"
+#include "debug_build.h"
 #include "input_router.h"
 #include "paint.h"
 #include "rack_link.h"
@@ -145,18 +148,20 @@ static void send_control(const char *what, double value) {
     norns_call("window_control", 2, args);
 }
 
-// the virtual grid, as norns' device monitor adds a grid on USB: libmonome opens it before
+#if ZYXDRASIL_DEBUG
+// the virtual grid or arc, as norns' device monitor adds one on USB: libmonome opens it before
 // this returns (norns then takes libmonome's name for it, so the name it is given here is
 // norns' to free)
-static void grid_plug(const char *path, const char *name) {
+static void device_plug(const char *path, const char *name) {
     char *norns_name = strdup(name);
     dev_list_add(DEV_TYPE_MONOME, path, norns_name, NULL);
 }
 
 // returns once norns has closed it
-static void grid_unplug(const char *gone) {
+static void device_unplug(const char *gone) {
     dev_list_remove(DEV_TYPE_MONOME, gone);
 }
+#endif
 
 static const window_events_t events = {
     .key = send_key,
@@ -164,8 +169,10 @@ static const window_events_t events = {
     .keyboard = send_keyboard,
     .close = send_close,
     .control = send_control,
-    .grid_plug = grid_plug,
-    .grid_unplug = grid_unplug,
+#if ZYXDRASIL_DEBUG
+    .device_plug = device_plug,
+    .device_unplug = device_unplug,
+#endif
 };
 
 //// for Lua
@@ -214,12 +221,31 @@ static int lua_window_message(lua_State *l) {
     return 0;
 }
 
+#if ZYXDRASIL_DEBUG
+// what [open] asks for: -1 nothing (none or nil), 1 open, 0 close. a number is 0 or not, as
+// norns' own 0 / 1 settings (in Lua 0 is true)
+static int wanted(lua_State *l) {
+    if (lua_isnoneornil(l, 1)) {
+        return -1;
+    }
+    if (lua_type(l, 1) == LUA_TNUMBER) {
+        return lua_tonumber(l, 1) != 0 ? 1 : 0;
+    }
+    return lua_toboolean(l, 1) ? 1 : 0;
+}
+
 // _norns.window_grid([open]): whether it is open (before a change asked for here is made)
 static int lua_window_grid(lua_State *l) {
-    int want = lua_isnoneornil(l, 1) ? -1 : lua_toboolean(l, 1) ? 1 : 0;
-    lua_pushboolean(l, window_grid(want));
+    lua_pushboolean(l, window_grid(wanted(l)));
     return 1;
 }
+
+// _norns.window_arc([open]): the same for the virtual arc
+static int lua_window_arc(lua_State *l) {
+    lua_pushboolean(l, window_arc(wanted(l)));
+    return 1;
+}
+#endif
 
 // on Lua's thread: the functions into _norns
 static void functions_weave(lua_State *l, void *value, void *context) {
@@ -234,8 +260,12 @@ static void functions_weave(lua_State *l, void *value, void *context) {
         lua_setfield(l, -2, "window_audio");
         lua_pushcfunction(l, lua_window_message);
         lua_setfield(l, -2, "window_message");
+#if ZYXDRASIL_DEBUG
         lua_pushcfunction(l, lua_window_grid);
         lua_setfield(l, -2, "window_grid");
+        lua_pushcfunction(l, lua_window_arc);
+        lua_setfield(l, -2, "window_arc");
+#endif
         audio_lua_register(l);
         rack_link_register(l);
     }

@@ -6,8 +6,8 @@ computer, on a Linux PC**, built on **monome/norns v3.0.2, untouched**
 nothing else, and nothing goes to the internet.
 
 > **Work in progress.** This is the rebuild on upstream norns. It doesn't have these yet:
-> the virtual arc (R5), the DAW plugin (R6) and the `.deb` package (R-last). For those,
-> use the releases built from main.
+> the DAW plugin (R6) and the `.deb` package (R-last). For those, use the releases built
+> from main.
 
 ## Build and run
 
@@ -15,7 +15,7 @@ On Ubuntu 24.04 or Linux Mint 22:
 
 ```
 linux/setup-deps.sh       # once: packages (apt), monome/norns, waf, libmonome
-linux/build.sh            # into build/
+linux/build.sh            # into build/ (--debug: a debug build, below)
 linux/zyxdrasil.sh        # the window; --terminal: norns' Lua prompt in the terminal
 linux/tests/run.sh [--verdandi <checkout>]
 ```
@@ -40,7 +40,6 @@ Zyxdrasil uses the keyboard itself (it's a tracker), so the norns keys are on **
 | Alt + Q W, A S, Z X | E1, E2, E3 down / up (with Shift, 5 steps) |
 | Alt + arrows | E2 (up / down), E3 (left / right) |
 | Alt + Esc | norns mode on or off: the keys above work without Alt. The window title then ends in "· keys" |
-| F6 | the virtual grid's window |
 | F10 | the screen only (kept for the next start) |
 | F11 | full screen |
 | F12 | the look: NORNS or TERM |
@@ -52,8 +51,6 @@ Under the knobs:
 | INPUT | what Zyxdrasil's input hears, in turn: **MIC** your default input (a microphone or an audio interface), **SYS** the sound of every other program (a video in the browser, a synth), **PLUG** the CLAP plugin picked in SYSTEM > PLUGIN (only while one is loaded), **OFF** nothing. A first start is OFF, so a laptop's speakers don't feed back into its microphone; after that your choice is kept. In SYS the other programs still play as before, so norns' input monitor stays silent meanwhile |
 | PLUGIN | opens and closes the plugin's own window; with no plugin loaded, SYSTEM > PLUGIN to pick one. Lit while a plugin is loaded |
 | OUT, MUTE | the output level (the MIX page's "output"): click or drag along OUT, or turn the wheel over it; double-click for 0 dB. MUTE silences it and gives it back |
-| GRID | the virtual grid's window, open or closed (F6 too) |
-| ARC | not yet (R5) |
 | NORNS, TERM | the look |
 
 **A CLAP plugin as an instrument.** Zyxdrasil can play one CLAP plugin (a synth, a drum
@@ -64,14 +61,6 @@ play it through. K3 again opens its window; "none" unloads it. The plugin runs i
 program of its own (`plugin_rack`): if it crashes, Zyxdrasil keeps running, and the host
 starts again without it. Its settings are kept in `~/zyxdrasil/rack`.
 
-**The virtual grid.** GRID opens a monome grid in a window of its own: norns sees it as a
-grid on USB, "virtual grid", and Zyxdrasil plays it as one. Click a key to press it (held
-while the button is); drag across keys to play them in turn; right-click or Ctrl-click
-latches a key down, for chords, and again lets it go. Under the keys, 64, 128 or 256
-picks its size (kept for the next start). It takes the first free grid slot, slot 1 if
-you have no other grid; when its window closes it gives the slot back, to a grid on USB if
-one is plugged in, so a real grid takes over where Zyxdrasil looks.
-
 **Sample rate and buffer:** SYSTEM > AUDIO. APPLY restarts Zyxdrasil with them; the last
 line says what PipeWire runs it at (another program can ask for a smaller buffer).
 
@@ -79,20 +68,43 @@ NORNS is dark and flat; TERM looks like a terminal, with a glowing screen in gre
 or a modern grey. Click TERM again for the next colours; SYSTEM > LOOK has them and the
 glow. The look is kept for the next start.
 
+## A debug build
+
+`linux/build.sh --debug` adds a virtual monome grid and arc, for working on Zyxdrasil
+without the hardware. They aren't in a release, or in any build without `--debug`: their
+code isn't built in (`linux/tests/run.sh` checks which kind of build it has). In a debug
+build the column has GRID and ARC (F6 and F7 too), each a window of its own that norns
+sees as a device on USB:
+
+- **GRID**, "virtual grid": click a key to press it (held while the button is); drag
+  across keys to play them in turn; right-click or Ctrl-click latches a key down, for
+  chords, and again lets it go. 64, 128 or 256 under the keys picks its size (kept as
+  `.vgrid-size`).
+- **ARC**, "monome arc virtual", four knobs: drag round a knob to turn it (one turn of the
+  mouse is a turn of the knob; Shift for finer), or turn the wheel over it; the right
+  button pushes it.
+- From Lua: `_norns.window_grid([open])`, `_norns.window_arc([open])` (open: true / false, or 1 / 0).
+
+Each takes the first free slot, slot 1 if no other grid or arc is there. When its window
+closes it gives the slot back, to a grid or arc on USB if one is plugged in, so real
+hardware takes over where Zyxdrasil looks (patch 19; a release does this too, for slots
+an earlier version saved).
+
 ## The layout
 
 ```
 third-party/norns   monome/norns v3.0.2 (a submodule), never changed
 patches/norns/      each change to norns, one purpose per patch, with a header saying why
 src/window/         the window (SDL): norns' screen:sdl and input:sdl slots, the layout,
-                    the NORNS and TERM looks, keys and mouse; the virtual grid's window
+                    the NORNS and TERM looks, keys and mouse; a debug build's grid and
+                    arc windows
 src/standins/       the Pi's OLED and headphone-amp drivers, as nothing on a computer
 src/home_we/        /home/we for Zyxdrasil's own paths (a library the launcher preloads)
 src/audio/          the INPUT switch: a JACK client that plugs MIC, SYS or PLUG into
                     norns' input
 src/rack/           the CLAP plugin host (its own program), and norns' link to it
-src/grid/           the virtual grid: monome's serial protocol from the device's side, over
-                    a pseudo terminal that libmonome opens as a grid
+src/grid/           a debug build's virtual grid and arc: monome's serial protocol from the
+                    device's side, over a pseudo terminal that libmonome opens
 src/norns/          calls into norns' Lua from other threads
 third-party/clap    the CLAP SDK's headers (MIT), for the plugin host
 lua/                our own Lua, added beside norns' (never in place of a norns file)
@@ -115,16 +127,15 @@ zyxdrasil/          the Zyxdrasil script this app comes with (linux/import-zyxdr
 - **Text on whole pixels** (patch 18): right-aligned and centred text start on a whole
   pixel, as on a norns. Newer cairo would put them half a pixel off, and Zyxdrasil's
   screen would smear.
-- **The virtual grid's slot** (patch 19): a grid slot that names the virtual grid while
-  its window is closed goes to a grid that is plugged in, or back to none.
 - **`/home/we`**: Zyxdrasil writes to `/home/we/...` as on a norns; programs started by
   the launcher see Zyxdrasil's home there. Nothing is made at `/home/we`.
 - **Sound** through PipeWire's JACK, at the rate and buffer of SYSTEM > AUDIO
   (`~/zyxdrasil/audio.conf`).
 - **The plugin host** talks to norns over a UNIX socket in `~/zyxdrasil` (only you can
   open it); nothing goes over the network.
-- **The virtual grid** is a pseudo terminal only you can open (`/dev/pts/N`, mode 600),
-  there while its window is open; nothing goes over the network.
+- **A debug build's virtual grid and arc** are pseudo terminals only you can open
+  (`/dev/pts/N`, mode 600), there while their windows are open; nothing goes over the
+  network. A release has none.
 
 ## Credits and licence
 

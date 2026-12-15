@@ -8,7 +8,10 @@
 #      library
 #   3. the Zyxdrasil script and its programs: linux/build-zyxdrasil.sh build/zyxdrasil
 #
-# usage: linux/build.sh [configure]   (configure: configure again first)
+# usage: linux/build.sh [--debug] [configure]
+#   --debug     a debug build: with the virtual grid and arc (src/window/debug_build.h).
+#               a release is built without it; build/waf/build-kind says which it was
+#   configure   configure again first
 
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,6 +27,16 @@ fail() {
     echo "build: $*" >&2
     exit 1
 }
+
+DEBUG=0
+CONFIGURE=0
+for a in "$@"; do
+    case "$a" in
+    --debug) DEBUG=1 ;;
+    configure) CONFIGURE=1 ;;
+    *) fail "usage: linux/build.sh [--debug] [configure]" ;;
+    esac
+done
 
 [ -x "$WAF" ] || fail "no waf 2.1: run linux/setup-deps.sh first"
 [ -f "$UPSTREAM/matron/src/main.cc" ] || fail "no third-party/norns: git submodule update --init third-party/norns"
@@ -58,13 +71,20 @@ mv "$STAGE" "$OUT/norns-src"
 
 # 2. norns and the /home/we library
 cd "$REPO"
-if [ "${1:-}" = "configure" ] || [ ! -f "$OUT/waf/c4che/_cache.py" ]; then
+if [ $CONFIGURE -eq 1 ] || [ ! -f "$OUT/waf/c4che/_cache.py" ]; then
     python3 "$WAF" configure --out="$OUT/waf"
 fi
 # from the folder that has the lock file
-(cd "$OUT/waf" && python3 "$WAF" build -j "$(nproc)") || fail "waf build failed"
+kind=release
+build_args=()
+if [ $DEBUG -eq 1 ]; then
+    kind=debug
+    build_args=(--debug-devices)
+fi
+(cd "$OUT/waf" && python3 "$WAF" build -j "$(nproc)" "${build_args[@]}") || fail "waf build failed"
+echo "$kind" >"$OUT/waf/build-kind"
 
 # 3. the script
 "$REPO/linux/build-zyxdrasil.sh" "$OUT/zyxdrasil"
 
-echo "build: done. run: linux/zyxdrasil.sh"
+echo "build: done ($kind build). run: linux/zyxdrasil.sh"
