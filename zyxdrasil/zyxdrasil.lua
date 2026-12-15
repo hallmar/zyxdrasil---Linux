@@ -59,6 +59,7 @@ mixer_=include("lib/mixer")
 lseq_=include("lib/lseq")
 tli_=include("lib/tli")
 projectfile_=include("lib/projectfile") -- project save and load: data/zyxdrasil/projects/<name>/
+merge_=include("lib/merge") -- merging another project or a zxcvbn PSET into the open one (Project settings)
 bundle_=include("lib/bundle") -- a project zipped with its samples, to move it to another norns
 projectmenu_=include("lib/projectmenu") -- the project menu (CTRL+S on the Project screen)
 tli=tli_:new()
@@ -152,13 +153,11 @@ function init2()
   os.execute("mkdir -p ".._path.data.."zyxdrasil/meta")
   os.execute("mkdir -p "..projectfile_.folder())
   os.execute("mkdir -p "..bundle_.folder())
-  os.execute("mkdir -p ".._path.data.."zyxdrasil/pages")
   -- waveform data and pictures, and the slices: the file browser makes waveforms before any
   -- sample is loaded (which made these too)
   for _,d in ipairs({"dats","cursors","pngs"}) do
     os.execute("mkdir -p ".._path.data.."zyxdrasil/"..d)
   end
-  os.execute(_path.code.."zyxdrasil/lib/oscnotify/run.sh &")
   os.execute(_path.code.."zyxdrasil/lib/oscconnect/run.sh &")
   os.execute(_path.code.."zyxdrasil/lib/osccpu/run.sh &")
 
@@ -223,6 +222,7 @@ function init2()
   params_sidechain()
   params_reverb()
   params_flanger()
+  params_throws()
   params_djfilter()
   params_kick()
   params_mixer()
@@ -409,7 +409,6 @@ function rerun()
 end
 
 function cleanup()
-  os.execute("pkill -f oscnotify")
   os.execute("pkill -f oscconnect")
   os.execute("pkill -f osccpu")
 end
@@ -650,6 +649,8 @@ function goto_screen(n)
   help_page:reset()
   if screen_ind==2 then
     screens[2]:stop_naming() -- a row name being typed is done when you leave the Project screen
+    screens[2]:release_throws() -- and K2/K3 throws end
+    screens[2]:cancel_placing() -- and so does placing a merge
   end
   if screen_ind==6 then
     screens[6]:release_hold() -- a retrig hold started on the Track screen ends when you leave it
@@ -1112,7 +1113,7 @@ function check_reverb()
     if reverb_should_be_on then
       break
     end
-    if params:get("play")==1 and tracks[i]~=nil and ((tracks[i].v.send_reverb or 0)>0 or tracks[i].shortcode_reverb) then
+    if params:get("play")==1 and tracks[i]~=nil and ((tracks[i].v.send_reverb or 0)>0 or tracks[i].shortcode_reverb or tracks[i]:throwing("send_reverb")) then
       reverb_should_be_on=true
       break
     end
@@ -1143,6 +1144,24 @@ function check_flanger()
   if params:get("flanger_on")~=(on and 1 or 0) then
     dprint("check_flanger",on)
     params:set("flanger_on",on and 1 or 0)
+  end
+end
+
+-- FX throws (K2/K3 on the Project screen, THROW on the grid): how far a held throw opens a track's
+-- delay or reverb send. The reverb send is wet/dry, so the reverb throw stays below 100% to keep
+-- the dry sound in. Saved with the project; rows on the FX screen.
+function params_throws()
+  params:add_group("FX THROWS",2)
+  for _,p in ipairs({{"delay_throw","delay throw",100},{"reverb_throw","reverb throw",50}}) do
+    params:add_control(p[1],p[2],controlspec.new(0,100,"lin",1,p[3],"%",1/100))
+    params:set_action(p[1],function()
+      for _,t in ipairs(tracks or {}) do -- a throw held now follows the new level
+        local field=p[1]=="delay_throw" and "send_delay" or "send_reverb"
+        if t:throwing(field) then
+          t:push_live(field)
+        end
+      end
+    end)
   end
 end
 

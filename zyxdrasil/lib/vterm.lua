@@ -130,29 +130,6 @@ function VTerm:save()
     table.insert(self.history,self.text)
     self.history_pos=#self.history
   end
-  -- write it to a page
-  debounce_fn["ignore_page"]={
-    30,function()
-    end
-  }
-
-  -- save all
-  debounce_fn["save_all"]={3,function() 
-    -- local f=io.open(_path.data.."zxcvbn/pages/"..self.id,"w")
-    -- io.output(f)
-    -- io.write(self.text)
-    -- io.close(f)
-    -- local current_pat_no = track_patterns[1][TP_y]
-    -- local s=(patterns[current_pat_no].states[1].text or "")
-    -- for i=2,8 do -- TODO re-enable this whenever I get the chance to take a proper look at it.
-    --   s=string.format("%s\n\n###\n\n%s",s,(patterns[current_pat_no].states[1].text or ""))
-    -- end
-    -- local f=io.open(_path.data.."zxcvbn/pages/all","w")
-    -- io.output(f)
-    -- io.write(s)
-    -- io.close(f)      
-  end}
-
 end
 
 function VTerm:undo()
@@ -361,18 +338,6 @@ function VTerm:keyboard(k,v)
   elseif k=="UP" then
     if v>0 then
       self:move_cursor(-1,0)
-    end
-  elseif k=="CTRL+E" then
-    if v==1 then
-      -- do explode
-      local ptn=patterns[self.id]
-      if ptn~=nil and ptn.tli~=nil then
-        local f=io.open(_path.data.."zxcvbn/tli.json","w")
-        io.output(f)
-        io.write(json.encode(ptn.tli))
-        io.close(f)
-        os.execute(_path.code.."zxcvbn/lib/acrostic/acrostic --in ".._path.data.."zxcvbn/tli.json --out ".._path.data.."zxcvbn/pages/")
-      end
     end
   elseif k=="CTRL+Q" then
     if v==1 then

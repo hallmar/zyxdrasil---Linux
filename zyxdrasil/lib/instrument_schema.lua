@@ -498,7 +498,7 @@ Schema.shortcode_hints={
   ["N.glide"]={range="0-1000 ms"},
   ["T.bend"]={label="tune",range="-200..200",note="cents"},
   ["M.trom_mode"]={range="1-6",note="A-F"},
-  ["M.thrir_slide"]={label="slide:accent",range="0-1:0-1",note="M1:1 both, M1 slide, M0:1 accent"},
+  ["M.thrir_slide"]={label="slide:accent",range="0-1:0-1",note="M1 slide, M0:1 accent"},
 }
 
 -- the instrument shortcodes in the order the help page and the Instrument screen list them

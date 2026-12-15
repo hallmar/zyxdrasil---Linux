@@ -68,7 +68,7 @@ zyxdrasil.sh            the launcher (bash), in place of the norns' services
 ├── sclang ─ scsynth    SuperCollider, from Ubuntu
 ├── plugin_rack         the CLAP instrument of SYSTEM > PLUGIN (started again if it crashes)
 ├── daw_bridge          the DAW plugin's other end (started again if it crashes)
-└── Zyxdrasil's programs  aubiogo, osccpu, oscnotify, oscconnect (Zyxdrasil starts them)
+└── Zyxdrasil's programs  aubiogo, osccpu, oscconnect (Zyxdrasil starts them)
 ```
 
 Closing the window (or SLEEP, or Ctrl-C) makes the launcher stop every one of them.

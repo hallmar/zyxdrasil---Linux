@@ -69,20 +69,11 @@ function Installer:is_installed()
     do return false end
   end
 
-  if not util.file_exists(_path.code.."zyxdrasil/lib/acrostic/acrostic") then
-    print("INSTALL NEEDED: acrostic")
-    do return false end
-  end
-
   if not util.file_exists(_path.code.."zyxdrasil/lib/oscconnect/oscconnect") then
     print("INSTALL NEEDED: oscconnect")
     do return false end
   end
 
-  if not util.file_exists(_path.code.."zyxdrasil/lib/oscnotify/oscnotify") then
-    print("INSTALL NEEDED: oscnotify")
-    do return false end
-  end
   self.ready_to_go=true
   return true
 end

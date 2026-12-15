@@ -107,11 +107,11 @@ Never edit it here: change Zyxdrasil in its own repository, then import it again
 - records the commit in `zyxdrasil/.source`.
 
 On a norns, Zyxdrasil's installer downloads what it needs. Here the framework provides it:
-- **its programs** (auto slices, the CPU meter, the peer link, reloading pages):
-  `linux/build-zyxdrasil.sh` builds the ones its `HELPERS` line lists (now `aubiogo`,
-  `acrostic`, `oscconnect`, `osccpu` and `oscnotify`) from their Go source in the copy,
-  into `build/zyxdrasil/lib/<name>/<name>`, where Zyxdrasil looks for them. `oscnotify`
-  gets a small wrapper that turns the norns' paths (`/home/we/...`) into this home's.
+- **its programs** (auto slices, the CPU meter, the peer link):
+  `linux/build-zyxdrasil.sh` builds every one the copy has the Go source of (each
+  `lib/<name>/` with a `go.mod`; now `aubiogo`, `oscconnect` and `osccpu`) into
+  `build/zyxdrasil/lib/<name>/<name>`, where Zyxdrasil looks for them. It stops if
+  Zyxdrasil's `lib/installer.lua` checks for a program the copy can't build.
 - **`/home/we`:** Zyxdrasil names it in places. `src/home_we` is a small library the
   launcher preloads into norns and SuperCollider: it turns `/home/we` into Zyxdrasil's
   home. Nothing is made at `/home/we`.
@@ -140,8 +140,8 @@ Every new version of Zyxdrasil reaches users as a new release of this framework:
    `linux/zyxdrasil-ignore.txt` and import again.
 
 3. **Check what the framework has to follow.** Most releases need nothing here. Look for:
-   - **a new or removed Go program** in `zyxdrasil/lib/` (a folder with a `go.mod`): add it
-     to or remove it from `HELPERS` in `linux/build-zyxdrasil.sh`.
+   - **a new or removed Go program** in `zyxdrasil/lib/` (a folder with a `go.mod`): the
+     build follows by itself; update the programs named in [SECURITY.md](SECURITY.md).
    - **changed Go modules** (`git diff --stat zyxdrasil/lib/*/go.mod`): update the module
      table in [SECURITY.md](SECURITY.md) (`go version -m build/zyxdrasil/lib/*/*` lists
      them after the build). `make-release.sh` collects their licences.

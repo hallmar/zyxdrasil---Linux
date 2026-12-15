@@ -6,7 +6,8 @@
 --   SHIFT+LEFT/RIGHT  a bigger step, where a row has one (tempo: 10 BPM)
 --   ESC, K2          back from the name or the list
 -- Rows: quick save (the current project; the first time it asks for a name), save as, load,
--- make bundle (saves, then zips the project with its samples) and load bundle; then the
+-- make bundle (saves, then zips the project with its samples) and load bundle, merge (another
+-- project or a zxcvbn PSET, placed on the Project screen: lib/merge.lua) and new project; then the
 -- playback settings and MIDI feedback (lib/midifb.lua): params saved with the project. Launch
 -- quantize, swing and MIDI feedback are kept out of the PARAMS menu; tempo is the norns clock's
 -- own (PARAMS > CLOCK has it too).
@@ -21,6 +22,8 @@ local ROWS={
   {id="load",label="load"},
   {id="make_bundle",label="make bundle"},
   {id="load_bundle",label="load bundle"},
+  {id="merge",label="merge"},
+  {id="new",label="new project"},
   {heading="playback"},
   {param="clock_tempo",label="tempo",big=10,unit=" bpm"},
   {param="launch_quant",label="launch quantize"},
@@ -43,7 +46,7 @@ end
 function projectmenu:init()
   self.top=1 -- first row shown
   self.mode="menu" -- menu, name (typing a name for save as) or list (picking a project or bundle)
-  self.list_kind="projects" -- what the list shows: "projects" or "bundles"
+  self.list_kind="projects" -- what the list shows: "projects", "bundles" or "merge" (projects, then zxcvbn PSETs)
   self.after_save=nil -- "bundle": the name typed is saved, then bundled
   self.row=1
   self.text=""
@@ -152,11 +155,33 @@ function projectmenu:bundle()
   end
 end
 
+-- the merge list: the saved projects, then the zxcvbn PSETs. Entries are {label=, value=, project=}
+-- or {label=, value=, pset=<path>}.
+local function merge_items()
+  local items={}
+  for _,name in ipairs(projectfile_.list()) do
+    table.insert(items,{label=name,value=name==projectfile_.current and "current" or nil,project=name})
+  end
+  for _,p in ipairs(merge_.zxcvbn_list()) do
+    table.insert(items,{label=string.format("%02d %s",p.number,p.name),value="zxcvbn",pset=p.file})
+  end
+  return items
+end
+
 function projectmenu:open_list(kind)
   self.list_kind=kind
-  self.names=kind=="bundles" and bundle_.list() or projectfile_.list()
+  if kind=="merge" then
+    self.items=merge_items()
+    self.names={}
+    for i,item in ipairs(self.items) do
+      self.names[i]=item.label
+    end
+  else
+    self.names=kind=="bundles" and bundle_.list() or projectfile_.list()
+  end
   if #self.names==0 then
-    show_message(kind=="bundles" and "no bundles in data/zyxdrasil/bundles" or "no projects yet")
+    show_message(kind=="bundles" and "no bundles in data/zyxdrasil/bundles"
+      or kind=="merge" and "no projects or zxcvbn PSETs" or "no projects yet")
     return
   end
   self.mode="list"
@@ -203,7 +228,44 @@ function projectmenu:do_row()
     self.after_save=nil
   elseif r.id=="load" then
     self:open_list("projects")
+  elseif r.id=="merge" then
+    self:open_list("merge")
+  elseif r.id=="new" then
+    if self:confirmed("new","","ENTER again: new project") then
+      projectfile_.new_project()
+      show_message("new project")
+      back_to_project()
+    end
   end
+end
+
+-- a project or zxcvbn PSET from the merge list: read it, check there are numbers for it, then
+-- place it on the Project screen
+function projectmenu:merge(item)
+  local block,why
+  if item.pset~=nil then
+    block,why=merge_.from_zxcvbn(item.pset)
+  else
+    block,why=merge_.from_project(item.project)
+  end
+  if block==nil then
+    show_message(why)
+    return
+  end
+  local plan
+  plan,why=merge_.plan(block)
+  if plan==nil then
+    show_message(why)
+    return
+  end
+  local row=merge_.first_fit(block,TP_y)
+  if row==nil then
+    show_message(string.format("no room: %d rows and a gap",block.height))
+    return
+  end
+  self.mode="menu"
+  back_to_project()
+  screens[2]:start_placing(block,plan,row)
 end
 
 function projectmenu:keyboard(k,v)
@@ -244,6 +306,11 @@ function projectmenu:keyboard(k,v)
     elseif k=="DOWN" then
       self.pick=util.clamp(self.pick+1,1,#self.names)
       self.confirm=nil
+    elseif (k=="ENTER" or k=="RIGHT") and v==1 and self.list_kind=="merge" then
+      local item=self.items[self.pick]
+      if item~=nil then
+        self:merge(item)
+      end
     elseif (k=="ENTER" or k=="RIGHT") and v==1 then
       local name=self.names[self.pick]
       if name~=nil and self:confirmed("load",name,"ENTER again: load "..name) then
@@ -258,7 +325,8 @@ function projectmenu:keyboard(k,v)
         else
           local ok,why=projectfile_.load(name)
           if ok then
-            show_message(why~=nil and ("loaded "..name..", "..why) or ("loaded "..name),why~=nil and 4 or nil)
+            -- or the name and a note (unreadable files, missing samples): one line has room for that
+            show_message(why~=nil and (name..": "..why) or ("loaded "..name),why~=nil and 4 or nil)
             back_to_project()
           else
             show_message(why)
@@ -338,7 +406,7 @@ function projectmenu:redraw()
   if self.mode=="name" then
     title=self.after_save=="bundle" and "BUNDLE: NAME" or "SAVE AS"
   elseif self.mode=="list" then
-    title=self.list_kind=="bundles" and "LOAD BUNDLE" or "LOAD"
+    title=self.list_kind=="bundles" and "LOAD BUNDLE" or self.list_kind=="merge" and "MERGE" or "LOAD"
   end
   screen.text(title)
   screen.move(127,6)
@@ -363,6 +431,9 @@ function projectmenu:redraw()
       local name=self.names[i]
       local label=self.list_kind=="bundles" and name:gsub("%.zip$","") or name
       local value=self.list_kind=="projects" and name==projectfile_.current and "current" or nil
+      if self.list_kind=="merge" then
+        value=self.items[i].value
+      end
       draw_row(i,8*(i-top+1)+8,label,value,i==self.pick,false)
     end
   else
@@ -385,7 +456,7 @@ function projectmenu:redraw()
         elseif r.param~=nil then
           value=params:string(r.param)..(r.unit or "")
         end
-        draw_row(i,y,r.label,value,i==self.row,bundle_.busy() and (r.id=="make_bundle" or r.id=="load_bundle" or r.id=="load"))
+        draw_row(i,y,r.label,value,i==self.row,bundle_.busy() and (r.id=="make_bundle" or r.id=="load_bundle" or r.id=="load" or r.id=="merge" or r.id=="new"))
       end
     end
   end

@@ -117,7 +117,7 @@ host_test() {
 run "plugin host: a test instrument" host_test
 
 # the shipped script: linux/import-zyxdrasil.sh and the programs linux/build-zyxdrasil.sh makes
-run "the shipped Zyxdrasil (import, oscnotify)" bash linux/tests/zyxdrasil_ship_test.sh
+run "the shipped Zyxdrasil (import, its programs)" bash linux/tests/zyxdrasil_ship_test.sh
 
 # on the copy the patches test made
 run "only zyxdrasil" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/only_zyxdrasil_test.lua'"

@@ -7,7 +7,8 @@
 --   2      slots                  | row    .   .     DOWN
 --   3      slots                  | row    .   SHIFT PLAY
 --   4      slots                  | row    .   MARK  GO
---   5-6    slots                  | row    .   .     .
+--   5      slots                  | row    .   THROW .
+--   6      slots                  | row    .   .     .
 --   7      mute T1-T8             | stop T1-T8
 --   8      solo T1-T8             | retrig hold T1-T8
 --
@@ -19,6 +20,10 @@
 --                 back where it would have been. Repeat pads stay shown while one is held, so
 --                 letting go of SHIFT doesn't end a repeat. Two on one track: the last pressed.
 --                 Lit: dim while the track plays, bright while held.
+--   THROW held    slot row 1 is delay throws, row 2 reverb throws, column = track (rows 3-6 do
+--                 nothing). Hold a pad: the track's send opens to the throw level (FX screen);
+--                 let go: back to the instrument's send. Like the repeat pads, the throw pads stay
+--                 while one is held. Lit: dim while the track plays, bright while held.
 --   row launch    queue that row on all 8 tracks (CTRL+SHIFT+SPACE). Lit if the row holds a pattern.
 --   mute          toggle (CTRL+M). Lit = playing (not muted), off = muted.
 --   solo          toggle (SHIFT+M). Lit = soloed.
@@ -35,7 +40,8 @@ local COL_ROW_LAUNCH=9
 local COL_CONTROLS=16 -- UP, DOWN, PLAY, GO
 local COL_CONTROLS2=15 -- SHIFT, MARK
 local ROW_UP,ROW_DOWN,ROW_PLAY,ROW_GO=1,2,3,4 -- column 16
-local ROW_SHIFT,ROW_MARK=3,4 -- column 15
+local ROW_SHIFT,ROW_MARK,ROW_THROW=3,4,5 -- column 15
+local THROW_ROWS={"delay","reverb"} -- slot rows 1 and 2 while THROW is held
 local ROW_MUTE,ROW_SOLO=7,8 -- columns 1-8
 local ROW_STOP,ROW_RETRIG=7,8 -- columns 9-16
 
@@ -52,6 +58,8 @@ function GGrid:init()
   self.mark_held=false
   self.shift_held=false
   self.repeat_held={} -- track -> the repeat rows held, in the order pressed (the last one plays)
+  self.throw_held_mod=false -- THROW (column 15) held
+  self.throw_pads={} -- "x,y" -> {track,kind}: throw pads held
   self.held={} -- "x,y" -> true while pressed (row launch, UP, DOWN light while held)
   self.retrig_held={} -- track -> true: retrig holds started here
   self.shown={} -- the levels last sent, so the grid is only refreshed when something changed
@@ -106,9 +114,14 @@ function GGrid:levels()
   for x=1,16 do lv[x]={} for y=1,8 do lv[x][y]=0 end end
   local shift=project_.view_shift()
   local repeats=self:repeat_layer()
+  local throws=self:throw_layer()
   for t=1,8 do
     for r=1,SLOT_ROWS do
-      if repeats then
+      if throws then
+        if THROW_ROWS[r]~=nil then
+          lv[t][r]=self.throw_pads[t..","..r]~=nil and 15 or (track_playing(t) and 4 or 1)
+        end
+      elseif repeats then
         lv[t][r]=self:repeat_is_held(t,r) and 15 or (track_playing(t) and 4 or 0)
       else
         lv[t][r]=self:slot_level(t,shift+r)
@@ -138,6 +151,7 @@ function GGrid:levels()
   lv[COL_CONTROLS][ROW_GO]=next(queue_marks)~=nil and 12 or 0
   lv[COL_CONTROLS2][ROW_SHIFT]=self.shift_held and 15 or 4
   lv[COL_CONTROLS2][ROW_MARK]=self.mark_held and 15 or 4
+  lv[COL_CONTROLS2][ROW_THROW]=self.throw_held_mod and 15 or 4
   return lv
 end
 
@@ -170,14 +184,17 @@ function GGrid:key(x,y,z)
   end
   self.held[x..","..y]=z==1 or nil
   if x<=8 and y<=SLOT_ROWS then
-    if z==1 then
+    if z==1 and self:throw_layer() then
+      self:throw_key(x,y,1) -- rows 3-6 do nothing while throws are shown
+    elseif z==1 then
       if self:repeat_layer() then
         self:repeat_key(x,y,1)
       else
         self:slot(x,y)
       end
     else
-      self:repeat_key(x,y,0) -- letting go ends a repeat held on this pad, whatever is shown now
+      self:throw_key(x,y,0) -- letting go ends a throw or a repeat held on this pad, whatever is shown now
+      self:repeat_key(x,y,0)
     end
   elseif x<=8 and y==ROW_MUTE then
     if z==1 then
@@ -222,6 +239,8 @@ function GGrid:key(x,y,z)
     self:hold_scroll(y==ROW_UP and -1 or 1,z)
   elseif x==COL_CONTROLS2 and y==ROW_MARK then
     self.mark_held=z==1
+  elseif x==COL_CONTROLS2 and y==ROW_THROW then
+    self.throw_held_mod=z==1
   elseif x==COL_CONTROLS and y==ROW_GO then
     if z==1 then
       if next(queue_marks)~=nil then
@@ -271,6 +290,27 @@ function GGrid:slot(t,y)
     toggle_queue_mark(t,row)
   else
     queue_slot(t,row)
+  end
+end
+
+-- the slot pads' rows 1-2 are FX throws while THROW is held, or while any throw pad is held
+function GGrid:throw_layer()
+  return self.throw_held_mod or next(self.throw_pads)~=nil
+end
+
+-- a throw pad pressed (z 1) or let go (z 0): the track's delay (row 1) or reverb (row 2) send
+-- opens while it's held (track:throw)
+function GGrid:throw_key(t,r,z)
+  local k=t..","..r
+  if z==1 then
+    if THROW_ROWS[r]~=nil and self.throw_pads[k]==nil then
+      self.throw_pads[k]={t,THROW_ROWS[r]}
+      tracks[t]:throw(THROW_ROWS[r],"grid"..r,true)
+    end
+  elseif self.throw_pads[k]~=nil then
+    local p=self.throw_pads[k]
+    self.throw_pads[k]=nil
+    tracks[p[1]]:throw(p[2],"grid"..r,false)
   end
 end
 

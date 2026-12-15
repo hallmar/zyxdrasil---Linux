@@ -198,6 +198,33 @@ function Instrument.has_sample(inst)
   return inst~=nil and inst.sample_obj~=nil and inst.sample_obj.loaded
 end
 
+-- a sample type whose sample file isn't there (moved, renamed, another norns): it stays silent
+function Instrument.sample_missing(inst)
+  return inst~=nil and schema.types[inst.type]~=nil and schema.types[inst.type].sample
+    and inst.sample~=nil and inst.sample.file~=nil and inst.sample.file~=""
+    and not util.file_exists(inst.sample.file)
+end
+
+-- how many of these instruments (all of them: nil) miss their sample. Each one goes to the console
+-- (maiden) with its path; the screen has room only for the count.
+function Instrument.count_missing(insts)
+  local n=0
+  for _,inst in pairs(insts or instruments) do
+    if Instrument.sample_missing(inst) then
+      n=n+1
+      print(string.format("missing sample: instrument %s %s",Instrument.hex(inst.id),inst.sample.file))
+    end
+  end
+  return n
+end
+
+-- "3 samples missing", or nil
+function Instrument.missing_text(n)
+  if n>0 then
+    return string.format("%d sample%s missing",n,n==1 and "" or "s")
+  end
+end
+
 -- ask: loaded by hand (file picker, type change). A drum sample then asks auto or manual.
 function Instrument.load_sample(inst,path,state,ask)
   if not util.file_exists(path) or string.sub(path,-1)=="/" then

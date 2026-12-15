@@ -326,7 +326,82 @@ function Project:help_rows()
 end
 
 function Project:keyboard(k,v)
+  if self.placing~=nil then
+    self:placing_key(k,v)
+    return
+  end
   self:keyboard_inner(k,v)
+end
+
+-- placing a merge (Project settings > merge; lib/merge.lua): the block is an outline over the grid
+-- that UP/DOWN move (SHIFT: to the next row it fits at) and ENTER puts in. ESC cancels. It fits
+-- where its rows are empty on all 8 tracks with an empty row above and below; elsewhere the
+-- outline blinks. norns: E2/E3 move, K3 places, K2 cancels.
+function Project:start_placing(block,plan,row)
+  self:stop_naming()
+  self:release_throws()
+  self.placing={block=block,plan=plan,row=row}
+  self:show_placing()
+  show_message(string.format("place %s: %d row%s",block.name,block.height,block.height==1 and "" or "s"),3)
+end
+
+function Project:cancel_placing()
+  if self.placing~=nil then
+    self.placing=nil
+    show_message("merge cancelled")
+  end
+end
+
+-- the view follows the block: its first row, with the row above it, on screen; the cursor on it
+function Project:show_placing()
+  local p=self.placing
+  TP_y=p.row
+  project_view_shift=util.clamp(p.row-2,0,255-6)
+  TP_y_rect=TP_y-project_view_shift
+end
+
+function Project:move_placing(d,to_fit)
+  local p=self.placing
+  local last=255-p.block.height+1
+  local row=util.clamp(p.row+d,1,last)
+  if to_fit then
+    row=merge_.next_fit(p.block,row,d) or p.row
+  end
+  p.row=row
+  self:show_placing()
+end
+
+function Project:place()
+  local p=self.placing
+  local ok,what=merge_.apply(p.block,p.row)
+  if not ok then
+    show_message(what=="needs empty rows" and "needs empty rows, one above and below" or what)
+    return
+  end
+  self.placing=nil
+  local missing=instrument_.missing_text(what.missing or 0)
+  if missing~=nil then
+    show_message(string.format("merged %s: %s",p.block.name,missing),4)
+  else
+    show_message(string.format("merged %s: %s-%s",p.block.name,what.first,what.last),3)
+  end
+end
+
+function Project:placing_key(k,v)
+  if v==0 then
+    return
+  end
+  if k=="UP" or k=="DOWN" then
+    self:move_placing(k=="UP" and -1 or 1)
+  elseif k=="SHIFT+UP" or k=="SHIFT+DOWN" then
+    self:move_placing(k=="SHIFT+UP" and -1 or 1,true)
+  elseif (k=="PAGEUP" or k=="PAGEDOWN") and v==1 then
+    self:move_placing(k=="PAGEUP" and -6 or 6)
+  elseif k=="ENTER" and v==1 then
+    self:place()
+  elseif (k=="ESC" or k=="BACKSPACE") and v==1 then
+    self:cancel_placing()
+  end
 end
 
 -- naming a row (CTRL+N): typing goes into the name until ENTER, ESC or CTRL+N.
@@ -500,11 +575,63 @@ function Project:keyboard_inner(k,v)
 end
 
 function Project:enc(k,d)
+  if self.placing~=nil then
+    if (k==2 or k==3) and d~=0 then
+      self:move_placing(d>0 and 1 or -1)
+    end
+    return
+  end
   tracks[TP_x]:enc(k,d)
 end
 
+-- norns keys: hold K2 = delay throw, hold K3 = reverb throw on the selected track (FX throws,
+-- track:throw). K1+K2 mutes the track, K1+K3 plays/stops.
+local THROW_KEYS={[2]="delay",[3]="reverb"}
 function Project:key(k,z)
-  tracks[TP_x]:key(k,z)
+  if self.placing~=nil then
+    if z==1 and k==3 then
+      self:place()
+    elseif z==1 and k==2 then
+      self:cancel_placing()
+    end
+    return
+  end
+  self.thrown=self.thrown or {} -- norns key -> the track its throw went to
+  if k==1 then
+    self.k1=z==1
+    return
+  end
+  if THROW_KEYS[k]==nil then
+    return
+  end
+  if z==0 then
+    local t=self.thrown[k]
+    if t~=nil then
+      self.thrown[k]=nil
+      tracks[t]:throw(THROW_KEYS[k],"key",false)
+    end
+    return
+  end
+  if self.k1 then
+    if k==2 then
+      params:set(TP_x.."mute",1-params:get(TP_x.."mute"))
+      show_message((params:get(TP_x.."mute")==1 and "muted" or "unmuted").." track "..TP_x)
+    else
+      params:set("play",1-params:get("play"))
+    end
+    return
+  end
+  self.thrown[k]=TP_x
+  tracks[TP_x]:throw(THROW_KEYS[k],"key",true)
+end
+
+-- leaving the screen lets go of its throws (the key's release goes to the next screen)
+function Project:release_throws()
+  for k,t in pairs(self.thrown or {}) do
+    tracks[t]:throw(THROW_KEYS[k],"key",false)
+  end
+  self.thrown={}
+  self.k1=false
 end
 
 function Project:redraw() --TODO: make a sick UI
@@ -562,8 +689,10 @@ function Project:redraw() --TODO: make a sick UI
   screen.blend_mode(1)
   -- the cursor: a 1px box one pixel outside the slot, in the gaps around it. The half pixels put
   -- the line on whole pixels (on a whole number it would cover two half pixels and cut into the text).
-  screen.rect(gridmatrix_x[TP_x]-0.5,gridmatrix_y[TP_y_rect]-0.5,12,8)
-  screen.stroke()
+  if self.placing==nil then
+    screen.rect(gridmatrix_x[TP_x]-0.5,gridmatrix_y[TP_y_rect]-0.5,12,8)
+    screen.stroke()
+  end
   for i=1,track_count do --draw progress bar for the pattern playing, when its row is on screen
     local row=tracks[i].CurrentPtn
     local ptn=row~=nil and patterns[track_patterns[i][row]] or nil
@@ -639,6 +768,56 @@ function Project:redraw() --TODO: make a sick UI
   end
   screen.font_face(1)
   screen.font_size(8)
+  if self.placing~=nil then
+    self:draw_placing()
+  end
+end
+
+-- the block being placed: its patterns as lit slots with their new numbers, its row names, and an
+-- outline round its rows (blinking where it doesn't fit)
+function Project:draw_placing()
+  local p=self.placing
+  local b=p.block
+  local top=p.row-project_view_shift -- the block's first row on screen (may be above or below it)
+  local fits=merge_.fits(b,p.row)
+  for j=1,6 do
+    local br=j-top+1
+    if br>=1 and br<=b.height then
+      for t=1,8 do
+        local old=b.slots[br] and b.slots[br][t]
+        if old~=nil then
+          screen.level(look.header)
+          screen.rect(gridmatrix_x[t],gridmatrix_y[j],11,7)
+          screen.fill()
+          screen.level(0)
+          screen.move(gridmatrix_x[t]+5,gridmatrix_y[j]+6)
+          screen.text_center(string.format("%02X",p.plan.patterns[old]))
+        end
+      end
+      local name=b.row_names[br]
+      if name~=nil then
+        screen.level(0)
+        screen.rect(gridmatrix_x[8]+13,gridmatrix_y[j],128-gridmatrix_x[8]-13,7)
+        screen.fill()
+        screen.level(look.header)
+        screen.font_face(SMALL_FONT[1])
+        screen.font_size(SMALL_FONT[2])
+        screen.move(128,gridmatrix_y[j]+6)
+        screen.text_right(name)
+        screen.font_face(1)
+        screen.font_size(8)
+      end
+    end
+  end
+  -- the outline: on the pixels round the slots, like the cursor's box, from the block's first row to
+  -- its last (the part on screen); the half pixels put the line on whole pixels
+  local first=math.max(1,top)
+  local last=math.min(6,top+b.height-1)
+  if first<=last and (fits or math.floor(util.time()*4)%2==0) then
+    screen.level(15)
+    screen.rect(gridmatrix_x[1]-0.5,gridmatrix_y[first]-0.5,gridmatrix_x[8]-gridmatrix_x[1]+12,gridmatrix_y[last]-gridmatrix_y[first]+8)
+    screen.stroke()
+  end
 end
 
 return Project

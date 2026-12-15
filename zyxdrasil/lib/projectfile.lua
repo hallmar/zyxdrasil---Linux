@@ -192,6 +192,30 @@ function Projectfile.data_dump()
   return data
 end
 
+-- one saved pattern (as pattern_dump writes it) into patterns[p.id]. Its instrument and its slots
+-- must be in place first: the text is parsed as it loads (drum and oilcan read hex).
+function Projectfile.pattern_load(p)
+  local follow=pattern_.default_follow()
+  for k,v in pairs(p.follow or {}) do
+    follow[k]=v
+  end
+  local tempo=tonumber(p.tempo) or 0
+  if tempo~=0 then
+    tempo=util.clamp(math.floor(tempo+0.5),PATTERN_TEMPO_MIN,PATTERN_TEMPO_MAX)
+  end
+  -- MIDI program change: saved from here on; older saves have none (off)
+  local midi_pc=pattern_.default_midi_pc()
+  for k,v in pairs(type(p.midi_pc)=="table" and p.midi_pc or {}) do
+    if midi_pc[k]~=nil and tonumber(v)~=nil then
+      midi_pc[k]=tonumber(v)
+    end
+  end
+  local ptn=pattern_:new{id=p.id,instrument=p.instrument or 0,follow=follow,midi_pc=midi_pc,tempo=tempo}
+  patterns[p.id]=ptn
+  ptn.states[STATE_VTERM]:loads(p.vterm)
+  return ptn
+end
+
 function Projectfile.data_apply(data)
   -- instruments first: patterns need their types to parse (drum and oilcan read hex)
   instruments={}
@@ -209,24 +233,7 @@ function Projectfile.data_apply(data)
   if data.patterns~=nil then
     patterns={}
     for _,p in ipairs(data.patterns) do
-      local follow=pattern_.default_follow()
-      for k,v in pairs(p.follow or {}) do
-        follow[k]=v
-      end
-      local tempo=tonumber(p.tempo) or 0
-      if tempo~=0 then
-        tempo=util.clamp(math.floor(tempo+0.5),PATTERN_TEMPO_MIN,PATTERN_TEMPO_MAX)
-      end
-      -- MIDI program change: saved from here on; older saves have none (off)
-      local midi_pc=pattern_.default_midi_pc()
-      for k,v in pairs(type(p.midi_pc)=="table" and p.midi_pc or {}) do
-        if midi_pc[k]~=nil and tonumber(v)~=nil then
-          midi_pc[k]=tonumber(v)
-        end
-      end
-      local ptn=pattern_:new{id=p.id,instrument=p.instrument or 0,follow=follow,midi_pc=midi_pc,tempo=tempo}
-      patterns[p.id]=ptn
-      ptn.states[STATE_VTERM]:loads(p.vterm)
+      Projectfile.pattern_load(p)
     end
   end
   for i,s in ipairs(data.tracks or {}) do
@@ -269,7 +276,7 @@ function Projectfile.last()
 end
 
 -- older projects are brought up to FORMAT here, one step per format change
-local function upgrade(doc)
+function Projectfile.upgrade(doc)
   if type(doc.format)~="number" then
     return nil,"not a project"
   end
@@ -391,7 +398,7 @@ function Projectfile.save(name)
 end
 
 -- the NN.json files of a folder, decoded. Unreadable ones are skipped and named in bad.
-local function read_folder(dir,letter,bad)
+function Projectfile.read_folder(dir,letter,bad)
   local list={}
   for _,entry in ipairs(util.scandir(dir) or {}) do
     local h=entry:match("^(%x%x)%.json$")
@@ -408,39 +415,64 @@ local function read_folder(dir,letter,bad)
   return list
 end
 
--- returns true (and a note about files it skipped), or false and why.
--- Nothing changes when project.json can't be read.
-function Projectfile.load(name)
+-- a saved project's document, with its patterns and instruments read in (doc.data.patterns and
+-- doc.data.instruments, lists of what pattern_dump and Instrument.dumps write). Returns the
+-- document and the files it skipped (a list), or nil and why. Loads nothing (lib/merge.lua uses it too).
+function Projectfile.read(name)
   name=Projectfile.clean_name(name)
   if not Projectfile.exists(name) then
-    return false,"no project "..name
+    return nil,"no project "..name
   end
   finish_swap(name)
   local doc=Projectfile.read_json(Projectfile.path(name))
   if doc==nil or type(doc.data)~="table" then
-    return false,"could not read "..name
+    return nil,"could not read "..name
   end
   local why
-  doc,why=upgrade(doc)
+  doc,why=Projectfile.upgrade(doc)
   if doc==nil then
-    return false,why
+    return nil,why
   end
-  local data=doc.data
   local bad={}
   if doc.format>=2 then
-    data.patterns=read_folder(Projectfile.dir(name).."patterns/","P",bad)
-    data.instruments=read_folder(Projectfile.dir(name).."instruments/","I",bad)
+    doc.data.patterns=Projectfile.read_folder(Projectfile.dir(name).."patterns/","P",bad)
+    doc.data.instruments=Projectfile.read_folder(Projectfile.dir(name).."instruments/","I",bad)
   end
+  return doc,bad
+end
+
+-- returns true (and a note about files it skipped or samples it misses), or false and why.
+-- Nothing changes when project.json can't be read.
+function Projectfile.load(name)
+  name=Projectfile.clean_name(name)
+  local doc,bad=Projectfile.read(name)
+  if doc==nil then
+    return false,bad
+  end
+  local data=doc.data
   if params:get("play")==1 then
     stop()
   end
   Projectfile.params_apply(doc.params,doc.param_options)
   Projectfile.data_apply(data)
   remember(name)
+  -- samples that aren't where the project says (a project from another norns, moved files)
+  local missing=instrument_.missing_text(instrument_.count_missing())
   if #bad>0 then
-    return true,"unreadable: "..table.concat(bad," ")
+    return true,"unreadable: "..table.concat(bad," ")..(missing~=nil and ", "..missing or "")
   end
-  return true
+  return true,missing
+end
+
+-- Project settings > new project: no patterns, instruments, slots or row names, and no name yet
+-- (the first save asks one). Settings (params) and track settings stay as they are.
+function Projectfile.new_project()
+  if params:get("play")==1 then
+    stop()
+  end
+  queue_marks={}
+  Projectfile.data_apply({track_patterns={},patterns={},instruments={},row_names={}})
+  Projectfile.current=nil
 end
 
 return Projectfile

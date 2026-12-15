@@ -2,7 +2,8 @@
 # zyxdrasil_ship_test.sh: the way Zyxdrasil gets into the framework.
 #   import: linux/import-zyxdrasil.sh copies the last commit only, leaves out what
 #           linux/zyxdrasil-ignore.txt lists, refuses prebuilt programs, writes .source
-#   oscnotify: the wrapper linux/build-zyxdrasil.sh makes turns the norns' /home/we into $HOME
+#   build: linux/build-zyxdrasil.sh builds every program the copy has the Go source of, and
+#          stops if Zyxdrasil's installer checks for one it can't build
 # run from the repo root: bash linux/tests/zyxdrasil_ship_test.sh
 
 set -u
@@ -21,7 +22,7 @@ check() { # check <name> <command...>
 
 # --- a small Zyxdrasil repository ---
 Z="$T/zyx"
-mkdir -p "$Z/lib/aubiogo" "$Z/lib/oscnotify" "$Z/.idea" "$Z/lib/oilcan_presets"
+mkdir -p "$Z/lib/aubiogo" "$Z/lib/osccpu" "$Z/.idea" "$Z/lib/oilcan_presets"
 cd "$Z"
 git init -q .
 git config user.email test@invalid
@@ -34,8 +35,8 @@ echo 'sudo apt' > lib/install.sh
 echo 'local I={}' > lib/installer.lua
 echo 'preset' > lib/oilcan_presets/a.json
 echo 'package main' > lib/aubiogo/main.go
-printf '#!/bin/bash\n./oscnotify\n' > lib/oscnotify/run.sh
-chmod +x lib/oscnotify/run.sh
+printf '#!/bin/bash\n./osccpu\n' > lib/osccpu/run.sh
+chmod +x lib/osccpu/run.sh
 cp /bin/true lib/aubiogo/aubiogo        # a prebuilt program, on the ignore list
 cp /bin/true lib/aubiogo/aubiogo.x86_64
 cp /bin/true lib/cjson.so
@@ -54,7 +55,7 @@ check "copies the script" test -f "$D/lib/installer.lua"
 check "copies data folders" test -f "$D/lib/oilcan_presets/a.json"
 check "copies Go source" test -f "$D/lib/aubiogo/main.go"
 check "copies the licence" test -f "$D/LICENSE"
-check "keeps run.sh executable" test -x "$D/lib/oscnotify/run.sh"
+check "keeps run.sh executable" test -x "$D/lib/osccpu/run.sh"
 check "the committed version, not the working copy" grep -qx 'local I={}' "$D/lib/installer.lua"
 check "no untracked files" test ! -e "$D/untracked.lua"
 check "no install.sh" test ! -e "$D/lib/install.sh"
@@ -74,22 +75,36 @@ check "a program not on the list is refused" bash -c "! linux/import-zyxdrasil.s
 check "the earlier import stays" grep -qx "commit $COMMIT" "$D/.source"
 check "not a zyxdrasil checkout: refused" bash -c "! linux/import-zyxdrasil.sh '$T/out' '$T/x'"
 
-# --- the oscnotify wrapper (as linux/build-zyxdrasil.sh writes it) ---
-W="$T/w"
-mkdir -p "$W"
-sed -n "/^cat > \"\$NEW\/lib\/oscnotify\/oscnotify\" <<'EOF'$/,/^EOF$/p" linux/build-zyxdrasil.sh | sed '1d;$d' > "$W/oscnotify"
-printf '#!/bin/bash\nprintf "%%s\\n" "$@"\n' > "$W/oscnotify.bin"
-chmod +x "$W/oscnotify" "$W/oscnotify.bin"
-GOT="$(HOME=/h/zyxdrasil "$W/oscnotify" -path /home/we/dust/code/zyxdrasil/ -addr /oscpage /home/we /home/web/x 'a b')"
-WANT="$(printf '%s\n' -path /h/zyxdrasil/dust/code/zyxdrasil/ -addr /oscpage /h/zyxdrasil /home/web/x 'a b')"
-check "wrapper: /home/we becomes HOME, nothing else changes" test "$GOT" = "$WANT"
-# dust/code/zyxdrasil is a link (linux/zyxdrasil.sh): oscnotify gets the folder it points to
-H="$T/h"
-mkdir -p "$H/dust/code" "$T/script"
-ln -s "$T/script" "$H/dust/code/zyxdrasil"
-GOT="$(HOME="$H" "$W/oscnotify" -path /home/we/dust/code/zyxdrasil/)"
-WANT="$(printf '%s\n' -path "$(readlink -f "$T/script")")"
-check "wrapper: a link becomes the folder it points to" test "$GOT" = "$WANT"
+# --- the build: every Go program in the copy, whatever their names ---
+# a checkout of this repository's layout in the scratch folder: the script, and a copy with
+# two programs (no modules: nothing to download) and an installer that checks for one
+if command -v go >/dev/null; then
+    B="$T/repo"
+    mkdir -p "$B/linux" "$B/zyxdrasil/lib/one" "$B/zyxdrasil/lib/two" "$B/zyxdrasil/lib/data"
+    cp linux/build-zyxdrasil.sh "$B/linux/"
+    echo 'print("zyxdrasil")' > "$B/zyxdrasil/zyxdrasil.lua"
+    echo 'commit 0' > "$B/zyxdrasil/.source"
+    for h in one two; do
+        printf 'module example.invalid/%s\n\ngo 1.18\n' "$h" > "$B/zyxdrasil/lib/$h/go.mod"
+        printf 'package main\n\nfunc main() {}\n' > "$B/zyxdrasil/lib/$h/main.go"
+    done
+    printf '#!/bin/bash\n./two\n' > "$B/zyxdrasil/lib/two/run.sh"
+    chmod +x "$B/zyxdrasil/lib/two/run.sh"
+    echo 'x' > "$B/zyxdrasil/lib/data/a.json"
+    echo 'if not util.file_exists(_path.code.."zyxdrasil/lib/one/one") then end' > "$B/zyxdrasil/lib/installer.lua"
+    check "build: runs" "$B/linux/build-zyxdrasil.sh" "$T/built"
+    check "build: the first program" test -x "$T/built/lib/one/one"
+    check "build: the second program" test -x "$T/built/lib/two/two"
+    check "build: no program for a folder without go.mod" test ! -e "$T/built/lib/data/data"
+    check "build: the copy in the repository unchanged" test ! -e "$B/zyxdrasil/lib/one/one"
+    # the installer checks for a program the copy has no source for: refused, the build kept
+    echo 'if not util.file_exists(_path.code.."zyxdrasil/lib/gone/gone") then end' >> "$B/zyxdrasil/lib/installer.lua"
+    check "build: a program the installer wants and can't be built is refused" \
+        bash -c "! '$B/linux/build-zyxdrasil.sh' '$T/built'"
+    check "build: the earlier build stays" test -x "$T/built/lib/one/one"
+else
+    echo "skip  the build of Zyxdrasil's programs (no go)"
+fi
 
 if [ $fails -eq 0 ]; then
     echo "zyxdrasil ship: all scenarios pass"

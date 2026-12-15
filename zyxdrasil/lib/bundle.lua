@@ -384,10 +384,7 @@ function Bundle.install()
     return false,why
   end
   local msg=fresh and ("loaded "..target.." from bundle") or ("opened "..target..", already here")
-  if why~=nil then
-    msg=msg.." ("..why..")"
-  end
-  return true,msg
+  return true,why~=nil and (target..": "..why) or msg
 end
 
 local function megabytes(bytes)

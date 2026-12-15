@@ -196,6 +196,9 @@ function clade:row_value(r)
       return smp.filename
     elseif inst.sample~=nil and inst.sample.file~=nil then
       local _,fname=string.match(inst.sample.file,"(.-)([^\\/]-%.?([^%.\\/]*))$")
+      if instrument_.sample_missing(inst) then
+        return "missing "..(fname or "?") -- the file isn't there: CTRL+O loads another
+      end
       return fname or "?"
     end
     return "CTRL+O loads"

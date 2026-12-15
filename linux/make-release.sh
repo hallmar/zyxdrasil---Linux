@@ -109,8 +109,8 @@ AW="$(command -v audiowaveform || true)"
 install -m 755 "$AW" "$OPT/bin/audiowaveform"
 AW_VERSION="$("$AW" --version 2>&1 | grep -o '[0-9][0-9.]*' | head -1)"
 
-# Zyxdrasil's programs, as many as linux/build-zyxdrasil.sh builds (its HELPERS line;
-# oscnotify's program is oscnotify.bin)
+# Zyxdrasil's programs: exactly one for each lib/<name>/ with a go.mod, as
+# linux/build-zyxdrasil.sh builds them
 is_elf() { [ "$(head -c 4 "$1" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ]; }
 elf_files() { # the programs and libraries under $1 (and what else find is given)
     local f
@@ -119,8 +119,14 @@ elf_files() { # the programs and libraries under $1 (and what else find is given
     done
 }
 ZYX_PROGRAMS="$(elf_files "$OPT/build/zyxdrasil")"
-eval "$(grep -E '^HELPERS=' linux/build-zyxdrasil.sh)"
-[ "$(echo "$ZYX_PROGRAMS" | wc -l)" -eq "$(echo $HELPERS | wc -w)" ] ||
+HELPERS=""
+for d in "$OPT/build/zyxdrasil"/lib/*/; do
+    if [ -f "$d/go.mod" ]; then HELPERS="$HELPERS $(basename "$d")"; fi
+done
+HELPERS="${HELPERS# }"
+EXPECTED=""
+for h in $HELPERS; do EXPECTED="$EXPECTED$OPT/build/zyxdrasil/lib/$h/$h"$'\n'; done
+[ "$(echo "$ZYX_PROGRAMS" | sort)" = "$(printf '%s' "$EXPECTED" | sort)" ] ||
     fail "expected Zyxdrasil's programs ($HELPERS), found: $ZYX_PROGRAMS"
 
 # the DAW plugin, where DAWs look on every Linux system

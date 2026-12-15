@@ -50,7 +50,7 @@ modules of Zyxdrasil's programs.
 | the plugin host | `~/zyxdrasil/.plugin-rack.sock` (UNIX socket) | between norns and `plugin_rack`: load, unload, open the window. Made with umask 077: only you can connect. |
 | norns' sidecar | `$XDG_RUNTIME_DIR/zyxdrasil-sidecar.ipc` (UNIX socket; `/run/user/<uid>`) | matron's way of running shell commands (`os.execute`, `util.os_capture`) without forking itself. Mode 600: only you can connect ([Protection](#protection)). |
 
-Zyxdrasil's other programs (`aubiogo`, `osccpu`, `oscnotify`) listen on nothing; they send
+Zyxdrasil's other programs (`aubiogo`, `osccpu`) listen on nothing; they send
 their results as OSC to 127.0.0.1:10111.
 
 matron and sclang run without a REPL. `norns.log` and `sclang.log` in `~/zyxdrasil` are
@@ -129,9 +129,9 @@ The script is a copy of Zyxdrasil (`github.com/hallmar/zyxdrasil`) in `zyxdrasil
   prebuilt program (ARM builds, `cjson.so`, `audiowaveform`, aubio);
 - stops if any other program (an ELF file) would come along.
 
-So the package holds no program that can't be checked against its source. Its five
-programs (`aubiogo`, `acrostic`, `oscconnect`, `osccpu`, `oscnotify`) are built from the Go
-source in the copy, by `linux/build-zyxdrasil.sh`:
+So the package holds no program that can't be checked against its source. Its three
+programs (`aubiogo`, `oscconnect`, `osccpu`) are built from the Go source in the copy, by
+`linux/build-zyxdrasil.sh`:
 - with Ubuntu's Go (`golang-go`, 1.22), and never another one (`GOTOOLCHAIN=local`);
 - with `-mod=readonly`: only the module versions in each `go.mod`, and each download must
   match its hash in `go.sum`;
@@ -144,14 +144,12 @@ The Go modules in those programs (as `go version -m` lists them), each fixed by 
 
 | Module | Version |
 |---|---|
-| github.com/bep/debounce | v1.2.1 |
 | github.com/hypebeast/go-osc | v0.0.0-20220308234300-cec5a8a1e5f5 |
 | github.com/mitchellh/go-ps | v1.0.0 |
-| github.com/rjeczalik/notify | v0.9.2 |
 | github.com/schollz/logger | v1.2.0 |
 | github.com/schollz/peerdiscovery | v1.6.12 |
 | golang.org/x/net | v0.0.0-20220706163947-c90051bbdb60 |
-| golang.org/x/sys | v0.0.0-20220412211240-33da011f77ad, v0.0.0-20220704084225-05e143d24a9e |
+| golang.org/x/sys | v0.0.0-20220704084225-05e143d24a9e |
 
 Their licences are in the package (`/usr/share/doc/zyxdrasil/licenses`).
 

@@ -296,7 +296,7 @@ stop_norns() {
     NORNS_JOB=""
 }
 
-# Zyxdrasil's own programs (oscnotify, osccpu, oscconnect, aubiogo), started in the
+# Zyxdrasil's own programs (aubiogo, oscconnect, osccpu), started in the
 # background by the script: they live in its folder, and nothing else does
 stop_helpers() {
     local dir p exe

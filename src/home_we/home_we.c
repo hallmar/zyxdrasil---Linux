@@ -13,8 +13,7 @@
 // Nothing else is changed: other paths, the data, results coming back (getcwd and
 // realpath give the real path, which works everywhere too). Without ZYXDRASIL_HOME_WE it
 // changes nothing. Programs that don't use the C library (Zyxdrasil's Go helpers) don't
-// see it: linux/build-zyxdrasil.sh gives oscnotify, the one that is passed such a path, a
-// wrapper.
+// see it; none of them is passed such a path.
 //
 // Not mapped: dlopen (a library finds its neighbours by who called dlopen, and that would
 // be this one; Zyxdrasil's Lua needs no library from /home/we), and the stat names of C

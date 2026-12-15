@@ -134,6 +134,7 @@ function track:new(o)
 end
 
 function track:init()
+  self.throws={} -- FX throws held: send field -> {source -> true} (track:throw)
   self.PtnStart=nil --index of which pattern slot we started playing
   self.CurrentPtn=nil--index of the current pattern playing
   self.cfgPtn=nil -- current pattern to be played
@@ -602,6 +603,10 @@ function track:init()
         midi_device[dev].cc(V("midi_cc_number"),V("midi_cc"),ch)
         self.live_sent.midi_cc=util.round(V("midi_cc"))
       end
+      -- the note's j<cc>!<value> codes, in the order written, before the note
+      for _,c in ipairs(mods.cc or {}) do
+        midi_device[dev].cc(c[1],c[2],ch)
+      end
       if vel>0 then
         midi_device[dev].note_on(note,vel,ch)
         self.midi_notes[note]={device=dev,ch=ch,duration=util.round(d.duration/trigs)}
@@ -642,7 +647,41 @@ function track:val(field)
     local f=schema.field(field)
     v=f~=nil and schema.default(f) or 0
   end
-  return v
+  return self:thrown(field,v)
+end
+
+-- FX throws: while one is held, the track's delay or reverb send is at least the throw level
+-- (FX screen: "delay throw", "reverb throw"). Never saved; letting go brings the send back.
+local THROW_PARAM={send_delay="delay_throw",send_reverb="reverb_throw"}
+
+-- kind "delay" or "reverb"; source: who holds it ("key", "grid"), so two holders don't end each other
+function track:throw(kind,source,on)
+  local field="send_"..kind
+  if THROW_PARAM[field]==nil then
+    return
+  end
+  local held=self.throws[field] or {}
+  local was=next(held)~=nil
+  held[source]=on and true or nil
+  self.throws[field]=next(held)~=nil and held or nil
+  if was~=self:throwing(field) then
+    self:push_live(field)
+    if field=="send_reverb" then
+      check_reverb() -- push_live does too, but only once the track has played
+    end
+  end
+end
+
+function track:throwing(field)
+  return self.throws[field]~=nil
+end
+
+-- the value a send field has with a throw held
+function track:thrown(field,v)
+  if self.throws[field]==nil or params.lookup[THROW_PARAM[field]]==nil then
+    return v
+  end
+  return math.max(v or 0,params:get(THROW_PARAM[field])/100)
 end
 
 -- track.v with the note's shortcode values on top (for sample.lua, which reads a table)
@@ -821,6 +860,9 @@ function track:push_args(field)
     return
   end
   local val=self.v[field]
+  if self.throws[field]~=nil then
+    val=self:thrown(field,val) -- a send with a throw held, and back without
+  end
   if val==nil and field~="volume" then
     return
   end
@@ -1035,6 +1077,7 @@ function track:lfo_center(field)
   if center==nil then
     center=schema.default(f)
   end
+  center=self:thrown(field,center) -- an LFO on a send swings around the throw while one is held
   if tg.track_db then
     local d=params:get(self.id.."db")
     center=center+d
@@ -1656,6 +1699,15 @@ function track:play_step(t,ptn)
         -- A note can have several, as a list.
         mods.m=mods.m or {}
         table.insert(mods.m,tostring(vvv[2]))
+      elseif vvv[1]=="j" and self.v_type==TYPE_MIDI and type(vvv[2])=="string" and vvv[2]:find("!") then
+        -- j<cc>!<value>: any CC, several per note. The value takes random ranges and lists like
+        -- other codes (j74!20:80, j74!20,40,60, j74!20.40.60)
+        local cc,val=vvv[2]:match("^(%d+)!(.+)$")
+        local v=val~=nil and (tli.numdashcomr(val) or tonumber(val)) or nil
+        if cc~=nil and tonumber(v)~=nil and tonumber(cc)<=127 then
+          mods.cc=mods.cc or {}
+          table.insert(mods.cc,{tonumber(cc),util.clamp(math.floor(tonumber(v)),0,127)})
+        end
       elseif schema.takes_text(self.v_type,vvv[1]) then
         mods[vvv[1]]=vvv[2] -- read whole: thrir's M<slide>:<accent> isn't a random range
       else
