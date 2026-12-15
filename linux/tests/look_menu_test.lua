@@ -12,12 +12,12 @@ local function expect(what, got, want)
   end
 end
 
--- the window: its look, as _norns.window_look gives and takes it
-local window = {term = false, palette = "green", glow = true}
+-- the window: its colour, as _norns.window_look gives and takes it
+local window = "white"
 _norns = {
-  window_look = function(term, palette, glow)
-    if term ~= nil then window = {term = term, palette = palette, glow = glow} end
-    return window.term, window.palette, window.glow
+  window_look = function(color)
+    if color ~= nil then window = color end
+    return window
   end,
 }
 local page_now, drawn = nil, {}
@@ -32,32 +32,26 @@ local look = require 'core/menu/look'
 _menu.redraw = look.redraw
 
 look.redraw()
-expect("shows NORNS", drawn[2], "NORNS")
+expect("shows COLOR", drawn[1], "COLOR")
+expect("shows white", drawn[2], "white")
 
-look.key(3, 1)                       -- K3 on LOOK: TERM
-expect("K3: TERM", window.term, true)
+look.key(3, 1)                       -- K3: the next colour
+expect("K3: orange", window, "orange")
 look.key(3, 0)                       -- letting go does nothing
-expect("K3 up", window.term, true)
+expect("K3 up", window, "orange")
 
-look.enc(2, 1)                       -- E2: PALETTE
 look.enc(3, 1)
-expect("E3 up: amber", window.palette, "amber")
+expect("E3 up: green", window, "green")
 look.enc(3, 1)
 look.enc(3, 1)
-expect("round the palettes", window.palette, "green")
+expect("round the colours", window, "white")
 look.enc(3, -1)
-expect("E3 down: modern", window.palette, "modern")
-
-look.enc(2, 5)                       -- past the end: GLOW
-look.key(3, 1)
-expect("K3 on GLOW: off", window.glow, false)
+expect("E3 down: blue", window, "blue")
 look.redraw()
-expect("shows off", drawn[6], "off")
-expect("the others unchanged", window.term and window.palette == "modern", true)
+expect("shows blue", drawn[2], "blue")
 
-look.enc(2, -9)                      -- back to LOOK
-look.enc(3, -1)
-expect("E3 on LOOK: NORNS", window.term, false)
+look.enc(2, 1)                       -- E2: one line only, nothing changes
+expect("E2: nothing", window, "blue")
 
 look.key(2, 1)                       -- K2: back to SYSTEM
 expect("K2: SYSTEM", page_now, "SYSTEM")

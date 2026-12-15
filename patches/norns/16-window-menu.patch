@@ -1,5 +1,5 @@
-The window's own page: SYSTEM > LOOK, the look of Zyxdrasil's window (NORNS or TERM, TERM's
-palette and glow). The page is ours, lua/core/menu/look.lua; it talks to the window
+The window's own page: SYSTEM > LOOK, the colour of Zyxdrasil's window (white, orange,
+green or blue). The page is ours, lua/core/menu/look.lua; it talks to the window
 through _norns.window_look (src/window/norns_slots.cc).
 
 Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by

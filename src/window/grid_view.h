@@ -1,4 +1,4 @@
-// The virtual grid's window: where its keys are, and drawing them in either look. Square
+// The virtual grid's window: where its keys are, and drawing them in the window's colour. Square
 // keys on a dark plate, lit as the script lights them (levels 0-15); under the plate the
 // size switch, 64 | 128 | 256. No SDL here: tests/window_test.c draws it into images.
 

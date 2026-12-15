@@ -89,11 +89,8 @@ static void layout_sizes(void) {
         expect(c == CONTROL_OUT, "%dx%d: OUT finds %d", w, h, c);
         c = layout_hit(&l, dx(&l, LAYOUT_MUTE.x + LAYOUT_MUTE.w / 2), dy(&l, LAYOUT_MUTE.y + LAYOUT_MUTE.h / 2));
         expect(c == CONTROL_MUTE, "%dx%d: MUTE finds %d", w, h, c);
-        for (int i = 0; i < 2; i++) {
-            rect_t r = LAYOUT_SWITCH[i];
-            c = layout_hit(&l, dx(&l, r.x + r.w / 2), dy(&l, r.y + r.h / 2));
-            expect(c == CONTROL_NORNS + i, "%dx%d: the switch's %d finds %d", w, h, i, c);
-        }
+        c = layout_hit(&l, dx(&l, LAYOUT_COLOR.x + LAYOUT_COLOR.w / 2), dy(&l, LAYOUT_COLOR.y + LAYOUT_COLOR.h / 2));
+        expect(c == CONTROL_COLOR, "%dx%d: COLOR finds %d", w, h, c);
         // nothing on the screen, in the corners or between the groups
         expect(layout_hit(&l, l.sx + 10, l.sy + 10) == CONTROL_NONE, "%dx%d: the screen is a control", w, h);
         expect(layout_hit(&l, 0, 0) == CONTROL_NONE, "%dx%d: the corner is a control", w, h);
@@ -129,44 +126,36 @@ static void layout_sizes(void) {
 
 static void looks(void) {
     char text[80];
-    look_t d = look_default();
-    expect(!d.term && d.palette == PALETTE_GREEN && d.glow, "the default");
-    for (int term = 0; term < 2; term++) {
-        for (int p = 0; p < PALETTES; p++) {
-            for (int glow = 0; glow < 2; glow++) {
-                look_t l = {term, p, glow}, back;
-                look_write(l, text, sizeof text);
-                back = look_read(text);
-                expect(back.term == l.term && back.palette == l.palette && back.glow == l.glow, "round trip: %s", text);
-            }
-        }
+    expect(look_default().color == COLOR_WHITE, "the default");
+    for (int c = 0; c < COLORS; c++) {
+        look_write((look_t){c}, text, sizeof text);
+        expect(look_read(text).color == c, "round trip: %s", text);
     }
-    look_write((look_t){true, PALETTE_AMBER, false}, text, sizeof text);
-    expect(strcmp(text, "look term palette amber glow 0\n") == 0, "the line: %s", text);
+    look_write((look_t){COLOR_ORANGE}, text, sizeof text);
+    expect(strcmp(text, "color orange\n") == 0, "the line: %s", text);
     // a damaged or strange file: the default, and what can be read of it
-    look_t l = look_read("");
-    expect(!l.term && l.palette == PALETTE_GREEN && l.glow, "empty");
-    l = look_read(NULL);
-    expect(!l.term && l.glow, "none");
-    l = look_read("look purple palette pink glow 7");
-    expect(!l.term && l.palette == PALETTE_GREEN && l.glow, "nonsense");
-    l = look_read("glow 0 colour pink look term");
-    expect(l.term && !l.glow, "partly");
-    l = look_read("look term palette modern glow");
-    expect(l.term && l.palette == PALETTE_MODERN && l.glow, "cut short");
-    expect(look_palette_find("amber") == PALETTE_AMBER && look_palette_find("AMBER") == -1 &&
-               look_palette_find(NULL) == -1,
+    expect(look_read("").color == COLOR_WHITE, "empty");
+    expect(look_read(NULL).color == COLOR_WHITE, "none");
+    expect(look_read("color purple size 7").color == COLOR_WHITE, "nonsense");
+    expect(look_read("size 7 color blue").color == COLOR_BLUE, "partly");
+    expect(look_read("color green color").color == COLOR_GREEN, "cut short");
+    // a .look from before: the nearest colour
+    expect(look_read("look term palette amber glow 1\n").color == COLOR_ORANGE, "old TERM amber");
+    expect(look_read("look term palette green glow 0\n").color == COLOR_GREEN, "old TERM green");
+    expect(look_read("look term palette modern glow 1\n").color == COLOR_WHITE, "old TERM modern");
+    expect(look_read("look norns palette amber glow 1\n").color == COLOR_WHITE, "old NORNS");
+    expect(look_color_find("blue") == COLOR_BLUE && look_color_find("BLUE") == -1 && look_color_find("amber") == -1 &&
+               look_color_find(NULL) == -1,
            "find");
-    expect(strcmp(look_palette_name(99), "green") == 0 && strcmp(look_palette_name(-1), "green") == 0, "name");
-    // the switch and F12: NORNS -> TERM -> next palette ... and back to NORNS
-    l = look_next(look_default(), true);
-    expect(l.term && l.palette == PALETTE_GREEN, "to TERM");
-    l = look_next(l, true);
-    expect(l.term && l.palette == PALETTE_AMBER, "next palette");
-    l = look_next(look_next(l, true), true);
-    expect(l.term && l.palette == PALETTE_GREEN, "round the palettes");
-    l = look_next(l, false);
-    expect(!l.term && l.palette == PALETTE_GREEN, "to NORNS");
+    expect(strcmp(look_color_name(99), "white") == 0 && strcmp(look_color_name(-1), "white") == 0, "name");
+    // COLOR and F12: white, orange, green, blue, and white again
+    look_t l = look_default();
+    static const int order[] = {COLOR_ORANGE, COLOR_GREEN, COLOR_BLUE, COLOR_WHITE};
+    for (int i = 0; i < 4; i++) {
+        l = look_next(l);
+        expect(l.color == order[i], "next %d: %s", i, look_color_name(l.color));
+    }
+    expect(look_next((look_t){42}).color == COLOR_ORANGE, "next from nonsense");
 }
 
 // a frame like Zyxdrasil's tracker: a row of lit tabs, rows of dashes, a cursor box, and a
@@ -235,22 +224,18 @@ static void drawing(const char *dir) {
         .input = INPUT_SYS,
         .out_level = 0.6,
     };
-    panel_t muted = {.hover = CONTROL_TERM, .input = INPUT_MIC, .out_level = 0.6, .muted = true};
-    look_t norns = look_default();
-    draw(dir, "norns", 1000, 440, false, norns, &idle, frame, NULL);
-    draw(dir, "norns_used", 2000, 880, false, norns, &used, frame, "input: SYS");
-    draw(dir, "norns_screen", 1984, 992, true, norns, &idle, frame, "look: NORNS");
-    draw(dir, "norns_small", 333, 146, false, norns, &muted, frame, NULL);
-    for (int p = 0; p < PALETTES; p++) {
-        char name[40];
-        look_t term = {true, p, true};
-        snprintf(name, sizeof name, "term_%s", look_palette_name(p));
-        draw(dir, name, 1000, 440, false, term, p == 1 ? &used : &idle, frame, p == 2 ? "look: TERM modern" : NULL);
-        snprintf(name, sizeof name, "term_%s_big", look_palette_name(p));
-        draw(dir, name, 2000, 880, false, term, &muted, frame, NULL);
+    panel_t muted = {.hover = CONTROL_COLOR, .input = INPUT_MIC, .out_level = 0.6, .muted = true};
+    for (int c = 0; c < COLORS; c++) {
+        char name[40], message[40];
+        look_t look = {c};
+        snprintf(name, sizeof name, "%s", look_color_name(c));
+        snprintf(message, sizeof message, "color: %s", look_color_name(c));
+        draw(dir, name, 1000, 440, false, look, c == 1 ? &used : &idle, frame, c == 2 ? message : NULL);
+        snprintf(name, sizeof name, "%s_big", look_color_name(c));
+        draw(dir, name, 2000, 880, false, look, &muted, frame, NULL);
     }
-    draw(dir, "term_green_noglow", 1000, 440, false, (look_t){true, PALETTE_GREEN, false}, &idle, frame, NULL);
-    draw(dir, "term_screen", 1920, 1080, true, (look_t){true, PALETTE_AMBER, true}, &idle, frame, "look: TERM amber");
+    draw(dir, "white_small", 333, 146, false, look_default(), &muted, frame, NULL);
+    draw(dir, "orange_screen", 1920, 1080, true, (look_t){COLOR_ORANGE}, &idle, frame, "color: orange");
 }
 
 int main(int argc, char **argv) {

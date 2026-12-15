@@ -158,13 +158,11 @@ static void draw(const char *dir, const char *name, int size, double scale, look
 }
 
 static void drawing(const char *dir) {
-    draw(dir, "norns_128", GRID_128, 1, look_default());
-    draw(dir, "norns_64", GRID_64, 2, look_default());
-    draw(dir, "norns_256", GRID_256, 1, look_default());
-    for (int p = 0; p < PALETTES; p++) {
+    draw(dir, "white_64", GRID_64, 2, look_default());
+    for (int c = 0; c < COLORS; c++) {
         char name[40];
-        snprintf(name, sizeof name, "term_%s", look_palette_name(p));
-        draw(dir, name, p == 2 ? GRID_256 : GRID_128, p == 1 ? 2 : 1, (look_t){true, p, true});
+        snprintf(name, sizeof name, "%s", look_color_name(c));
+        draw(dir, name, c == 2 ? GRID_256 : GRID_128, c == 1 ? 2 : 1, (look_t){c});
     }
 }
 

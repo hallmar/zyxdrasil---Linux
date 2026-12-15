@@ -8,8 +8,8 @@
 //
 // and for Lua (SYSTEM > LOOK, core/menu/look.lua; the audio controls,
 // core/zyxdrasil_audio.lua):
-//   _norns.window_look()                       -> term, palette, glow
-//   _norns.window_look(term, palette, glow)    sets it (palette "green", "amber", "modern")
+//   _norns.window_look()                       -> the colour's name
+//   _norns.window_look(color)                  sets it ("white", "orange", "green", "blue")
 //   _norns.window_audio(input, plugin, out, muted)  how the audio controls are: input "off",
 //                                              "mic", "sys" or "plug"; out 0-1
 //   _norns.window_message(text[, ms])          a short message over the screen
@@ -177,23 +177,18 @@ static const window_events_t events = {
 
 //// for Lua
 
-// _norns.window_look([term, palette, glow]): the look, after setting it when given
+// _norns.window_look([color]): the colour, after setting it when given one it knows
 static int lua_window_look(lua_State *l) {
     look_t look = window_look();
-    if (lua_gettop(l) >= 3) {
-        look.term = lua_toboolean(l, 1);
-        int p = look_palette_find(lua_tostring(l, 2));
-        if (p >= 0) {
-            look.palette = p;
+    if (lua_gettop(l) >= 1) {
+        int c = look_color_find(lua_tostring(l, 1));
+        if (c >= 0) {
+            look.color = c;
+            window_set_look(look);
         }
-        look.glow = lua_toboolean(l, 3);
-        window_set_look(look);
-        look = look_valid(look);
     }
-    lua_pushboolean(l, look.term);
-    lua_pushstring(l, look_palette_name(look.palette));
-    lua_pushboolean(l, look.glow);
-    return 3;
+    lua_pushstring(l, look_color_name(look.color));
+    return 1;
 }
 
 // _norns.window_audio(input, plugin, out, muted)

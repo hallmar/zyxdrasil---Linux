@@ -98,10 +98,6 @@ typedef struct {
     double r, g, b;
 } rgb_t;
 
-static rgb_t hex(unsigned v) {
-    return (rgb_t){(v >> 16 & 0xff) / 255.0, (v >> 8 & 0xff) / 255.0, (v & 0xff) / 255.0};
-}
-
 static rgb_t from(const double c[3]) {
     return (rgb_t){c[0], c[1], c[2]};
 }
@@ -114,81 +110,42 @@ static void use(cairo_t *cr, rgb_t c, double alpha) {
     cairo_set_source_rgba(cr, c.r, c.g, c.b, alpha);
 }
 
-// a box with round corners: a quarter circle at each, clockwise from the top right
-static void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
-    static const struct {
-        bool right, bottom;
-    } corner[4] = {{true, false}, {true, true}, {false, true}, {false, false}};
-    cairo_new_sub_path(cr);
-    for (int k = 0; k < 4; k++) {
-        double from = (k - 1) * M_PI / 2;
-        cairo_arc(cr, corner[k].right ? x + w - r : x + r, corner[k].bottom ? y + h - r : y + r, r, from,
-                  from + M_PI / 2);
-    }
-    cairo_close_path(cr);
-}
-
 // how lit a key is, 0-1: its level, dimmed by the grid's brightness
 static double lit(const mext_t *m, int col, int row) {
     return m->keys[row][col] / 15.0 * (m->brightness + 1) / 16.0;
 }
 
-// the colours of either look
+// the colour's shades (look.h)
 typedef struct {
-    rgb_t back, plate, edge, key, key_edge, light, held, latched, word, word_on, accent;
-    bool term;
+    rgb_t back, plate, edge, key, key_edge, light, held, latched, word, word_on;
 } colours_t;
 
 static colours_t colours_of(look_t look) {
-    if (look.term) {
-        const palette_t *p = look_palette(look.palette);
-        rgb_t ink = from(p->ink), glass = from(p->glass);
-        return (colours_t){
-            .back = from(p->back),
-            .plate = glass,
-            .edge = mix(glass, ink, 0.14),
-            .key = glass,
-            .key_edge = mix(glass, ink, 0.22),
-            .light = ink,
-            .held = ink,
-            .latched = from(p->on),
-            .word = mix(glass, ink, p->faint + 0.2),
-            .word_on = from(p->on),
-            .accent = from(p->on),
-            .term = true,
-        };
-    }
-    // NORNS: the window's greys, keys lit towards a warm amber
+    const palette_t *p = look_palette(look.color);
+    rgb_t ink = from(p->ink), glass = from(p->glass);
     return (colours_t){
-        .back = hex(0x111214),
-        .plate = hex(0x17181b),
-        .edge = hex(0x222327),
-        .key = hex(0x202125),
-        .key_edge = hex(0x2c2e33),
-        .light = hex(0xf0b562),
-        .held = hex(0xc8cbd0),
-        .latched = hex(0xa98a5c),
-        .word = hex(0x80838a),
-        .word_on = hex(0xc8cbd0),
-        .accent = hex(0xa98a5c),
-        .term = false,
+        .back = from(p->back),
+        .plate = glass,
+        .edge = mix(glass, ink, 0.14),
+        .key = glass,
+        .key_edge = mix(glass, ink, 0.22),
+        .light = ink,
+        .held = ink,
+        .latched = from(p->on),
+        .word = mix(glass, ink, p->faint + 0.2),
+        .word_on = from(p->on),
     };
 }
 
 static void paint_keys(cairo_t *cr, const grid_view_t *v, const colours_t *c, const mext_t *lights,
                        const uint8_t held[MEXT_SIDE_MAX][MEXT_SIDE_MAX]) {
     double p = v->pitch, side = KEY * p, inset = (p - side) / 2;
-    double radius = c->term ? 0 : side * 0.14;
     double line = p > 30 ? 2 : 1.5;
     for (int row = 0; row < v->rows; row++) {
         for (int col = 0; col < v->cols; col++) {
             double x = v->x0 + col * p + inset, y = v->y0 + row * p + inset;
             double f = lit(lights, col, row);
-            if (radius > 0) {
-                rounded(cr, x, y, side, side, radius);
-            } else {
-                cairo_rectangle(cr, x + 0.5, y + 0.5, side - 1, side - 1);
-            }
+            cairo_rectangle(cr, x + 0.5, y + 0.5, side - 1, side - 1);
             use(cr, mix(c->key, c->light, f), 1);
             cairo_fill_preserve(cr);
             uint8_t h = held[row][col];
@@ -214,7 +171,7 @@ static void paint_keys(cairo_t *cr, const grid_view_t *v, const colours_t *c, co
 }
 
 static void paint_switch(cairo_t *cr, const grid_view_t *v, const colours_t *c, int size, int hover) {
-    cairo_select_font_face(cr, c->term ? "DejaVu Sans Mono" : "sans-serif", CAIRO_FONT_SLANT_NORMAL,
+    cairo_select_font_face(cr, "DejaVu Sans Mono", CAIRO_FONT_SLANT_NORMAL,
                            CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr, v->pitch * 0.34);
     cairo_text_extents_t cap;
@@ -223,27 +180,13 @@ static void paint_switch(cairo_t *cr, const grid_view_t *v, const colours_t *c, 
         box_t b = v->sizes[s];
         bool chosen = s == size, up = s == hover;
         char text[16];
-        if (c->term) {
-            snprintf(text, sizeof text, chosen ? "[%s]" : " %s ", grid_size_name(s));
-        } else {
-            snprintf(text, sizeof text, "%s", grid_size_name(s));
-        }
-        if (up && !c->term) {
-            rounded(cr, b.x, b.y, b.w, b.h, 4);
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.035);
-            cairo_fill(cr);
-        }
+        snprintf(text, sizeof text, chosen ? "[%s]" : " %s ", grid_size_name(s));
         cairo_text_extents_t ext;
         cairo_text_extents(cr, text, &ext);
         double tx = round(b.x + (b.w - ext.x_advance) / 2), ty = round(b.y + b.h / 2 - cap.y_bearing / 2);
         use(cr, chosen ? c->word_on : c->word, chosen || up ? 1 : 0.9);
         cairo_move_to(cr, tx, ty);
         cairo_show_text(cr, text);
-        if (chosen && !c->term) {
-            use(cr, c->accent, 1);
-            cairo_rectangle(cr, tx, round(b.y + b.h - 4), ext.x_advance, 1.5);
-            cairo_fill(cr);
-        }
     }
 }
 
@@ -256,11 +199,7 @@ void grid_view_paint(cairo_t *cr, const grid_view_t *v, look_t look, const mext_
     // the plate round the keys
     double p = v->pitch, pad = 0.25 * p;
     double px = v->x0 - pad, py = v->y0 - pad, pw = v->cols * p + 2 * pad, ph = v->rows * p + 2 * pad;
-    if (c.term) {
-        cairo_rectangle(cr, round(px) + 0.5, round(py) + 0.5, round(pw) - 1, round(ph) - 1);
-    } else {
-        rounded(cr, px, py, pw, ph, 0.2 * p);
-    }
+    cairo_rectangle(cr, round(px) + 0.5, round(py) + 0.5, round(pw) - 1, round(ph) - 1);
     use(cr, c.plate, 1);
     cairo_fill_preserve(cr);
     use(cr, c.edge, 1);

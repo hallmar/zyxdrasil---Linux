@@ -1,5 +1,5 @@
 // Zyxdrasil's window: norns' 128x64 screen on the left, as large as the window allows, and
-// a narrow column of controls on its right (layout.h), in one of two looks (look.h).
+// a narrow column of controls on its right (layout.h), in one of four colours (look.h).
 //
 // One thread of its own owns SDL: it opens the window, draws what changed, and turns the
 // keyboard (keymap.h) and the mouse into the calls below. norns reaches it through its
@@ -7,15 +7,15 @@
 //
 //   mouse   click K1-K3; drag a knob (up or right turns it up; Shift finer, Ctrl faster)
 //           or turn the wheel over it; over the screen the wheel turns E1, E2 or E3 by
-//           its left, middle or right third. NORNS / TERM: the look (TERM again: the next
-//           palette). INPUT, PLUGIN, MUTE: told to the owner (control); OUT: click or drag
+//           its left, middle or right third. COLOR: the next colour. INPUT, PLUGIN,
+//           MUTE: told to the owner (control); OUT: click or drag
 //           along it, the wheel over it or MUTE, a double click for 0 dB
 //           GRID, ARC: the virtual grid's and arc's windows (grid_window.h,
 //           arc_window.h; a debug build only)
 //   F6, F7  the virtual grid's, the virtual arc's window, open or closed (a debug build)
 //   F10     the screen alone, as large as the window allows (kept for the next start)
 //   F11     full screen (the screen alone)
-//   F12     the other look
+//   F12     the next colour
 // the look is kept in the home as .look, F10 as .screen-only.
 
 #pragma once

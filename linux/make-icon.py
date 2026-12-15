@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-# Draws Zyxdrasil's icon: Yggdrasil, the world tree, in the green of the
-# window's TERM look. The ground between crown and roots is a row of 16
+# Draws Zyxdrasil's icon: Yggdrasil, the world tree, in the window's green. The ground between crown and roots is a row of 16
 # steps, as in a tracker pattern.
 #
 #   python3 linux/make-icon.py [out.png] [size]

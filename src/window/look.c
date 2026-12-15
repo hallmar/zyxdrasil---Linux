@@ -5,8 +5,24 @@
 #include <stdio.h>
 #include <string.h>
 
-static const palette_t palettes[PALETTES] = {
-    [PALETTE_GREEN] = {
+static const palette_t palettes[COLORS] = {
+    [COLOR_WHITE] = {
+        .name = "white",
+        .ink = {0.90, 0.91, 0.93},
+        .back = {0.045, 0.045, 0.05},
+        .glass = {0.016, 0.016, 0.02},
+        .on = {0.90, 0.91, 0.93},
+        .faint = 0.40,
+    },
+    [COLOR_ORANGE] = {
+        .name = "orange",
+        .ink = {1.00, 0.69, 0.18},
+        .back = {0.045, 0.038, 0.03},
+        .glass = {0.024, 0.016, 0.008},
+        .on = {1.00, 0.69, 0.18},
+        .faint = 0.38,
+    },
+    [COLOR_GREEN] = {
         .name = "green",
         .ink = {0.33, 1.00, 0.55},
         .back = {0.035, 0.045, 0.04},
@@ -14,57 +30,46 @@ static const palette_t palettes[PALETTES] = {
         .on = {0.33, 1.00, 0.55},
         .faint = 0.38,
     },
-    [PALETTE_AMBER] = {
-        .name = "amber",
-        .ink = {1.00, 0.69, 0.18},
-        .back = {0.045, 0.038, 0.03},
-        .glass = {0.024, 0.016, 0.008},
-        .on = {1.00, 0.69, 0.18},
-        .faint = 0.38,
-    },
-    [PALETTE_MODERN] = {
-        .name = "modern",
-        .ink = {0.84, 0.86, 0.83},
-        .back = {0.06, 0.065, 0.075},
-        .glass = {0.035, 0.04, 0.05},
-        .on = {0.45, 0.85, 0.55},
-        .faint = 0.42,
-        .grid = true,
+    [COLOR_BLUE] = {
+        .name = "blue",
+        .ink = {0.38, 0.72, 1.00},
+        .back = {0.03, 0.04, 0.055},
+        .glass = {0.008, 0.016, 0.03},
+        .on = {0.38, 0.72, 1.00},
+        .faint = 0.40,
     },
 };
 
 look_t look_default(void) {
-    return (look_t){.term = false, .palette = PALETTE_GREEN, .glow = true};
+    return (look_t){.color = COLOR_WHITE};
 }
 
 look_t look_valid(look_t l) {
-    if (l.palette < 0 || l.palette >= PALETTES) {
-        l.palette = PALETTE_GREEN;
+    if (l.color < 0 || l.color >= COLORS) {
+        l.color = COLOR_WHITE;
     }
     return l;
 }
 
-const palette_t *look_palette(int palette) {
-    return &palettes[look_valid((look_t){.palette = palette}).palette];
+const palette_t *look_palette(int color) {
+    return &palettes[look_valid((look_t){.color = color}).color];
 }
 
-const char *look_palette_name(int palette) {
-    return look_palette(palette)->name;
+const char *look_color_name(int color) {
+    return look_palette(color)->name;
 }
 
-int look_palette_find(const char *name) {
-    for (int p = 0; name != NULL && p < PALETTES; p++) {
-        if (strcmp(palettes[p].name, name) == 0) {
-            return p;
+int look_color_find(const char *name) {
+    for (int c = 0; name != NULL && c < COLORS; c++) {
+        if (strcmp(palettes[c].name, name) == 0) {
+            return c;
         }
     }
     return -1;
 }
 
 void look_write(look_t l, char *text, size_t size) {
-    l = look_valid(l);
-    snprintf(text, size, "look %s palette %s glow %d\n", l.term ? "term" : "norns", palettes[l.palette].name,
-             l.glow ? 1 : 0);
+    snprintf(text, size, "color %s\n", look_color_name(look_valid(l).color));
 }
 
 look_t look_read(const char *text) {
@@ -75,38 +80,28 @@ look_t look_read(const char *text) {
     // word pairs: a name, then its value
     char name[16], value[16];
     int used;
+    bool norns = false; // a .look from before: NORNS, whatever its palette
     while (sscanf(text, " %15s %15s%n", name, value, &used) == 2) {
         text += used;
-        if (strcmp(name, "look") == 0) {
-            if (strcmp(value, "term") == 0) {
-                l.term = true;
-            } else if (strcmp(value, "norns") == 0) {
-                l.term = false;
+        if (strcmp(name, "color") == 0) {
+            int c = look_color_find(value);
+            if (c >= 0) {
+                l.color = c;
             }
+        } else if (strcmp(name, "look") == 0) {
+            norns = strcmp(value, "norns") == 0;
         } else if (strcmp(name, "palette") == 0) {
-            int p = look_palette_find(value);
-            if (p >= 0) {
-                l.palette = p;
-            }
-        } else if (strcmp(name, "glow") == 0) {
-            if (strcmp(value, "1") == 0) {
-                l.glow = true;
-            } else if (strcmp(value, "0") == 0) {
-                l.glow = false;
-            }
+            l.color = strcmp(value, "amber") == 0 ? COLOR_ORANGE : strcmp(value, "green") == 0 ? COLOR_GREEN : COLOR_WHITE;
         }
+    }
+    if (norns) {
+        l.color = COLOR_WHITE;
     }
     return l;
 }
 
-look_t look_next(look_t l, bool to_term) {
+look_t look_next(look_t l) {
     l = look_valid(l);
-    if (!to_term) {
-        l.term = false;
-    } else if (!l.term) {
-        l.term = true;
-    } else {
-        l.palette = (l.palette + 1) % PALETTES;
-    }
+    l.color = (l.color + 1) % COLORS;
     return l;
 }

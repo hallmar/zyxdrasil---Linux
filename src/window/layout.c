@@ -35,7 +35,7 @@ bool layout_toggle(const layout_t *l, int i, rect_t *r) {
 
 const double LAYOUT_OUT_X0 = 884, LAYOUT_OUT_X1 = 972, LAYOUT_OUT_Y = 330;
 const rect_t LAYOUT_MUTE = {846, 352, 128, 22};
-const rect_t LAYOUT_SWITCH[2] = {{846, 394, 62, 18}, {912, 394, 62, 18}};
+const rect_t LAYOUT_COLOR = {846, 394, 128, 18};
 
 // how far round a control the mouse still finds it, in units
 #define REACH 6
@@ -107,10 +107,8 @@ control_t layout_hit(const layout_t *l, double x, double y) {
     if (inside(p, LAYOUT_MUTE, RECT_REACH)) {
         return CONTROL_MUTE;
     }
-    for (int i = 0; i < 2; i++) {
-        if (inside(p, LAYOUT_SWITCH[i], RECT_REACH)) {
-            return CONTROL_NORNS + i;
-        }
+    if (inside(p, LAYOUT_COLOR, RECT_REACH)) {
+        return CONTROL_COLOR;
     }
     return CONTROL_NONE;
 }

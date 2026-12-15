@@ -125,12 +125,11 @@ static void draw(const char *dir, const char *name, double scale, look_t look) {
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : NULL;
     geometry();
-    draw(dir, "norns", 1, look_default());
-    draw(dir, "norns_big", 2, look_default());
-    for (int p = 0; p < PALETTES; p++) {
+    draw(dir, "white_big", 2, look_default());
+    for (int c = 0; c < COLORS; c++) {
         char name[40];
-        snprintf(name, sizeof name, "term_%s", look_palette_name(p));
-        draw(dir, name, 1, (look_t){true, p, true});
+        snprintf(name, sizeof name, "%s", look_color_name(c));
+        draw(dir, name, 1, (look_t){c});
     }
     printf(fails ? "arc view: %d failed\n" : "arc view: ok\n", fails);
     return fails != 0;

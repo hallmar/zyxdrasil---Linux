@@ -60,7 +60,7 @@ Zyxdrasil uses the keyboard itself (it's a tracker), so the norns keys are on **
 | Alt + Esc | norns mode on or off: the keys above work without Alt. The window title then ends in "· keys" |
 | F10 | the screen only (kept for the next start) |
 | F11 | full screen |
-| F12 | the look: NORNS or TERM |
+| F12 | the next colour |
 
 Under the knobs:
 
@@ -69,7 +69,7 @@ Under the knobs:
 | INPUT | what Zyxdrasil's input hears, in turn: **MIC** your default input (a microphone or an audio interface), **SYS** the sound of every other program (a video in the browser, a synth), **PLUG** the CLAP plugin picked in SYSTEM > PLUGIN (only while one is loaded), **OFF** nothing. A first start is OFF, so a laptop's speakers don't feed back into its microphone; after that your choice is kept. In SYS the other programs still play as before, so norns' input monitor stays silent meanwhile |
 | PLUGIN | opens and closes the plugin's own window; with no plugin loaded, SYSTEM > PLUGIN to pick one. Lit while a plugin is loaded |
 | OUT, MUTE | the output level (the MIX page's "output"): click or drag along OUT, or turn the wheel over it; double-click for 0 dB. MUTE silences it and gives it back |
-| NORNS, TERM | the look |
+| COLOR | the next colour: white, orange, green, blue |
 
 **A CLAP plugin as an instrument.** Zyxdrasil can play one CLAP plugin (a synth, a drum
 machine) from `~/.clap`, `/usr/lib/clap` or `/usr/local/lib/clap`, heard in its input as a
@@ -94,9 +94,8 @@ answer while one plays, and passes its track through. Zyxdrasil's side is the DA
 PipeWire runs it at (another program can ask for a smaller buffer). The sample rate is
 always 48 kHz, as on a norns; PipeWire converts for a sound card at another rate.
 
-NORNS is dark and flat; TERM looks like a terminal, with a glowing screen in green, amber
-or a modern grey. Click TERM again for the next colours; SYSTEM > LOOK has them and the
-glow. The look is kept for the next start.
+The window looks like a terminal, in white, orange, green or blue: COLOR, F12 or
+SYSTEM > LOOK change it, and it is kept for the next start.
 
 ## A debug build
 
@@ -126,7 +125,7 @@ an earlier version saved).
 third-party/norns   monome/norns v3.0.2 (a submodule), never changed
 patches/norns/      each change to norns, one purpose per patch, with a header saying why
 src/window/         the window (SDL): norns' screen:sdl and input:sdl slots, the layout,
-                    the NORNS and TERM looks, keys and mouse; a debug build's grid and
+                    the colours, keys and mouse; a debug build's grid and
                     arc windows
 src/standins/       the Pi's OLED and headphone-amp drivers, as nothing on a computer
 src/home_we/        /home/we for Zyxdrasil's own paths (a library the launcher preloads)

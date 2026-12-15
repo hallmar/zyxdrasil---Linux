@@ -228,7 +228,7 @@ linux release > Run workflow) only keeps the files as the run's artifact.
 linux/tests/run.sh [--no-build]
 ```
 
-norns untouched and the patches; the window's drawing, keys and looks; the INPUT switch's
+norns untouched and the patches; the window's drawing, keys and colours; the INPUT switch's
 ports; the plugin host with a test synth; the DAW bridge's clock matching and the built
 plugin against a stand-in bridge; the Zyxdrasil-only lock, the menu pages and audio
 controls; the import and programs of the shipped Zyxdrasil; no build paths or `sudo` in

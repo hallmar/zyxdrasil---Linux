@@ -1,6 +1,6 @@
 // where things are in Zyxdrasil's window. the screen on the left, as large as the window
 // allows; on its right a narrow column: K1-K3 and E1-E3, the toggles, OUT, MUTE and the
-// look switch (NORNS | TERM). full screen and F10 show the screen alone.
+// COLOR button. full screen and F10 show the screen alone.
 //
 // the layout is drawn in units, LAYOUT_W x LAYOUT_H, scaled evenly into the window and
 // centred. the screen's pixels are whole device pixels, so it stays sharp at any size.
@@ -32,8 +32,7 @@ enum {
     CONTROL_PLUGIN, // the CLAP plugin's window
     CONTROL_OUT,    // the output level, a slider
     CONTROL_MUTE,
-    CONTROL_NORNS, // the look switch
-    CONTROL_TERM,
+    CONTROL_COLOR, // the next colour (look.h)
     CONTROLS,
 };
 typedef int control_t; // CONTROL_*
@@ -50,7 +49,7 @@ typedef struct {
     bool screen_only; // the screen alone (full screen, F10)
     int pixel;        // device pixels per screen pixel (a whole number, at least 1)
     int sx, sy;       // the screen's top left, in device pixels
-    box_t glass;      // the screen's area round it (black, or TERM's glass)
+    box_t glass;      // the screen's area round it
     box_t column;     // the controls (empty in screen only)
     bool devices;     // GRID and ARC are in the column (a debug build: window.h); without
                       // them INPUT and PLUGIN take the middle of their space. false from
@@ -92,7 +91,7 @@ extern const rect_t LAYOUT_TOGGLE[4]; // GRID ARC INPUT PLUGIN, with the devices
 extern const double LAYOUT_RULE_Y[2]; // the lines between the groups
 extern const double LAYOUT_OUT_X0, LAYOUT_OUT_X1, LAYOUT_OUT_Y;
 extern const rect_t LAYOUT_MUTE;
-extern const rect_t LAYOUT_SWITCH[2]; // NORNS, TERM
+extern const rect_t LAYOUT_COLOR;
 extern const double LAYOUT_COLUMN_X, LAYOUT_COLUMN_W;
 
 #ifdef __cplusplus

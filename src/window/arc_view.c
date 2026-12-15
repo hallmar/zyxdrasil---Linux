@@ -51,10 +51,6 @@ typedef struct {
     double r, g, b;
 } rgb_t;
 
-static rgb_t hex(unsigned v) {
-    return (rgb_t){(v >> 16 & 0xff) / 255.0, (v >> 8 & 0xff) / 255.0, (v & 0xff) / 255.0};
-}
-
 static rgb_t from(const double c[3]) {
     return (rgb_t){c[0], c[1], c[2]};
 }
@@ -67,36 +63,22 @@ static void use(cairo_t *cr, rgb_t c) {
     cairo_set_source_rgb(cr, c.r, c.g, c.b);
 }
 
+// the colour's shades (look.h)
 typedef struct {
     rgb_t back, dark, light, knob, knob_edge, mark, pushed;
-    bool term;
 } colours_t;
 
 static colours_t colours_of(look_t look) {
-    if (look.term) {
-        const palette_t *p = look_palette(look.palette);
-        rgb_t ink = from(p->ink), glass = from(p->glass);
-        return (colours_t){
-            .back = from(p->back),
-            .dark = mix(glass, ink, 0.12),
-            .light = ink,
-            .knob = glass,
-            .knob_edge = mix(glass, ink, 0.4),
-            .mark = ink,
-            .pushed = mix(glass, from(p->on), 0.35),
-            .term = true,
-        };
-    }
-    // NORNS: the window's greys, lights towards the grid's warm amber
+    const palette_t *p = look_palette(look.color);
+    rgb_t ink = from(p->ink), glass = from(p->glass);
     return (colours_t){
-        .back = hex(0x111214),
-        .dark = hex(0x222327),
-        .light = hex(0xf0b562),
-        .knob = hex(0x1c1d21),
-        .knob_edge = hex(0x3c3e43),
-        .mark = hex(0xc8cbd0),
-        .pushed = hex(0x3a3328),
-        .term = false,
+        .back = from(p->back),
+        .dark = mix(glass, ink, 0.12),
+        .light = ink,
+        .knob = glass,
+        .knob_edge = mix(glass, ink, 0.4),
+        .mark = ink,
+        .pushed = mix(glass, from(p->on), 0.35),
     };
 }
 
@@ -105,7 +87,7 @@ static void paint_ring(cairo_t *cr, const arc_view_t *v, const colours_t *c, con
     double cx, cy, s = v->cell;
     arc_view_centre(v, n, &cx, &cy);
     // 64 lights, each a short piece of the ring with a gap after it; light 0 at the top
-    double step = 2 * M_PI / MEXT_RING_LIGHTS, gap = c->term ? 0.30 : 0.18;
+    double step = 2 * M_PI / MEXT_RING_LIGHTS, gap = 0.30;
     cairo_set_line_width(cr, LIGHT * s);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
     double bright = (lights->brightness + 1) / 16.0;
@@ -128,7 +110,7 @@ static void paint_ring(cairo_t *cr, const arc_view_t *v, const colours_t *c, con
     double a = -M_PI / 2 + 2 * M_PI * (turn - floor(turn));
     cairo_move_to(cr, cx + cos(a) * KNOB * s * 0.45, cy + sin(a) * KNOB * s * 0.45);
     cairo_line_to(cr, cx + cos(a) * KNOB * s * 0.85, cy + sin(a) * KNOB * s * 0.85);
-    cairo_set_line_cap(cr, c->term ? CAIRO_LINE_CAP_SQUARE : CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_SQUARE);
     cairo_set_line_width(cr, s > 120 ? 3 : 2);
     use(cr, c->mark);
     cairo_stroke(cr);

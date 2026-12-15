@@ -19,7 +19,7 @@ app never uses the internet.
 
 **The window** has the screen, the keys and encoders, and under them INPUT (MIC, SYS,
 PLUG or OFF: your microphone or interface, the sound of every other program, a CLAP
-instrument, or nothing), the plugin's window, OUT and MUTE, and the NORNS and TERM looks.
+instrument, or nothing), the plugin's window, OUT and MUTE, and COLOR (white, orange, green or blue).
 **Grids, arcs, crow and MIDI devices over USB** work as on a norns. For them, add yourself
 to two groups once, then log out and back in: `sudo usermod -aG dialout,input $USER`
 

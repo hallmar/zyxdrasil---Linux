@@ -1,6 +1,6 @@
-// drawing Zyxdrasil's window with cairo, in either look (look.h), where layout.h puts
+// drawing Zyxdrasil's window with cairo, in its colour (look.h), where layout.h puts
 // things. in three parts, so the window draws again only what changed:
-//   paint_window  everything round the screen and the column (after a resize, a new look)
+//   paint_window  everything round the screen and the column (after a resize, a new colour)
 //   paint_column  the controls
 //   paint_screen  norns' screen, and a message over it
 // no SDL here: tests/window_test.c draws into images.

@@ -82,7 +82,7 @@ RESTART and SYSTEM > AUDIO's APPLY start norns and SuperCollider again.
  │ norns (one program)                   │   │ SuperCollider                 │
  │  matron: Lua, runs zyxdrasil.lua      │OSC│  sclang ─► scsynth            │
  │    the window: screen, keys, knobs,   │◄─►│  Engine_zyxdrasil (the sound) │
- │      INPUT, OUT, the looks            │   └───────────────────────────────┘
+ │      INPUT, OUT, COLOR                │   └───────────────────────────────┘
  │    menus; grids, arcs, MIDI, crow     │
  │  crone: mixer, softcut, tape, reverb, │◄── OSC 10111 ── Zyxdrasil's programs
  │         compressor                    │    (auto slices, CPU meter, file

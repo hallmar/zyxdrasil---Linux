@@ -197,7 +197,7 @@ out from the libraries the programs load. Each one, and why:
 |---|---|
 | libc6, libstdc++6, libgcc-s1 | every program (the C and C++ runtime) |
 | libsdl2-2.0-0 | the window |
-| libcairo2, libfreetype6, fonts-dejavu-core | drawing the screen; the TERM look's font |
+| libcairo2, libfreetype6, fonts-dejavu-core | drawing the screen; the window's font |
 | liblua5.3-0 | matron, which runs Zyxdrasil (Lua) |
 | liblo7 | OSC |
 | libnng1 | norns' sidecar |

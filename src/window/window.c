@@ -30,10 +30,6 @@
 // how long a message stays, unless it says
 #define MESSAGE_MS 3500
 
-// TERM's glow reaches this far round a lit pixel, in screen pixels (paint.c's GLOW_REACH,
-// and one for the smoothing)
-#define GLOW_MARGIN 5
-
 // --- what other threads hand to the window's -------------------------------------------------
 
 static struct {
@@ -57,11 +53,11 @@ static atomic_bool grid_open_now, arc_open_now;
 static atomic_int look_now; // the look, packed (look_pack), for any thread to read
 
 static int look_pack(look_t l) {
-    return (l.term ? 1 : 0) | (l.glow ? 2 : 0) | l.palette << 2;
+    return l.color;
 }
 
 static look_t look_unpack(int v) {
-    return look_valid((look_t){.term = (v & 1) != 0, .glow = (v & 2) != 0, .palette = v >> 2});
+    return look_valid((look_t){.color = v});
 }
 
 // --- the window's own state (its thread only, but for the atomics) ---------------------------
@@ -281,7 +277,7 @@ static bool anything_dirty(void) {
     return w.dirty_all || w.dirty_column || (w.dirty_screen.w > 0 && w.dirty_screen.h > 0);
 }
 
-// a new frame: the part that changed is drawn again (and, in TERM, as far as its glow reaches)
+// a new frame: the part that changed is drawn again
 static void take_frame(const uint8_t *frame) {
     int x0 = WINDOW_SCREEN_W, y0 = WINDOW_SCREEN_H, x1 = -1, y1 = -1;
     for (int y = 0; y < WINDOW_SCREEN_H; y++) {
@@ -303,10 +299,8 @@ static void take_frame(const uint8_t *frame) {
         return; // the same frame
     }
     memcpy(w.shown, frame, FRAME_BYTES);
-    int m = w.look.term && w.look.glow ? GLOW_MARGIN : 0;
     const layout_t *l = &w.layout;
-    box_t b = {l->sx + (x0 - m) * l->pixel, l->sy + (y0 - m) * l->pixel, (x1 - x0 + 1 + 2 * m) * l->pixel,
-               (y1 - y0 + 1 + 2 * m) * l->pixel};
+    box_t b = {l->sx + x0 * l->pixel, l->sy + y0 * l->pixel, (x1 - x0 + 1) * l->pixel, (y1 - y0 + 1) * l->pixel};
     // with what was dirty already
     if (w.dirty_screen.w > 0 && w.dirty_screen.h > 0) {
         box_t d = w.dirty_screen;
@@ -343,11 +337,7 @@ static void use_look(look_t l, bool say) {
     arc_window_look(l);
     if (say) {
         char text[48];
-        if (l.term) {
-            snprintf(text, sizeof text, "look: TERM %s", look_palette_name(l.palette));
-        } else {
-            snprintf(text, sizeof text, "look: NORNS");
-        }
+        snprintf(text, sizeof text, "color: %s", look_color_name(l.color));
         show_message(text, 2000);
     }
 }
@@ -467,11 +457,8 @@ static void arc_open_close(void) {
 // a click on a control that isn't a key or a knob
 static void clicked(control_t c) {
     switch (c) {
-    case CONTROL_NORNS:
-        use_look(look_next(w.look, false), true);
-        break;
-    case CONTROL_TERM:
-        use_look(look_next(w.look, true), true);
+    case CONTROL_COLOR:
+        use_look(look_next(w.look), true);
         break;
     case CONTROL_INPUT:
         tell("input", 0);
@@ -625,9 +612,7 @@ static void keyboard(const SDL_KeyboardEvent *k) {
             SDL_SetWindowFullscreen(w.sdl, fullscreen() ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
             w.dirty_all = true;
         } else {
-            look_t l = w.look;
-            l.term = !l.term;
-            use_look(l, true);
+            use_look(look_next(w.look), true);
         }
         return;
     }
