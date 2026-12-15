@@ -16,7 +16,9 @@
 #   dust/code/zyxdrasil  a link to the Zyxdrasil this app comes with (build/zyxdrasil)
 #   dust/audio, dust/data  your samples, projects and settings
 #   matronrc.lua         norns' devices: the window (written at every start)
-#   norns.log, sclang.log  the logs; the run before's as norns.log.1, sclang.log.1
+#   audio.conf           the sample rate and buffer (SYSTEM > AUDIO), read at every start
+#   rack/                the plugin host's files: the plugins found, the one in use, their state
+#   norns.log, sclang.log, plugin_rack.log  the logs; the run before's as <name>.1
 # Zyxdrasil names /home/we in places: src/home_we maps it to this home.
 
 set -u
@@ -37,6 +39,7 @@ NORNS_BIN="$BUILD/waf/norns"
 HOME_WE_LIB="$BUILD/waf/libzyxdrasil-home-we.so"
 NORNS_TREE="$BUILD/norns-src"
 SCRIPT="$BUILD/zyxdrasil"
+RACK_BIN="$BUILD/waf/plugin_rack"
 
 say() { echo "zyxdrasil: $*"; }
 fail() {
@@ -102,16 +105,21 @@ EOF
 
 #### sound: PipeWire, through its JACK library
 
-AUDIO_RATE=48000
-AUDIO_PERIOD=256
-if [ -f audio.conf ]; then
-    while IFS='=' read -r key value; do
-        case "$key=$value" in
-            rate=44100 | rate=48000 | rate=88200 | rate=96000) AUDIO_RATE="$value" ;;
-            period=64 | period=128 | period=256 | period=512 | period=1024) AUDIO_PERIOD="$value" ;;
-        esac
-    done < audio.conf
-fi
+# the rate and buffer from SYSTEM > AUDIO (audio.conf), at every start: RESTART applies them
+audio_settings() {
+    AUDIO_RATE=48000
+    AUDIO_PERIOD=256
+    if [ -f audio.conf ]; then
+        while IFS='=' read -r key value; do
+            case "$key=$value" in
+                rate=44100 | rate=48000 | rate=88200 | rate=96000) AUDIO_RATE="$value" ;;
+                period=64 | period=128 | period=256 | period=512 | period=1024) AUDIO_PERIOD="$value" ;;
+            esac
+        done < audio.conf
+    fi
+    export PIPEWIRE_QUANTUM="$AUDIO_PERIOD/$AUDIO_RATE"
+}
+audio_settings
 
 PW_JACK=""
 for d in "/usr/lib/$(uname -m)-linux-gnu/pipewire-0.3/jack" /usr/lib64/pipewire-0.3/jack /usr/lib/pipewire-0.3/jack; do
@@ -123,15 +131,16 @@ done
 [ -n "$PW_JACK" ] || fail "no PipeWire JACK library: sudo apt install pipewire-jack"
 export LD_LIBRARY_PATH="$PW_JACK${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # the desktop's default output and input as system:playback_N / system:capture_N, the
-# names norns connects to; the buffer and rate from SYSTEM > AUDIO (audio.conf)
+# names norns connects to
 export PIPEWIRE_PROPS="{ jack.default-as-system = true }"
-export PIPEWIRE_QUANTUM="$AUDIO_PERIOD/$AUDIO_RATE"
 export JACK_NO_START_SERVER=1
 jack_lsp >/dev/null 2>&1 || fail "PipeWire doesn't answer (is it running? systemctl --user status pipewire)"
 say "sound through PipeWire, $AUDIO_RATE Hz, buffer $AUDIO_PERIOD"
 
 #### what norns and SuperCollider run with
 
+# the plugin host keeps the user's own home: plugins keep their settings and ROMs there
+USER_HOME="$HOME"
 export HOME="$ZHOME"
 export ZYXDRASIL_HOME_WE="$ZHOME"
 # sclang without a display of its own (no help browser or plot windows)
@@ -145,6 +154,7 @@ PRELOAD="$HOME_WE_LIB${LD_PRELOAD:+:$LD_PRELOAD}"
 
 NORNS_JOB=""
 SCLANG_PID=""
+RACK_JOB=""
 
 new_log() {
     [ -f "$1" ] && mv -f "$1" "$1.1"
@@ -164,6 +174,45 @@ start_norns() {
         LD_PRELOAD="$PRELOAD" "$NORNS_BIN" < /dev/null >> norns.log 2>&1 &
     fi
     NORNS_JOB=$!
+}
+
+# the CLAP plugin host (SYSTEM > PLUGIN, the PLUG input), a program of its own: a plugin
+# that crashes takes only it down. it is started again then (without that plugin: the
+# host itself leaves it out), unless it stops three times within seconds of starting
+start_rack() {
+    [ -x "$RACK_BIN" ] || return 0
+    new_log plugin_rack.log
+    (
+        trap 'kill -TERM "$child" 2>/dev/null; wait "$child"; exit 0' TERM
+        quick=0
+        while [ $quick -lt 3 ]; do
+            began=$SECONDS
+            HOME="$USER_HOME" NORNS_HOME="$ZHOME" "$RACK_BIN" < /dev/null >> plugin_rack.log 2>&1 &
+            child=$!
+            wait "$child"
+            status=$?
+            [ $status -eq 0 ] && exit 0
+            if [ $((SECONDS - began)) -lt 10 ]; then quick=$((quick + 1)); else quick=0; fi
+            echo "zyxdrasil: the plugin host stopped ($status)" >> plugin_rack.log
+            sleep 1
+        done
+        echo "zyxdrasil: the plugin host stopped three times in a row; not started again" >> plugin_rack.log
+    ) &
+    RACK_JOB=$!
+}
+
+stop_rack() {
+    [ -n "$RACK_JOB" ] || return 0
+    kill -TERM "$RACK_JOB" 2>/dev/null
+    local n=0
+    while kill -0 "$RACK_JOB" 2>/dev/null && [ $n -lt 50 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    pkill -KILL -P "$RACK_JOB" 2>/dev/null
+    kill -KILL "$RACK_JOB" 2>/dev/null
+    wait "$RACK_JOB" 2>/dev/null
+    RACK_JOB=""
 }
 
 # crone's ports are there: norns' audio is up, SuperCollider can connect to it
@@ -230,11 +279,13 @@ stop_all() {
     stop_helpers
     stop_sclang
     stop_norns
+    stop_rack
 }
 trap stop_all EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+start_rack
 start_norns
 start_sclang
 [ $IN_TERMINAL -eq 1 ] || say "running (log: $ZHOME/norns.log). Close the window to stop."
@@ -245,6 +296,7 @@ while :; do
     say "restarting"
     stop_helpers
     stop_sclang
+    stop_rack
     NORNS_JOB=""
     # crone's ports go with norns
     n=0
@@ -252,6 +304,9 @@ while :; do
         sleep 0.1
         n=$((n + 1))
     done
+    audio_settings
+    say "sound through PipeWire, $AUDIO_RATE Hz, buffer $AUDIO_PERIOD"
+    start_rack
     start_norns
     start_sclang
 done

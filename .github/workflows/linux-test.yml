@@ -1,8 +1,9 @@
 name: linux test
 
 # the tests that need no build of norns (linux/tests/run.sh --no-build): norns untouched,
-# the patches, the window's drawing and keys, the Zyxdrasil-only lock, the LOOK page, the
-# import and programs of the shipped Zyxdrasil; and that the tree has none of Verdandi's own
+# the patches, the window's drawing and keys, the INPUT switch's ports, the plugin host with
+# a test instrument, the Zyxdrasil-only lock, the menu pages and audio controls, the import
+# and programs of the shipped Zyxdrasil; and that the tree has none of Verdandi's own
 # code (linux/check-provenance.py, Verdandi at a pinned commit, only to compare with).
 # actions are pinned by commit (the tag in the comment).
 
@@ -21,9 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # monome/norns v3.0.2, with its tags (the test checks it is untouched, at v3.0.2)
-      - name: norns
-        run: git submodule update --init third-party/norns
+      # monome/norns v3.0.2, with its tags (the test checks it is untouched, at v3.0.2), and
+      # the CLAP SDK's headers for the plugin host's test
+      - name: submodules
+        run: git submodule update --init third-party/norns third-party/clap
 
       - name: dependencies
         run: |

@@ -1,0 +1,35 @@
+Text on whole pixels: screen.text_right and screen.text_center start the text on a whole
+pixel, as on a norns. Since cairo 1.17 (Ubuntu 24.04 has 1.18) text keeps fractional
+positions: half a pixel off, its edges come out grey, and Zyxdrasil, which draws over its
+last frame without clearing it, piles the grey up into thick, smeared letters.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/matron/src/hardware/screen.cc b/matron/src/hardware/screen.cc
+--- a/matron/src/hardware/screen.cc
++++ b/matron/src/hardware/screen.cc
+@@ -108,17 +108,21 @@
+ //-----------------
+ //-- screen commands
+ 
++// Zyxdrasil for Linux: right-aligned and centred text start on a whole pixel. a norns' own
++// cairo (1.16) puts each glyph on a whole pixel; cairo 1.17 and later keep the fraction, so
++// text half a pixel off has grey edges, and a script that draws over its last frame without
++// clearing it piles those up into thick, smeared letters
+ void screen_text_right(const char *s) {
+     cairo_text_extents_t extents;
+     cairo_text_extents(cr, s, &extents);
+-    cairo_rel_move_to(cr, -extents.width, 0);
++    cairo_rel_move_to(cr, -round(extents.width), 0);
+     cairo_show_text(cr, s);
+ }
+ 
+ void screen_text_center(const char *s) {
+     cairo_text_extents_t extents;
+     cairo_text_extents(cr, s, &extents);
+-    cairo_rel_move_to(cr, -extents.width * 0.5, 0);
++    cairo_rel_move_to(cr, -floor(extents.width / 2), 0);
+     cairo_show_text(cr, s);
+ }
+ 

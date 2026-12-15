@@ -1,0 +1,34 @@
+Zyxdrasil's audio in norns' menu: SYSTEM > AUDIO (the sample rate and buffer) and
+SYSTEM > PLUGIN (a CLAP plugin in norns' input), and the window's audio controls (INPUT,
+PLUGIN, OUT, MUTE). The pages and the controls are ours: lua/core/menu/audio_rate.lua,
+lua/core/menu/plugin.lua and lua/core/zyxdrasil_audio.lua.
+
+Zyxdrasil for Linux, patch to monome/norns v3.0.2 (third-party/norns). Applied by
+linux/build.sh to its copy, with patch -p1.
+
+diff --git a/lua/core/menu/system.lua b/lua/core/menu/system.lua
+--- a/lua/core/menu/system.lua
++++ b/lua/core/menu/system.lua
+@@ -3,8 +3,8 @@
+   -- no MODS: only Zyxdrasil runs here (core/startup.lua loads no mods).
+   -- on a computer the system owns wifi, the password and updates: no WIFI, UPDATE or
+   -- SETTINGS (its password page would change the system's with sudo). its RESET is here
+-  list = {"DEVICES > ", "LOOK >", "RESET", "RESTART"},
+-  pages = {"DEVICES", "LOOK", "RESET", "RESTART"}
++  list = {"DEVICES > ", "AUDIO >", "PLUGIN >", "LOOK >", "RESET", "RESTART"},
++  pages = {"DEVICES", "AUDIO", "PLUGIN", "LOOK", "RESET", "RESTART"}
+ }
+ 
+ m.key = function(n,z)
+diff --git a/lua/core/menu.lua b/lua/core/menu.lua
+--- a/lua/core/menu.lua
++++ b/lua/core/menu.lua
+@@ -347,3 +347,8 @@
+ m["MODS"] = require 'core/menu/mods'
+ -- Zyxdrasil's window: its look (lua/core/menu/look.lua)
+ m["LOOK"] = require 'core/menu/look'
++-- Zyxdrasil's audio: the window's INPUT, PLUGIN, OUT and MUTE (lua/core/zyxdrasil_audio.lua),
++-- the sample rate and buffer, and the CLAP plugin in norns' input
++require 'core/zyxdrasil_audio'
++m["AUDIO"] = require 'core/menu/audio_rate'
++m["PLUGIN"] = require 'core/menu/plugin'

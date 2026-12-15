@@ -43,6 +43,8 @@ static struct {
     bool message_new;
     char message[96];
     int message_ms;
+    bool audio_new;
+    window_audio_t audio;
 } inbox = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 static atomic_int look_now; // the look, packed (look_pack), for any thread to read
@@ -104,6 +106,7 @@ static struct {
     int drag_knob;         // the knob dragged, 0 for none
     double drag_x, drag_y; // where the drag was, in device pixels
     double drag_rest;      // units dragged short of a step
+    bool drag_out;         // OUT held by the mouse
 
     keymap_t keymap;
 } w = {
@@ -393,9 +396,28 @@ static void mouse_let_go(void) {
         w.mouse_key = 0;
     }
     w.drag_knob = 0;
+    w.drag_out = false;
     if (w.panel.pressed != CONTROL_NONE) {
         w.panel.pressed = CONTROL_NONE;
         w.dirty_column = true;
+    }
+}
+
+// an audio control for the owner
+static void tell(const char *what, double value) {
+    if (w.owner.control != NULL) {
+        w.owner.control(what, value);
+    }
+}
+
+// OUT to where the mouse is along it: shown at once, and told
+static void out_to(double x) {
+    double v = layout_out_value(&w.layout, x);
+    if (v != w.panel.out_level || w.panel.muted) {
+        w.panel.out_level = v;
+        w.panel.muted = false;
+        w.dirty_column = true;
+        tell("out", v);
     }
 }
 
@@ -408,6 +430,15 @@ static void clicked(control_t c) {
     case CONTROL_TERM:
         use_look(look_next(w.look, true), true);
         break;
+    case CONTROL_INPUT:
+        tell("input", 0);
+        break;
+    case CONTROL_PLUGIN:
+        tell("plugin", 0);
+        break;
+    case CONTROL_MUTE:
+        tell("mute", 0);
+        break;
     // the rest come with the later steps of the rebuild
     case CONTROL_GRID:
         show_message("GRID: not yet (R4)", 0);
@@ -415,19 +446,13 @@ static void clicked(control_t c) {
     case CONTROL_ARC:
         show_message("ARC: not yet (R5)", 0);
         break;
-    case CONTROL_INPUT:
-    case CONTROL_PLUGIN:
-    case CONTROL_OUT:
-    case CONTROL_MUTE:
-        show_message("audio controls: not yet (R3)", 0);
-        break;
     default:
         break;
     }
 }
 
-// the left button went down (or up) at wx, wy in the window
-static void left_button(int wx, int wy, bool down) {
+// the left button went down (or up) at wx, wy in the window; clicks: 2 for a double click
+static void left_button(int wx, int wy, bool down, int clicks) {
     double x, y;
     to_pixels(wx, wy, &x, &y);
     control_t c = layout_hit(&w.layout, x, y);
@@ -445,6 +470,15 @@ static void left_button(int wx, int wy, bool down) {
             w.drag_rest = 0;
             w.panel.pressed = c;
             w.dirty_column = true;
+        } else if (c == CONTROL_OUT) {
+            w.panel.pressed = c;
+            w.drag_out = true;
+            w.dirty_column = true;
+            if (clicks >= 2) {
+                tell("out_reset", 0);
+            } else {
+                out_to(x);
+            }
         } else if (c != CONTROL_NONE) {
             w.panel.pressed = c;
             w.dirty_column = true;
@@ -452,9 +486,9 @@ static void left_button(int wx, int wy, bool down) {
         return;
     }
     control_t pressed = w.panel.pressed;
-    bool was_knob = w.drag_knob != 0;
+    bool was_dragged = w.drag_knob != 0 || w.drag_out;
     mouse_let_go();
-    if (!was_knob && pressed != CONTROL_NONE && pressed == c) {
+    if (!was_dragged && pressed != CONTROL_NONE && pressed == c) {
         clicked(c);
     }
     set_hover(c);
@@ -481,6 +515,10 @@ static void mouse_motion(const SDL_MouseMotionEvent *m) {
         }
         return;
     }
+    if (w.drag_out) {
+        out_to(x);
+        return;
+    }
     if (w.mouse_key != 0 || w.panel.pressed != CONTROL_NONE) {
         return;
     }
@@ -496,7 +534,7 @@ static void mouse_wheel(const SDL_MouseWheelEvent *e) {
     to_pixels(e->mouseX, e->mouseY, &x, &y);
     control_t c = layout_hit(&w.layout, x, y);
     if (c == CONTROL_OUT || c == CONTROL_MUTE) {
-        show_message("audio controls: not yet (R3)", 0);
+        tell("out_step", delta);
         return;
     }
     on_enc(c >= CONTROL_E1 && c <= CONTROL_E3 ? c - CONTROL_E1 + 1 : layout_wheel_encoder(&w.layout, x, y), delta);
@@ -571,8 +609,20 @@ static void read_inbox(void) {
     look_t look = inbox.look;
     memcpy(message, inbox.message, sizeof message);
     int ms = inbox.message_ms;
-    inbox.frame_new = inbox.look_new = inbox.message_new = false;
+    bool audio_new = inbox.audio_new;
+    window_audio_t audio = inbox.audio;
+    inbox.frame_new = inbox.look_new = inbox.message_new = inbox.audio_new = false;
     pthread_mutex_unlock(&inbox.lock);
+    if (audio_new) {
+        w.panel.input = audio.input;
+        w.panel.plugin_open = audio.plugin;
+        w.panel.muted = audio.muted;
+        // while the mouse moves OUT, the window's own value stands
+        if (!w.drag_out) {
+            w.panel.out_level = audio.out_level;
+        }
+        w.dirty_column = true;
+    }
     if (look_new) {
         use_look(look, false);
     }
@@ -597,7 +647,7 @@ static void handle(const SDL_Event *e) {
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP:
         if (e->button.button == SDL_BUTTON_LEFT) {
-            left_button(e->button.x, e->button.y, e->type == SDL_MOUSEBUTTONDOWN);
+            left_button(e->button.x, e->button.y, e->type == SDL_MOUSEBUTTONDOWN, e->button.clicks);
         }
         break;
     case SDL_MOUSEMOTION:
@@ -754,7 +804,8 @@ int window_start(const char *title, const char *home, const window_events_t *eve
     snprintf(w.title, sizeof w.title, "%s", title);
     snprintf(w.home, sizeof w.home, "%s", home != NULL ? home : "");
     w.owner = *events;
-    w.mine = (window_events_t){.key = on_key, .enc = on_enc, .keyboard = on_keyboard, .close = events->close};
+    w.mine = (window_events_t){
+        .key = on_key, .enc = on_enc, .keyboard = on_keyboard, .close = events->close, .control = events->control};
     w.started = false;
     atomic_store(&w.stop, false);
     atomic_store(&w.wake_pending, false);
@@ -833,6 +884,17 @@ void window_message(const char *text, int ms) {
     snprintf(inbox.message, sizeof inbox.message, "%s", text);
     inbox.message_ms = ms;
     inbox.message_new = true;
+    pthread_mutex_unlock(&inbox.lock);
+    wake();
+}
+
+void window_set_audio(window_audio_t audio) {
+    if (!atomic_load(&w.running)) {
+        return;
+    }
+    pthread_mutex_lock(&inbox.lock);
+    inbox.audio = audio;
+    inbox.audio_new = true;
     pthread_mutex_unlock(&inbox.lock);
     wake();
 }

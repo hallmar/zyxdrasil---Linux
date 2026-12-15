@@ -7,6 +7,7 @@
 #                                      with our window (src/window) in its desktop slots
 #                                      and our stand-ins for the Pi's chips
 #   build/waf/libzyxdrasil-home-we.so  /home/we for Zyxdrasil (src/home_we)
+#   build/waf/plugin_rack              the CLAP plugin host (src/rack), a program of its own
 #
 # Not built (a norns' own, not used here): the Pi's OLED, gpio and i2c drivers, maiden-repl,
 # ws-wrapper, the watcher. The Pi's keys and encoders reader (hardware/input/gpio.cc) is
@@ -57,7 +58,7 @@ def configure(conf):
     conf.env.append_unique('CXXFLAGS', [prefix_map])
 
     for pkg in ('alsa', 'libudev', 'libevdev', 'liblo', 'cairo', 'cairo-ft', 'lua53',
-                'avahi-compat-libdns_sd', 'sndfile', 'jack', 'sdl2', 'glib-2.0'):
+                'avahi-compat-libdns_sd', 'sndfile', 'jack', 'sdl2', 'glib-2.0', 'x11'):
         conf.check_cfg(package=pkg, args=['--cflags', '--libs'])
 
     # libmonome (linux/setup-deps.sh) installs to /usr/local/lib64 on Ubuntu
@@ -166,7 +167,12 @@ def build(bld):
         'src/window/layout.c',
         'src/window/look.c',
         'src/window/paint.c',
-        'src/window/norns_slots.cc',    # screen:sdl and input:sdl
+        'src/window/norns_slots.cc',    # screen:sdl and input:sdl, and Lua's functions
+        'src/norns/call.cc',            # calls into Lua from other threads
+        'src/audio/route.c',            # the INPUT switch: which ports, for each mode
+        'src/audio/input_router.c',     # and its JACK client, which plugs them into crone
+        'src/audio/audio_lua.cc',
+        'src/rack/rack_link.cc',        # the plugin host's link
     ]
 
     bld.program(features='c cxx cxxprogram',
@@ -182,7 +188,7 @@ def build(bld):
                   UPSTREAM + '/third-party/concurrentqueue',
                   UPSTREAM + '/third-party/readerwriterqueue',
                   UPSTREAM + '/third-party/link/extensions/abl_link/include',
-                  'src/window'],
+                  'src/window', 'src/norns', 'src/audio', 'src/rack'],
         use=['ALSA', 'LIBUDEV', 'LIBEVDEV', 'CAIRO', 'CAIRO-FT', 'LUA53', 'LIBLO', 'LIBMONOME',
              'NNG', 'ATOMIC', 'SNDFILE', 'AVAHI-COMPAT-LIBDNS_SD', 'JACK', 'SDL2', 'GLIB-2.0',
              'LIBLINK_C', 'LUA_CJSON'],
@@ -196,3 +202,13 @@ def build(bld):
         target='zyxdrasil-home-we',
         cflags=['-U_FORTIFY_SOURCE', '-fvisibility=default'],
         use=['DL'])
+
+    # the CLAP plugin host: one plugin, its sound into crone's input (the PLUG input), its
+    # own window. a program of its own, so a plugin that crashes takes only it down. the
+    # SDK is third-party/clap (MIT, headers only)
+    bld.program(features='c cprogram',
+        source=['src/rack/plugin_rack.c', 'src/rack/rack_host.c'],
+        target='plugin_rack',
+        includes=['src/rack', 'third-party/clap/include'],
+        use=['JACK', 'ALSA', 'X11'],
+        lib=['dl', 'm', 'pthread'])

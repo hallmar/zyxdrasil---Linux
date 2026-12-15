@@ -29,6 +29,7 @@ fail() {
 [ -f "$UPSTREAM/matron/src/main.cc" ] || fail "no third-party/norns: git submodule update --init third-party/norns"
 [ -f "$UPSTREAM/crone/softcut/softcut-lib/src/Voice.cpp" ] && [ -f "$UPSTREAM/third-party/link/include/ableton/Link.hpp" ] ||
     fail "norns' own submodules are missing: git -C third-party/norns submodule update --init --recursive"
+[ -f "$REPO/third-party/clap/include/clap/clap.h" ] || fail "no third-party/clap: git submodule update --init third-party/clap"
 
 # 1. the copy of norns, made new each time in a folder of its own, then put in place
 mkdir -p "$OUT"

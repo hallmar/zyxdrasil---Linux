@@ -41,3 +41,4 @@ case SDL_MOUSEBUTTONDOWN:  # SDL's event name, as a case label
 case SDL_MOUSEBUTTONUP:  # SDL's event name, as a case label
 case SDL_MOUSEMOTION:  # SDL's event name, as a case label
 case SDL_MOUSEWHEEL:  # SDL's event name, as a case label
+local RATES = {44100, 48000, 88200, 96000}  # the four usual sample rates, as a list: SYSTEM > AUDIO offers them

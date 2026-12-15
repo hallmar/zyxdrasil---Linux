@@ -1,0 +1,239 @@
+// What norns' input hears: see input_router.h.
+
+#include "input_router.h"
+
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include <jack/jack.h>
+
+#define CLIENT_NAME "zyxdrasil-input"
+#define MAX_PORTS 512
+#define MAX_LINKS 64
+
+// after a change in the graph, a moment for the rest of it to come (a program opens its
+// left and right port one after the other) before the inputs are put right
+#define SETTLE_MS 60
+
+static const char *const CRONE_IN[2] = {"crone:input_1", "crone:input_2"};
+
+//// the client
+
+static struct {
+    jack_client_t *client;
+    pthread_t thread;
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    bool changed; // the graph or the mode changed: put the inputs right
+    bool stop;
+    bool gone;    // JACK went away
+    atomic_int mode;
+} r = {.lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER};
+
+static void poke(void) {
+    pthread_mutex_lock(&r.lock);
+    r.changed = true;
+    pthread_cond_signal(&r.cond);
+    pthread_mutex_unlock(&r.lock);
+}
+
+// JACK's callbacks may not change the graph themselves: they only wake the thread
+static void on_port(jack_port_id_t id, int registered, void *arg) {
+    (void)id;
+    (void)registered;
+    (void)arg;
+    poke();
+}
+
+static void on_connect(jack_port_id_t a, jack_port_id_t b, int connected, void *arg) {
+    (void)a;
+    (void)b;
+    (void)connected;
+    (void)arg;
+    poke();
+}
+
+static void jack_gone(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&r.lock);
+    r.gone = true;
+    pthread_cond_signal(&r.cond);
+    pthread_mutex_unlock(&r.lock);
+}
+
+typedef struct {
+    char from[320];
+    int to; // 0 or 1: crone:input_1 or _2
+} link_t;
+
+static bool has_link(const link_t *links, int n, const char *from, int to) {
+    for (int i = 0; i < n; i++) {
+        if (links[i].to == to && strcmp(links[i].from, from) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// crone's inputs as the mode wants them
+static void put_right(route_t mode) {
+    jack_client_t *c = r.client;
+    if (jack_port_by_name(c, CRONE_IN[0]) == NULL) {
+        return; // norns' audio isn't up yet: its ports come later, and wake the thread
+    }
+
+    // what should be plugged in
+    static link_t want[MAX_LINKS];
+    int nwant = 0;
+    const char **names = jack_get_ports(c, NULL, NULL, JackPortIsOutput);
+    if (names != NULL) {
+        static route_port_t ports[MAX_PORTS];
+        int n = 0;
+        for (; names[n] != NULL && n < MAX_PORTS; n++) {
+            jack_port_t *p = jack_port_by_name(c, names[n]);
+            const char *type = p != NULL ? jack_port_type(p) : "";
+            int flags = p != NULL ? jack_port_flags(p) : 0;
+            ports[n] = (route_port_t){
+                .name = names[n],
+                .physical = (flags & JackPortIsPhysical) != 0,
+                .output = true,
+                .audio = type != NULL && strcmp(type, JACK_DEFAULT_AUDIO_TYPE) == 0,
+            };
+        }
+        for (int i = 0; i < n; i++) {
+            int to = route_targets(mode, ports, n, i);
+            for (int k = 0; k < 2; k++) {
+                if ((to & (1 << k)) != 0 && nwant < MAX_LINKS) {
+                    snprintf(want[nwant].from, sizeof want[nwant].from, "%s", names[i]);
+                    want[nwant].to = k;
+                    nwant++;
+                }
+            }
+        }
+        jack_free(names);
+    }
+
+    // what is: out with what shouldn't be there
+    static link_t have[MAX_LINKS];
+    int nhave = 0;
+    for (int k = 0; k < 2; k++) {
+        jack_port_t *in = jack_port_by_name(c, CRONE_IN[k]);
+        const char **from = in != NULL ? jack_port_get_all_connections(c, in) : NULL;
+        for (int i = 0; from != NULL && from[i] != NULL; i++) {
+            if (!has_link(want, nwant, from[i], k)) {
+                jack_disconnect(c, from[i], CRONE_IN[k]);
+            } else if (nhave < MAX_LINKS) {
+                snprintf(have[nhave].from, sizeof have[nhave].from, "%s", from[i]);
+                have[nhave].to = k;
+                nhave++;
+            }
+        }
+        if (from != NULL) {
+            jack_free(from);
+        }
+    }
+
+    // and in with what is missing
+    for (int i = 0; i < nwant; i++) {
+        if (!has_link(have, nhave, want[i].from, want[i].to)) {
+            jack_connect(c, want[i].from, CRONE_IN[want[i].to]);
+        }
+    }
+}
+
+// ms from now, as pthread_cond_timedwait counts (the realtime clock)
+static struct timespec deadline(long ms) {
+    struct timespec when;
+    clock_gettime(CLOCK_REALTIME, &when);
+    long ns = when.tv_nsec + ms * 1000000L;
+    when.tv_sec += ns / 1000000000L;
+    when.tv_nsec = ns % 1000000000L;
+    return when;
+}
+
+static void *router_main(void *arg) {
+    (void)arg;
+    pthread_mutex_lock(&r.lock);
+    while (!r.stop && !r.gone) {
+        if (!r.changed) {
+            pthread_cond_wait(&r.cond, &r.lock);
+            continue;
+        }
+        // let the graph settle, then work from how it is then
+        struct timespec settled = deadline(SETTLE_MS);
+        while (!r.stop && !r.gone && pthread_cond_timedwait(&r.cond, &r.lock, &settled) == 0) {
+        }
+        r.changed = false;
+        pthread_mutex_unlock(&r.lock);
+        put_right((route_t)atomic_load(&r.mode));
+        pthread_mutex_lock(&r.lock);
+    }
+    pthread_mutex_unlock(&r.lock);
+    return NULL;
+}
+
+int input_router_start(route_t mode) {
+    if (r.client != NULL) {
+        input_router_set(mode);
+        return 0;
+    }
+    atomic_store(&r.mode, mode);
+    r.client = jack_client_open(CLIENT_NAME, JackNoStartServer, NULL);
+    if (r.client == NULL) {
+        fprintf(stderr, "input: no JACK, the INPUT switch does nothing\n");
+        return -1;
+    }
+    jack_set_port_registration_callback(r.client, on_port, NULL);
+    jack_set_port_connect_callback(r.client, on_connect, NULL);
+    jack_on_shutdown(r.client, jack_gone, NULL);
+    if (jack_activate(r.client) != 0) {
+        jack_client_close(r.client);
+        r.client = NULL;
+        return -1;
+    }
+    r.stop = r.gone = false;
+    r.changed = true;
+    if (pthread_create(&r.thread, NULL, router_main, NULL) != 0) {
+        jack_client_close(r.client);
+        r.client = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+void input_router_set(route_t mode) {
+    if (mode < ROUTE_OFF || mode > ROUTE_PLUG) {
+        mode = ROUTE_OFF;
+    }
+    atomic_store(&r.mode, mode);
+    poke();
+}
+
+route_t input_router_mode(void) {
+    return (route_t)atomic_load(&r.mode);
+}
+
+void input_router_stop(void) {
+    if (r.client == NULL) {
+        return;
+    }
+    pthread_mutex_lock(&r.lock);
+    r.stop = true;
+    pthread_cond_signal(&r.cond);
+    pthread_mutex_unlock(&r.lock);
+    pthread_join(r.thread, NULL);
+    jack_client_close(r.client);
+    r.client = NULL;
+}
+
+bool input_router_now(int *rate, int *frames) {
+    if (r.client == NULL) {
+        return false;
+    }
+    *rate = (int)jack_get_sample_rate(r.client);
+    *frames = (int)jack_get_buffer_size(r.client);
+    return true;
+}

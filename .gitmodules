@@ -1,3 +1,6 @@
 [submodule "third-party/norns"]
 	path = third-party/norns
 	url = https://github.com/monome/norns.git
+[submodule "third-party/clap"]
+	path = third-party/clap
+	url = https://github.com/free-audio/clap.git

@@ -4,7 +4,7 @@
 # --no-build: only what needs no build (CI). with --verdandi (or VERDANDI set) the
 # provenance check runs too.
 # needs: a C compiler, pkg-config, libsdl2-dev, libcairo2-dev, fonts-dejavu-core, lua5.3,
-# patch, git, golang-go
+# patch, git, golang-go; third-party/clap (git submodule update --init third-party/clap)
 
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -83,12 +83,34 @@ run "window: layout, looks, drawing" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Wer
 run "keymap" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I src/window \$(pkg-config --cflags sdl2) \
     linux/tests/keymap_test.c src/window/keymap.c -o '$T/keymap' && '$T/keymap'"
 
+# the INPUT switch: which ports each mode plugs into norns' input
+run "input switch: the ports" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I src/audio \
+    linux/tests/route_test.c src/audio/route.c -o '$T/route' && '$T/route'"
+
+# the CLAP plugin host's core, with a test instrument; a copy of it named Zyxdrasil.clap
+# stands for Zyxdrasil's own plugin, which a scan leaves out
+host_test() {
+    [ -f third-party/clap/include/clap/clap.h ] ||
+        { echo "no third-party/clap: git submodule update --init third-party/clap"; return 1; }
+    mkdir -p "$T/clap" &&
+        cc -std=gnu11 -O2 -Wall -shared -fPIC -I third-party/clap/include linux/tests/rack_test_synth.c -lm \
+            -o "$T/clap/test.clap" &&
+        cp "$T/clap/test.clap" "$T/clap/Zyxdrasil.clap" &&
+        cc -std=gnu11 -O2 -Wall -I src/rack -I third-party/clap/include linux/tests/rack_host_test.c \
+            src/rack/rack_host.c -ldl -lm -lpthread -o "$T/rack_host" &&
+        "$T/rack_host" "$T/clap"
+}
+run "plugin host: a test instrument" host_test
+
 # the shipped script: linux/import-zyxdrasil.sh and the programs linux/build-zyxdrasil.sh makes
 run "the shipped Zyxdrasil (import, oscnotify)" bash linux/tests/zyxdrasil_ship_test.sh
 
 # on the copy the patches test made
 run "only zyxdrasil" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/only_zyxdrasil_test.lua'"
 run "SYSTEM > LOOK" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/look_menu_test.lua'"
+run "audio controls: INPUT, PLUGIN, OUT, MUTE" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/audio_controls_test.lua'"
+run "SYSTEM > AUDIO" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/audio_menu_test.lua'"
+run "SYSTEM > PLUGIN" sh -c "cd '$T/norns' && lua5.3 '$REPO/linux/tests/plugin_menu_test.lua'"
 
 if [ $NO_BUILD -eq 1 ]; then
     echo "skip  /home/we, build paths (--no-build)"
@@ -102,7 +124,7 @@ fi
 # the programs carry no path of the computer they were built on, and no sudo
 leaks() {
     local f bad=0
-    for f in "$OUT/waf/norns" "$OUT/waf/libzyxdrasil-home-we.so"; do
+    for f in "$OUT/waf/norns" "$OUT/waf/libzyxdrasil-home-we.so" "$OUT/waf/plugin_rack"; do
         [ -f "$f" ] || { echo "not built: $f"; return 1; }
         if grep -qa -- "$REPO" "$f"; then echo "the build folder is in $f"; bad=1; fi
         if grep -qa "$HOME" "$f"; then echo "the home folder is in $f"; bad=1; fi

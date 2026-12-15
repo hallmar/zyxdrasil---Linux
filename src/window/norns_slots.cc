@@ -6,9 +6,16 @@
 //   _boot.add_io('screen:sdl', {})   the window (window.h)
 //   _boot.add_io('input:sdl', {})    the keyboard into norns (keymap.h)
 //
-// and for Lua (SYSTEM > LOOK, core/menu/look.lua):
+// and for Lua (SYSTEM > LOOK, core/menu/look.lua; the audio controls,
+// core/zyxdrasil_audio.lua):
 //   _norns.window_look()                       -> term, palette, glow
 //   _norns.window_look(term, palette, glow)    sets it (palette "green", "amber", "modern")
+//   _norns.window_audio(input, plugin, out, muted)  how the audio controls are: input "off",
+//                                              "mic", "sys" or "plug"; out 0-1
+//   _norns.window_message(text[, ms])          a short message over the screen
+//   _norns.window_control(what, value)         Lua's own: the window calls it when an audio
+//                                              control is used (window.h)
+// with the INPUT switch (src/audio/audio_lua.h) and the plugin host (src/rack/rack_link.h)
 
 #include <stdint.h>
 #include <stdio.h>
@@ -25,6 +32,11 @@
 #include "hardware/io.h"
 #include "hardware/screen/screens.h"
 
+#include "audio_lua.h"
+#include "call.h"
+#include "input_router.h"
+#include "paint.h"
+#include "rack_link.h"
 #include "window.h"
 
 #define WINDOW_TITLE "Zyxdrasil"
@@ -120,11 +132,20 @@ static void send_close(void) {
     event_post(event_custom_new(&close_ops, NULL, NULL));
 }
 
+// an audio control: _norns.window_control(what, value)
+static void send_control(const char *what, double value) {
+    char number[32];
+    snprintf(number, sizeof number, "%.6g", value);
+    const char *args[] = {what, number};
+    norns_call("window_control", 2, args);
+}
+
 static const window_events_t events = {
     .key = send_key,
     .enc = send_enc,
     .keyboard = send_keyboard,
     .close = send_close,
+    .control = send_control,
 };
 
 //// for Lua
@@ -148,6 +169,31 @@ static int lua_window_look(lua_State *l) {
     return 3;
 }
 
+// _norns.window_audio(input, plugin, out, muted)
+static int lua_window_audio(lua_State *l) {
+    int shown = INPUT_OFF;
+    switch (route_find(luaL_checkstring(l, 1))) {
+    case ROUTE_MIC: shown = INPUT_MIC; break;
+    case ROUTE_SYS: shown = INPUT_SYS; break;
+    case ROUTE_PLUG: shown = INPUT_PLUG; break;
+    default: break;
+    }
+    window_audio_t a = {
+        .input = shown,
+        .plugin = lua_toboolean(l, 2) != 0,
+        .out_level = luaL_checknumber(l, 3),
+        .muted = lua_toboolean(l, 4) != 0,
+    };
+    window_set_audio(a);
+    return 0;
+}
+
+// _norns.window_message(text[, ms])
+static int lua_window_message(lua_State *l) {
+    window_message(luaL_checkstring(l, 1), (int)luaL_optinteger(l, 2, 0));
+    return 0;
+}
+
 // on Lua's thread: the functions into _norns
 static void functions_weave(lua_State *l, void *value, void *context) {
     (void)value;
@@ -157,8 +203,16 @@ static void functions_weave(lua_State *l, void *value, void *context) {
     if (lua_istable(l, -1)) {
         lua_pushcfunction(l, lua_window_look);
         lua_setfield(l, -2, "window_look");
+        lua_pushcfunction(l, lua_window_audio);
+        lua_setfield(l, -2, "window_audio");
+        lua_pushcfunction(l, lua_window_message);
+        lua_setfield(l, -2, "window_message");
+        audio_lua_register(l);
+        rack_link_register(l);
     }
     lua_settop(l, top);
+    // the plugin host's link, now that Lua can hear what it says
+    rack_link_start();
 }
 
 static struct event_custom_ops functions_ops = {
@@ -183,19 +237,21 @@ static int screen_setup(matron_io_t *io) {
     // screen.cc draws into its own surface and hands it over in bind
     fb->cairo = NULL;
     fb->surface = NULL;
+    // norns' Lua is not up yet: its event loop hands this over when it is (the audio's
+    // functions are there with or without the window)
+    event_post(event_custom_new(&functions_ops, NULL, NULL));
     // the look and F10 are kept in the home (the launcher's, Zyxdrasil's home)
     if (window_start(WINDOW_TITLE, getenv("HOME"), &events) != 0) {
         fprintf(stderr, "window: Zyxdrasil runs without its window\n");
         return -1;
     }
-    // norns' Lua is not up yet: its event loop hands this over when it is
-    event_post(event_custom_new(&functions_ops, NULL, NULL));
     return 0;
 }
 
 static void screen_destroy(matron_io_t *io) {
     (void)io;
     window_stop();
+    audio_lua_stop();
 }
 
 static void screen_bind(matron_fb_t *fb, cairo_surface_t *surface) {

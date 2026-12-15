@@ -8,7 +8,8 @@
 //   mouse   click K1-K3; drag a knob (up or right turns it up; Shift finer, Ctrl faster)
 //           or turn the wheel over it; over the screen the wheel turns E1, E2 or E3 by
 //           its left, middle or right third. NORNS / TERM: the look (TERM again: the next
-//           palette)
+//           palette). INPUT, PLUGIN, MUTE: told to the owner (control); OUT: click or drag
+//           along it, the wheel over it or MUTE, a double click for 0 dB
 //   F10     the screen alone, as large as the window allows (kept for the next start)
 //   F11     full screen (the screen alone)
 //   F12     the other look
@@ -35,7 +36,19 @@ typedef struct {
     void (*keyboard)(int code, int value); // a key for norns' keyboard: a linux input code
                                            // (KEY_*), value 1 down, 2 held (repeat), 0 up
     void (*close)(void);                   // the window's close button
+    // the audio controls: "input" (INPUT clicked), "plugin" (PLUGIN clicked), "mute",
+    // "out" (OUT set to value, 0-1), "out_step" (the wheel: value steps), "out_reset"
+    // (a double click on OUT)
+    void (*control)(const char *what, double value);
 } window_events_t;
+
+// how the audio controls are, as the owner says (window_set_audio)
+typedef struct {
+    int input;        // INPUT_OFF, _MIC, _SYS, _PLUG (paint.h)
+    bool plugin;      // a plugin is loaded
+    double out_level; // OUT, 0-1
+    bool muted;
+} window_audio_t;
 
 // opens the window and starts its thread. home: where .look and .screen-only are kept.
 // 0 when the window is open, -1 when it can't be (no display, SDL failed)
@@ -55,8 +68,12 @@ void window_keys_enable(bool on);
 look_t window_look(void);
 void window_set_look(look_t look);
 
-// a short message over the screen's corner for ms milliseconds, from any thread
+// a short message over the screen's corner for ms milliseconds (0: the usual time), from
+// any thread
 void window_message(const char *text, int ms);
+
+// the audio controls as they are now, from any thread
+void window_set_audio(window_audio_t audio);
 
 #ifdef __cplusplus
 }

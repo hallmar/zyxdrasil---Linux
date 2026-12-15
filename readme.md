@@ -6,9 +6,8 @@ computer, on a Linux PC**, built on **monome/norns v3.0.2, untouched**
 nothing else, and nothing goes to the internet.
 
 > **Work in progress.** This is the rebuild on upstream norns. It doesn't have these yet:
-> the audio input modes, OUT and MUTE (R3), the plugin host (R3), the virtual grid (R4)
-> and arc (R5), the DAW plugin (R6) and the `.deb` package (R-last). For those, use the
-> releases built from main.
+> the virtual grid (R4) and arc (R5), the DAW plugin (R6) and the `.deb` package
+> (R-last). For those, use the releases built from main.
 
 ## Build and run
 
@@ -45,6 +44,27 @@ Zyxdrasil uses the keyboard itself (it's a tracker), so the norns keys are on **
 | F11 | full screen |
 | F12 | the look: NORNS or TERM |
 
+Under the knobs:
+
+| Control | Does |
+|---|---|
+| INPUT | what Zyxdrasil's input hears, in turn: **MIC** your default input (a microphone or an audio interface), **SYS** the sound of every other program (a video in the browser, a synth), **PLUG** the CLAP plugin picked in SYSTEM > PLUGIN (only while one is loaded), **OFF** nothing. A first start is OFF, so a laptop's speakers don't feed back into its microphone; after that your choice is kept. In SYS the other programs still play as before, so norns' input monitor stays silent meanwhile |
+| PLUGIN | opens and closes the plugin's own window; with no plugin loaded, SYSTEM > PLUGIN to pick one. Lit while a plugin is loaded |
+| OUT, MUTE | the output level (the MIX page's "output"): click or drag along OUT, or turn the wheel over it; double-click for 0 dB. MUTE silences it and gives it back |
+| GRID, ARC | not yet (R4, R5) |
+| NORNS, TERM | the look |
+
+**A CLAP plugin as an instrument.** Zyxdrasil can play one CLAP plugin (a synth, a drum
+machine) from `~/.clap`, `/usr/lib/clap` or `/usr/local/lib/clap`, heard in its input as a
+synth plugged into a norns. Pick it in SYSTEM > PLUGIN: K3 loads it and turns INPUT to
+PLUG, and puts "virtual" into a free MIDI slot (SYSTEM > DEVICES > MIDI) for Zyxdrasil to
+play it through. K3 again opens its window; "none" unloads it. The plugin runs in a
+program of its own (`plugin_rack`): if it crashes, Zyxdrasil keeps running, and the host
+starts again without it. Its settings are kept in `~/zyxdrasil/rack`.
+
+**Sample rate and buffer:** SYSTEM > AUDIO. APPLY restarts Zyxdrasil with them; the last
+line says what PipeWire runs it at (another program can ask for a smaller buffer).
+
 NORNS is dark and flat; TERM looks like a terminal, with a glowing screen in green, amber
 or a modern grey. Click TERM again for the next colours; SYSTEM > LOOK has them and the
 glow. The look is kept for the next start.
@@ -58,6 +78,11 @@ src/window/         the window (SDL): norns' screen:sdl and input:sdl slots, the
                     the NORNS and TERM looks, keys and mouse
 src/standins/       the Pi's OLED and headphone-amp drivers, as nothing on a computer
 src/home_we/        /home/we for Zyxdrasil's own paths (a library the launcher preloads)
+src/audio/          the INPUT switch: a JACK client that plugs MIC, SYS or PLUG into
+                    norns' input
+src/rack/           the CLAP plugin host (its own program), and norns' link to it
+src/norns/          calls into norns' Lua from other threads
+third-party/clap    the CLAP SDK's headers (MIT), for the plugin host
 lua/                our own Lua, added beside norns' (never in place of a norns file)
 wscript             the build (waf), only what Zyxdrasil needs
 linux/              setup-deps.sh, build.sh, the launcher zyxdrasil.sh, tests/; the import
@@ -75,15 +100,22 @@ zyxdrasil/          the Zyxdrasil script this app comes with (linux/import-zyxdr
   off, SELECT lists Zyxdrasil alone.
 - **Offline** (patches 06, 07, 10): no wifi, update or settings menus; norns' OSC ports
   8888 and 9999 on loopback only; "update" refused and nothing run through sudo.
+- **Text on whole pixels** (patch 18): right-aligned and centred text start on a whole
+  pixel, as on a norns. Newer cairo would put them half a pixel off, and Zyxdrasil's
+  screen would smear.
 - **`/home/we`**: Zyxdrasil writes to `/home/we/...` as on a norns; programs started by
   the launcher see Zyxdrasil's home there. Nothing is made at `/home/we`.
-- **Sound** through PipeWire's JACK.
+- **Sound** through PipeWire's JACK, at the rate and buffer of SYSTEM > AUDIO
+  (`~/zyxdrasil/audio.conf`).
+- **The plugin host** talks to norns over a UNIX socket in `~/zyxdrasil` (only you can
+  open it); nothing goes over the network.
 
 ## Credits and licence
 
 - [norns](https://github.com/monome/norns) by monome and its contributors (GPL-3)
 - [Zyxdrasil](https://github.com/hallmar/zyxdrasil) and its authors (GPL-3)
 - [SuperCollider](https://supercollider.github.io), [libmonome](https://github.com/monome/libmonome),
-  [audiowaveform](https://github.com/bbc/audiowaveform), [waf](https://waf.io)
+  [audiowaveform](https://github.com/bbc/audiowaveform), [waf](https://waf.io), the
+  [CLAP SDK](https://github.com/free-audio/clap) (MIT)
 
 GPL-3, see `LICENSE.txt`.
