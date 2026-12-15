@@ -22,13 +22,13 @@ The schema covers a lot on its own: saving and loading, the Instrument screen, t
 
 ## 1. The type number
 
-At the top of `lib/instrument_schema.lua`, after `TYPE_THRIR=13`:
+At the top of `lib/instrument_schema.lua`, after `TYPE_CLIP=14`:
 
 ```lua
-TYPE_ACID=14
+TYPE_ACID=15
 ```
 
-Take the next free number. Never renumber or reuse a number, because saved instruments store it. (Number 2 was dx7's, number 8 was tonic's and number 13 was wsyn's. Einradda, trom and thrir took them over on purpose, so old dx7, tonic and wsyn instruments load as einradda, trom and thrir.)
+Take the next free number. Never renumber or reuse a number, because saved instruments store it. (Number 2 was dx7's, number 8 was tonic's and number 13 was wsyn's. Einradda, trom and thrir took them over on purpose, so old dx7, tonic and wsyn instruments load as einradda, trom and thrir. Number 12 was jf's: it stays unused, and `Instrument.loads` turns an old jf instrument into crow with its "jf" outputs.)
 
 ## 2. Fields
 
@@ -75,7 +75,7 @@ Add the type to `Schema.types` in `lib/instrument_schema.lua`:
 | `name` | shown on the Instrument screen |
 | `fields` | in screen order. Always start with `"volume"`. The instrument's dB is added to the track's own volume, and `self:db()` in step 4 gives the sum. |
 | `knobs` | the default fields for macro knobs 1–4 (up to four). Each instrument can reassign them on the Instrument screen. |
-| `sample=true` | the type plays a sample. This adds the sample row, TAB and CTRL+O. |
+| `sample=true` | the type plays a sample. This adds the sample row, TAB and CTRL+O. `Schema.sample_kind` says how its sample screen works (drum slices, melodic markers or a clip's loop). |
 | `timbres=true` | oilcan only (per-timbre fields) |
 
 Then add `TYPE_ACID` to `Schema.type_order`, at the place it should come when you cycle through the types.
@@ -252,11 +252,9 @@ The letters a–g are notes. A letter's `default` entry applies to types that do
 
 ### Hex notes (percussion)
 
-**Where:** `pattern:parse_tli` in `lib/pattern.lua`, and `note_shown` in `track:emit` in `lib/track.lua`.
+**Where:** `pattern:parse_tli` in `lib/pattern.lua`.
 
-To write the pattern as hex numbers, as drum and oilcan do, add the type to the `TYPE_DRUM or TYPE_OILCAN` check in both places:
-- in `pattern:parse_tli` the check sets `is_hex`, which decides how the pattern text is read;
-- in `track:emit` it decides whether the Project screen's note column shows a number or a note name.
+To write the pattern as hex numbers, as drum, oilcan and clip do, add the type to the `TYPE_DRUM or TYPE_OILCAN or TYPE_CLIP` check there. The check sets `is_hex`, which decides how the pattern text is read.
 
 ### Description
 

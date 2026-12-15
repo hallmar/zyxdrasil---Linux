@@ -18,7 +18,8 @@
 #   matronrc.lua         norns' devices: the window (written at every start)
 #   audio.conf           the sample rate and buffer (SYSTEM > AUDIO), read at every start
 #   rack/                the plugin host's files: the plugins found, the one in use, their state
-#   norns.log, sclang.log, plugin_rack.log  the logs; the run before's as <name>.1
+#   norns.log, sclang.log, plugin_rack.log, daw_bridge.log  the logs; the run before's
+#                        as <name>.1
 # Zyxdrasil names /home/we in places: src/home_we maps it to this home.
 
 set -u
@@ -40,6 +41,7 @@ HOME_WE_LIB="$BUILD/waf/libzyxdrasil-home-we.so"
 NORNS_TREE="$BUILD/norns-src"
 SCRIPT="$BUILD/zyxdrasil"
 RACK_BIN="$BUILD/waf/plugin_rack"
+BRIDGE_BIN="$BUILD/waf/daw_bridge"
 
 say() { echo "zyxdrasil: $*"; }
 fail() {
@@ -155,6 +157,7 @@ PRELOAD="$HOME_WE_LIB${LD_PRELOAD:+:$LD_PRELOAD}"
 NORNS_JOB=""
 SCLANG_PID=""
 RACK_JOB=""
+BRIDGE_JOB=""
 
 new_log() {
     [ -f "$1" ] && mv -f "$1" "$1.1"
@@ -176,43 +179,69 @@ start_norns() {
     NORNS_JOB=$!
 }
 
-# the CLAP plugin host (SYSTEM > PLUGIN, the PLUG input), a program of its own: a plugin
-# that crashes takes only it down. it is started again then (without that plugin: the
-# host itself leaves it out), unless it stops three times within seconds of starting
-start_rack() {
-    [ -x "$RACK_BIN" ] || return 0
-    new_log plugin_rack.log
+# a helper next to norns, kept running: started again when it stops (a crash), unless it
+# stops three times within seconds of starting. $1: its log, $2: what to call it, then the
+# command. The job's id in $! as it returns
+keep_running() {
+    local log="$1" called="$2"
+    shift 2
+    new_log "$log"
     (
         trap 'kill -TERM "$child" 2>/dev/null; wait "$child"; exit 0' TERM
         quick=0
         while [ $quick -lt 3 ]; do
             began=$SECONDS
-            HOME="$USER_HOME" NORNS_HOME="$ZHOME" "$RACK_BIN" < /dev/null >> plugin_rack.log 2>&1 &
+            "$@" < /dev/null >> "$log" 2>&1 &
             child=$!
             wait "$child"
             status=$?
             [ $status -eq 0 ] && exit 0
             if [ $((SECONDS - began)) -lt 10 ]; then quick=$((quick + 1)); else quick=0; fi
-            echo "zyxdrasil: the plugin host stopped ($status)" >> plugin_rack.log
+            echo "zyxdrasil: $called stopped ($status)" >> "$log"
             sleep 1
         done
-        echo "zyxdrasil: the plugin host stopped three times in a row; not started again" >> plugin_rack.log
+        echo "zyxdrasil: $called stopped three times in a row; not started again" >> "$log"
     ) &
+}
+
+# stops a job keep_running started (its id: $1), and what it runs
+stop_kept() {
+    [ -n "$1" ] || return 0
+    kill -TERM "$1" 2>/dev/null
+    local n=0
+    while kill -0 "$1" 2>/dev/null && [ $n -lt 50 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    pkill -KILL -P "$1" 2>/dev/null
+    kill -KILL "$1" 2>/dev/null
+    wait "$1" 2>/dev/null
+}
+
+# the CLAP plugin host (SYSTEM > PLUGIN, the PLUG input), a program of its own: a plugin
+# that crashes takes only it down (the host leaves that plugin out when it starts again)
+start_rack() {
+    [ -x "$RACK_BIN" ] || return 0
+    keep_running plugin_rack.log "the plugin host" env HOME="$USER_HOME" NORNS_HOME="$ZHOME" "$RACK_BIN"
     RACK_JOB=$!
 }
 
 stop_rack() {
-    [ -n "$RACK_JOB" ] || return 0
-    kill -TERM "$RACK_JOB" 2>/dev/null
-    local n=0
-    while kill -0 "$RACK_JOB" 2>/dev/null && [ $n -lt 50 ]; do
-        sleep 0.1
-        n=$((n + 1))
-    done
-    pkill -KILL -P "$RACK_JOB" 2>/dev/null
-    kill -KILL "$RACK_JOB" 2>/dev/null
-    wait "$RACK_JOB" 2>/dev/null
+    stop_kept "$RACK_JOB"
     RACK_JOB=""
+}
+
+# the DAW plugin's other end (src/bridge): idle until a DAW plays the plugin, then the
+# DAW's sound and MIDI into norns and norns' sound back. 127.0.0.1 only
+start_bridge() {
+    [ -x "$BRIDGE_BIN" ] || return 0
+    keep_running daw_bridge.log "the DAW bridge" "$BRIDGE_BIN"
+    BRIDGE_JOB=$!
+}
+
+stop_bridge() {
+    stop_kept "$BRIDGE_JOB"
+    BRIDGE_JOB=""
 }
 
 # crone's ports are there: norns' audio is up, SuperCollider can connect to it
@@ -280,12 +309,14 @@ stop_all() {
     stop_sclang
     stop_norns
     stop_rack
+    stop_bridge
 }
 trap stop_all EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 start_rack
+start_bridge
 start_norns
 start_sclang
 [ $IN_TERMINAL -eq 1 ] || say "running (log: $ZHOME/norns.log). Close the window to stop."
@@ -297,6 +328,7 @@ while :; do
     stop_helpers
     stop_sclang
     stop_rack
+    stop_bridge
     NORNS_JOB=""
     # crone's ports go with norns
     n=0
@@ -307,6 +339,7 @@ while :; do
     audio_settings
     say "sound through PipeWire, $AUDIO_RATE Hz, buffer $AUDIO_PERIOD"
     start_rack
+    start_bridge
     start_norns
     start_sclang
 done

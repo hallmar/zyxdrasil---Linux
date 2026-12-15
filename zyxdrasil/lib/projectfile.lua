@@ -168,7 +168,7 @@ end
 
 function Projectfile.data_dump()
   local data={tracks={},track_patterns=track_patterns,patterns={},instruments={},
-    settings={show_follow_summary=show_follow_summary}}
+    row_names=project_.row_names_dump(),settings={show_follow_summary=show_follow_summary}}
   for i,track in ipairs(tracks) do
     data.tracks[i]=track:dumps()
   end
@@ -205,6 +205,7 @@ function Projectfile.data_apply(data)
       end
     end
   end
+  project_.row_names_load(data.row_names) -- every load: an older project has none
   if data.patterns~=nil then
     patterns={}
     for _,p in ipairs(data.patterns) do
@@ -366,7 +367,8 @@ function Projectfile.save(name)
     end
   end
   local values,names=Projectfile.params_dump()
-  local data={tracks={},track_patterns=track_patterns,settings={show_follow_summary=show_follow_summary}}
+  local data={tracks={},track_patterns=track_patterns,row_names=project_.row_names_dump(),
+    settings={show_follow_summary=show_follow_summary}}
   for i,track in ipairs(tracks) do
     data.tracks[i]=track:dumps()
   end

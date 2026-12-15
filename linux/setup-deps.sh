@@ -12,8 +12,8 @@
 #      what Zyxdrasil's programs use (aubio-tools, sox, go)
 #   2. audiowaveform (Zyxdrasil's waveforms): BBC's Debian 13 .deb, checked by its sha256;
 #      Ubuntu has none, and this one needs exactly the libraries 24.04 has
-#   3. third-party/norns (monome/norns v3.0.2) and its own submodules, and third-party/clap
-#      (the CLAP SDK's headers, for the plugin host)
+#   3. third-party/norns (monome/norns v3.0.2) and its own submodules, third-party/clap
+#      (the CLAP SDK's headers, for the plugin host) and third-party/DPF (the DAW plugin)
 #   4. waf 2.1.9 in deps/linux/bin, checked by its sha256 (norns' own waf 2.0 doesn't run on
 #      Python 3.12)
 #   5. libmonome (norns' grid and arc library, not packaged), at a fixed commit, if
@@ -74,7 +74,7 @@ if [ "$USE_APT" = yes ]; then
         build-essential pkg-config python3 git curl rsync patch \
         libasound2-dev libudev-dev libevdev-dev liblo-dev liblua5.3-dev lua5.3 \
         libavahi-compat-libdnssd-dev libsndfile1-dev libjack-jackd2-dev libnng-dev \
-        libglib2.0-dev libsdl2-dev libcairo2-dev fonts-dejavu-core libx11-dev \
+        libglib2.0-dev libsdl2-dev libcairo2-dev fonts-dejavu-core libx11-dev libsamplerate0-dev \
         supercollider-language supercollider-server sc3-plugins-language sc3-plugins-server \
         pipewire-jack jackd2 \
         aubio-tools sox golang-go
@@ -100,9 +100,11 @@ else
     step "packages and audiowaveform: skipped (--no-apt)"
 fi
 
-step "monome/norns (third-party/norns) and the CLAP SDK (third-party/clap)"
+step "monome/norns (third-party/norns), the CLAP SDK (third-party/clap), DPF (third-party/DPF)"
 git -C "$REPO" submodule update --init --recursive third-party/norns
 git -C "$REPO" submodule update --init third-party/clap
+# DPF for the DAW plugin; its own submodule (pugl) is for plugin windows, which it has none of
+git -C "$REPO" submodule update --init third-party/DPF
 
 step "waf $WAF_RELEASE"
 mkdir -p "$TOOLS/bin"

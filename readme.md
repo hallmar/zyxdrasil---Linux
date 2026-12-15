@@ -5,9 +5,8 @@ computer, on a Linux PC**, built on **monome/norns v3.0.2, untouched**
 (`third-party/norns`), plus code written for this project. norns runs Zyxdrasil and
 nothing else, and nothing goes to the internet.
 
-> **Work in progress.** This is the rebuild on upstream norns. It doesn't have these yet:
-> the DAW plugin (R6) and the `.deb` package (R-last). For those, use the releases built
-> from main.
+> **Work in progress.** This is the rebuild on upstream norns. It doesn't have the `.deb`
+> package yet (R-last): for that, use the releases built from main.
 
 ## Build and run
 
@@ -18,10 +17,12 @@ linux/setup-deps.sh       # once: packages (apt), monome/norns, waf, libmonome
 linux/build.sh            # into build/ (--debug: a debug build, below)
 linux/zyxdrasil.sh        # the window; --terminal: norns' Lua prompt in the terminal
 linux/tests/run.sh [--verdandi <checkout>]
+linux/dev.sh [--debug] [--terminal]   # all three: build, test, run
 ```
 
 The home is `~/zyxdrasil` (or `ZYXDRASIL_HOME`): your projects, samples and settings, and
-the logs (`norns.log`, `sclang.log`). Only one Zyxdrasil runs at a time.
+the logs (`norns.log`, `sclang.log`, `plugin_rack.log`, `daw_bridge.log`). Only one
+Zyxdrasil runs at a time.
 
 ## Using it
 
@@ -60,6 +61,17 @@ PLUG, and puts "virtual" into a free MIDI slot (SYSTEM > DEVICES > MIDI) for Zyx
 play it through. K3 again opens its window; "none" unloads it. The plugin runs in a
 program of its own (`plugin_rack`): if it crashes, Zyxdrasil keeps running, and the host
 starts again without it. Its settings are kept in `~/zyxdrasil/rack`.
+
+**Zyxdrasil in a DAW track.** The build makes a plugin, `build/daw-plugin/`:
+`Zyxdrasil.vst3`, `Zyxdrasil.clap` and `Zyxdrasil.lv2` (until the package installs them,
+link the one your DAW uses into `~/.vst3`, `~/.clap` or `~/.lv2`). Put it on a track while
+Zyxdrasil runs: the track's sound goes into Zyxdrasil's input (whatever INPUT says), its
+MIDI to Zyxdrasil's "virtual" MIDI device, and Zyxdrasil's sound comes back into the track
+instead of out of the speakers. When the DAW stops, all is as it was. Without Zyxdrasil
+the plugin passes the track's sound through. It adds a DAW buffer and 128 frames of
+latency, which the DAW is told. One track at a time: a second Zyxdrasil plugin gets no
+answer while one plays, and passes its track through. Zyxdrasil's side is the DAW bridge
+(`daw_bridge`), which matches the DAW's clock and rate to PipeWire's.
 
 **Sample rate and buffer:** SYSTEM > AUDIO. APPLY restarts Zyxdrasil with them; the last
 line says what PipeWire runs it at (another program can ask for a smaller buffer).
@@ -103,10 +115,15 @@ src/home_we/        /home/we for Zyxdrasil's own paths (a library the launcher p
 src/audio/          the INPUT switch: a JACK client that plugs MIC, SYS or PLUG into
                     norns' input
 src/rack/           the CLAP plugin host (its own program), and norns' link to it
+src/bridge/         the DAW bridge (its own program): the DAW plugin's sound and MIDI into
+                    norns and back, its clock matched to PipeWire's
+src/plugin/         the DAW plugin (VST3, CLAP, LV2), made with DPF
+src/shared/         what the plugin host and the DAW bridge share: norns' MIDI port
 src/grid/           a debug build's virtual grid and arc: monome's serial protocol from the
                     device's side, over a pseudo terminal that libmonome opens
 src/norns/          calls into norns' Lua from other threads
 third-party/clap    the CLAP SDK's headers (MIT), for the plugin host
+third-party/DPF     DPF (ISC), the plugin framework of the DAW plugin
 lua/                our own Lua, added beside norns' (never in place of a norns file)
 wscript             the build (waf), only what Zyxdrasil needs
 linux/              setup-deps.sh, build.sh, the launcher zyxdrasil.sh, tests/; the import
@@ -116,7 +133,8 @@ zyxdrasil/          the Zyxdrasil script this app comes with (linux/import-zyxdr
 
 `linux/build.sh` copies `third-party/norns` to `build/norns-src`, applies
 `patches/norns/` in order, adds the stand-ins and `lua/`, and builds with waf into
-`build/waf`; then it builds Zyxdrasil's programs into `build/zyxdrasil`.
+`build/waf`; then it builds Zyxdrasil's programs into `build/zyxdrasil` and the DAW plugin
+into `build/daw-plugin`.
 
 ## What it does
 
@@ -133,6 +151,9 @@ zyxdrasil/          the Zyxdrasil script this app comes with (linux/import-zyxdr
   (`~/zyxdrasil/audio.conf`).
 - **The plugin host** talks to norns over a UNIX socket in `~/zyxdrasil` (only you can
   open it); nothing goes over the network.
+- **The DAW bridge** listens on UDP 127.0.0.1:10200, this computer only. Any program on
+  this computer (and any user of it) can reach that port: one that does gets Zyxdrasil's
+  sound and can play into it, as a DAW does. It answers one DAW at a time.
 - **A debug build's virtual grid and arc** are pseudo terminals only you can open
   (`/dev/pts/N`, mode 600), there while their windows are open; nothing goes over the
   network. A release has none.
@@ -143,6 +164,7 @@ zyxdrasil/          the Zyxdrasil script this app comes with (linux/import-zyxdr
 - [Zyxdrasil](https://github.com/hallmar/zyxdrasil) and its authors (GPL-3)
 - [SuperCollider](https://supercollider.github.io), [libmonome](https://github.com/monome/libmonome),
   [audiowaveform](https://github.com/bbc/audiowaveform), [waf](https://waf.io), the
-  [CLAP SDK](https://github.com/free-audio/clap) (MIT)
+  [CLAP SDK](https://github.com/free-audio/clap) (MIT), [DPF](https://github.com/DISTRHO/DPF)
+  (ISC), [libsamplerate](https://github.com/libsndfile/libsamplerate) (BSD)
 
 GPL-3, see `LICENSE.txt`.

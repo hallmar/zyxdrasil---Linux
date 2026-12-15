@@ -128,5 +128,28 @@ int main(void) {
     if (bad == 0) {
         printf("route: ok\n");
     }
+    // a DAW plays (the DAW bridge's ports are there): norns hears the DAW, in every mode
+    {
+        static route_port_t with_daw[N + 4];
+        memcpy(with_daw, GRAPH, sizeof GRAPH);
+        with_daw[N] = (route_port_t){"zyxdrasil-daw:out_1", false, true, true};
+        with_daw[N + 1] = (route_port_t){"zyxdrasil-daw:out_2", false, true, true};
+        with_daw[N + 2] = (route_port_t){"zyxdrasil-daw:in_1", false, false, true};
+        with_daw[N + 3] = (route_port_t){"zyxdrasil-daw:in_2", false, false, true};
+        expect(route_daw_plays(with_daw, N + 4), "the DAW's ports: a DAW plays");
+        expect(!route_daw_plays(GRAPH, N), "no DAW's ports: none plays");
+        for (int r = ROUTE_OFF; r <= ROUTE_PLUG; r++) {
+            for (int i = 0; i < N + 4; i++) {
+                int got = route_targets((route_t)r, with_daw, N + 4, i);
+                int want = i == N ? 1 : i == N + 1 ? 2 : 0;
+                expect(got == want, "a DAW plays, %s: %s goes to %d, not %d", route_name((route_t)r), with_daw[i].name,
+                       got, want);
+            }
+        }
+        // and SYS never takes the DAW's sound for another program's
+        expect(route_targets(ROUTE_SYS, with_daw, N, N - 1) == targets(ROUTE_SYS, "Pad:Out Right"),
+               "SYS without the DAW's ports as before");
+    }
+
     return bad == 0 ? 0 : 1;
 }

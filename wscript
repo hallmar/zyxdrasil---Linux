@@ -8,6 +8,9 @@
 #                                      and our stand-ins for the Pi's chips
 #   build/waf/libzyxdrasil-home-we.so  /home/we for Zyxdrasil (src/home_we)
 #   build/waf/plugin_rack              the CLAP plugin host (src/rack), a program of its own
+#   build/waf/daw_bridge               the DAW plugin's other end (src/bridge), the same
+#
+# The DAW plugin itself (src/plugin) is built with DPF's make, by linux/build.sh.
 #
 # Not built (a norns' own, not used here): the Pi's OLED, gpio and i2c drivers, maiden-repl,
 # ws-wrapper, the watcher. The Pi's keys and encoders reader (hardware/input/gpio.cc) is
@@ -61,7 +64,7 @@ def configure(conf):
     conf.env.append_unique('CXXFLAGS', [prefix_map])
 
     for pkg in ('alsa', 'libudev', 'libevdev', 'liblo', 'cairo', 'cairo-ft', 'lua53',
-                'avahi-compat-libdns_sd', 'sndfile', 'jack', 'sdl2', 'glib-2.0', 'x11'):
+                'avahi-compat-libdns_sd', 'sndfile', 'jack', 'sdl2', 'glib-2.0', 'x11', 'samplerate'):
         conf.check_cfg(package=pkg, args=['--cflags', '--libs'])
 
     # libmonome (linux/setup-deps.sh) installs to /usr/local/lib64 on Ubuntu
@@ -225,8 +228,17 @@ def build(bld):
     # own window. a program of its own, so a plugin that crashes takes only it down. the
     # SDK is third-party/clap (MIT, headers only)
     bld.program(features='c cprogram',
-        source=['src/rack/plugin_rack.c', 'src/rack/rack_host.c'],
+        source=['src/rack/plugin_rack.c', 'src/rack/rack_host.c', 'src/shared/norns_midi.c'],
         target='plugin_rack',
-        includes=['src/rack', 'third-party/clap/include'],
+        includes=['src/rack', 'src/shared', 'third-party/clap/include'],
         use=['JACK', 'ALSA', 'X11'],
         lib=['dl', 'm', 'pthread'])
+
+    # the DAW plugin's other end: the track's sound and MIDI into norns, norns' sound back
+    # (src/bridge/daw_bridge.c). a program of its own, idle until a DAW plays the plugin
+    bld.program(features='c cprogram',
+        source=['src/bridge/daw_bridge.c', 'src/bridge/clock_match.c', 'src/shared/norns_midi.c'],
+        target='daw_bridge',
+        includes=['src/bridge', 'src/shared'],
+        use=['JACK', 'ALSA', 'SAMPLERATE'],
+        lib=['m', 'pthread'])

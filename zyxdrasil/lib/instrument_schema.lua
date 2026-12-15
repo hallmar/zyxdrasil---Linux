@@ -15,8 +15,10 @@ TYPE_TROM=8 -- one channel of a Syncussion-style drum (was tonic, dropped; old t
 TYPE_DRUM=9
 TYPE_CROW=10
 TYPE_MIDI=11
-TYPE_JF=12
+TYPE_JF=12 -- Just Friends: now Crow's "jf" outputs; old jf saves load as crow (Instrument.loads)
 TYPE_THRIR=13 -- a TB-303-style mono bass (was wsyn, dropped; old wsyn saves load as it)
+TYPE_CLIP=14 -- a looping sample, like a clip in Ableton: starts when its slot launches, loops by itself
+CROW_JF=3 -- crow_type "jf": notes go to Just Friends over ii instead of crow's outputs
 
 OILCAN_NUM_TIMBERS=7
 
@@ -51,6 +53,7 @@ Schema.fields={
   rate={label="rate",min=-2,max=2,step=0.01,default=1,fmt=function(v) return string.format("%s%2.0f%%",v>-0.001 and "+" or "",v*100) end},
   stretch={label="stretch",min=0,max=5,step=0.01,default=0,fmt=pct},
   slices={label="slices",min=2,max=16,step=1,default=16}, -- drum: how many cursors auto finds, and CTRL+G's grid
+  -- drum and clip: the sample's tempo. It plays at song tempo / bpm, so it keeps time.
   bpm={label="bpm",min=10,max=600,step=1,default=function() return math.floor(clock.get_tempo()) end},
   play_through={label="play through",kind="option",options={"until stop","until next slice"},default=2},
   source_note={label="source note",min=1,max=127,step=1,default=60,fmt=note_name},
@@ -112,7 +115,7 @@ Schema.fields={
   thrir_acc={label="accent",kind="toggle",default=0}, -- per note only (M<slide>:1), not on the Instrument screen
   thrir_slide={label="slide",kind="toggle",default=0},
   thrir_slidetime={label="slide time",min=10,max=1000,step=1,default=60,exp=true,fmt=ms},
-  crow_type={label="outputs",kind="option",options={"1+2","3+4"},default=1},
+  crow_type={label="outputs",kind="option",options={"1+2","3+4","jf"},default=1},
   crow_gate={label="2nd output",kind="option",options={"envelope","gate"},default=2},
   crow_sustain={label="sustain",min=0,max=10,step=0.1,default=10,fmt=function(v) return string.format("%.1f V",v) end},
   midi_dev={label="device",kind="option",options=function() return midi_device_list or {"none"} end,default=1},
@@ -158,12 +161,27 @@ Schema.types={
   [TYPE_DRUM]={name="drum",sample=true,fields={"volume","slices","bpm","rate","stretch","play_through","gate","filter","decimate","drive","compression","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"stretch","decimate","gate","filter"}},
   [TYPE_CROW]={name="crow",fields={"volume","crow_type","crow_gate","attack","release","crow_sustain","glide","gate_note"},knobs={"crow_sustain","glide","attack","release"}},
   [TYPE_MIDI]={name="midi",fields={"volume","midi_dev","midi_ch","gate_note","midi_cc_enable","midi_cc_number","midi_cc"},knobs={"midi_cc"}},
-  [TYPE_JF]={name="jf",fields={"volume"},knobs={}},
+  -- clip: plays its loop (the sample screen's start and end markers) from the slot launch on,
+  -- looping by itself; any note restarts it. bpm: the sample's tempo (speed = song tempo / bpm).
+  [TYPE_CLIP]={name="clip",sample=true,fields={"volume","bpm","filter","decimate","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","decimate","bpm","release"}},
   -- mono; filter: a fairly closed cutoff, so env mod is heard
   [TYPE_THRIR]={name="thrir",fields={"volume","thrir_wave","filter","thrir_res","thrir_envmod","thrir_decay","thrir_accent","thrir_slide","thrir_slidetime","drive","gate_note","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","thrir_res","thrir_envmod","thrir_decay"},defaults={filter=48}},
 }
 -- the order the Instrument screen cycles through: synths, then samples and percussion, then external
-Schema.type_order={TYPE_MXSYNTHS,TYPE_EINRADDA,TYPE_THRIR,TYPE_ZASSERSBY,TYPE_INFINITEPAD,TYPE_MXSAMPLES,TYPE_OILCAN,TYPE_TROM,TYPE_DRUM,TYPE_MELODIC,TYPE_MIDI,TYPE_CROW,TYPE_JF}
+Schema.type_order={TYPE_MXSYNTHS,TYPE_EINRADDA,TYPE_THRIR,TYPE_ZASSERSBY,TYPE_INFINITEPAD,TYPE_MXSAMPLES,TYPE_OILCAN,TYPE_TROM,TYPE_DRUM,TYPE_MELODIC,TYPE_CLIP,TYPE_MIDI,TYPE_CROW}
+
+-- the sample kind of a type: how its sample screen works (drum: slices, melodic: 4 markers and a
+-- back-and-forth loop, clip: a loop's start and end), nil for types without a sample
+function Schema.sample_kind(t)
+  if t==TYPE_DRUM then
+    return "drum"
+  elseif t==TYPE_MELODIC then
+    return "melodic"
+  elseif t==TYPE_CLIP then
+    return "clip"
+  end
+  return nil
+end
 
 -- what mod 1-4 do in each mx.synths synth (the Instrument screen, knobs, LFO page and help show these
 -- names); false: the synth doesn't use it
@@ -212,7 +230,12 @@ end
 
 -- true when the field does nothing for this instrument: the row is hidden, and knobs and LFOs
 -- don't offer it (supersaw's mod 2; mdapiano can't bend)
+-- crow with "jf" outputs: Just Friends plays its own envelope, so only volume and outputs remain
+local CROW_JF_USES={volume=true,crow_type=true}
 function Schema.unused(t,get,field)
+  if t==TYPE_CROW and get~=nil and get("crow_type")==CROW_JF then
+    return not CROW_JF_USES[field]
+  end
   local synth=mx_synth(t,get)
   if synth==nil then
     return false
@@ -394,6 +417,7 @@ Schema.shortcodes={
   j={
     [TYPE_DRUM]=decimate,
     [TYPE_OILCAN]=decimate,
+    [TYPE_CLIP]=decimate,
     [TYPE_INFINITEPAD]=function(x) return {{"swell",util.clamp(x,0,200)/100}} end,
     [TYPE_MXSYNTHS]=function(x)
       x=util.clamp(x,0,400)

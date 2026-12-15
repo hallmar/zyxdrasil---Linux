@@ -357,7 +357,7 @@ function clade:toggle_record()
   end
   local inst=self:inst()
   if not schema.types[inst.type].sample then
-    show_message("recording is for drum or melodic")
+    show_message("recording is for sample types")
     return
   end
   recorder.on_saved=function(target,path)
@@ -383,7 +383,7 @@ function clade:open_loader()
     return
   end
   if not schema.types[inst.type].sample then
-    show_message("samples are for drum or melodic")
+    show_message("samples are for sample types")
     return
   end
   local picker=get_file_picker()
@@ -416,7 +416,7 @@ function clade:help_rows()
   local inst=self:inst()
   if self.mode=="sample" then
     local smp=instrument_.sample(inst)
-    return help_.sample_rows(smp~=nil and smp.is_melodic),"HELP sample"
+    return help_.sample_rows(smp~=nil and (smp.is_clip and "clip" or smp.is_melodic and "melodic") or "drum"),"HELP sample"
   elseif self.mode=="files" then
     return help_.files_rows(),"HELP files"
   elseif self.mode=="kits" then
@@ -631,6 +631,9 @@ function clade:redraw()
     local smp=instrument_.sample(inst)
     if smp~=nil and smp.loaded then
       shown_sample=smp
+      if smp.is_clip then
+        shown_clip=smp -- its listen loop stops when this screen is left (redraw in zyxdrasil.lua)
+      end
       smp:redraw()
       return
     end
@@ -666,6 +669,8 @@ function clade:redraw()
   screen.move(127,6)
   if self:assigned() then
     screen.text_right(string.format("[P %s, x%d]",instrument_.hex(self.target.id),instrument_.users(inst.id)))
+  elseif instrument_.users(inst.id)>0 then
+    screen.text_right(string.format("%d pat",instrument_.users(inst.id))) -- in use on other patterns
   else
     screen.text_right("not assigned")
   end

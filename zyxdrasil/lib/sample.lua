@@ -10,6 +10,10 @@ local CURSOR_MAX=16
 -- and the end. Named in the header, lettered at the foot of each line.
 local MARKER_NAMES={"start","ping","pong","end"}
 local MARKER_LETTERS={"s","p","P","e"}
+-- clip samples have 2: the loop's start and end
+local CLIP_NAMES={"start","end"}
+local CLIP_LETTERS={"s","e"}
+local CLIP_MIN=0.01 -- the shortest loop, in seconds
 
 function Sample:new(o)
   o=o or {}
@@ -34,10 +38,14 @@ function Sample:init()
   self.tosave={"ci","cursors","view","kick"}
 end
 
--- ask: a sample loaded from the file picker. A drum sample then asks whether to find the
--- cursors automatically or to place them by hand (see Sample:choose).
-function Sample:load_sample(path,is_melodic,slices,ask)
+-- kind: "drum", "melodic" or "clip" (Schema.sample_kind). ask: a sample loaded by hand (file picker,
+-- recording, type change). A drum sample then asks whether to find the cursors automatically or to
+-- place them by hand (see Sample:choose); a clip guesses its bpm.
+-- restoring: saved cursors come right after (Sample:loads), so a drum needs no onset detection
+function Sample:load_sample(path,kind,slices,ask,restoring)
   dprint("sample: load_sample "..path,slices)
+  self.is_clip=kind=="clip"
+  local is_melodic=kind=="melodic"
   self.path=path
   -- load sample
   dprint("sample: init "..self.path)
@@ -59,7 +67,11 @@ function Sample:load_sample(path,is_melodic,slices,ask)
   self.slice_num=self.is_melodic and 4 or (slices or CURSOR_MAX)
   self.kick_change=0
   self.choosing=nil
-  if self.is_melodic then
+  if self.is_clip then
+    -- the whole file loops until the markers move
+    self.cursors={0,self.duration}
+    self.kick={-48,-48}
+  elseif self.is_melodic then
     self.cursors={0,0,0,0}
     self.kick={-48,-48,-48,-48}
   else
@@ -88,20 +100,28 @@ function Sample:load_sample(path,is_melodic,slices,ask)
   end
 
   self.is_melodic=is_melodic
-  if is_melodic then
+  if self.is_clip then
+    -- no cursors to find
+  elseif is_melodic then
     self.cursors[2]=self.duration*0.6
     self.cursors[3]=self.duration*0.8
     self.cursors[4]=self.duration-0.1
   elseif ask then
     -- ask: automatic (onset detection) or manual
     self.choosing="auto"
-  else
+  elseif not restoring then
     self:get_onsets()
   end
   self:update_durations()
   engine.load_buffer(self.path)
 
-  if not self.is_melodic then
+  if self.is_clip then
+    -- a clip's bpm is guessed only when loaded by hand: a saved instrument keeps its own
+    if ask and self.inst~=nil then
+      instrument_.set_value(self.inst,"bpm",Sample.clip_bpm(self.path,self.duration,clock.get_tempo()))
+    end
+  elseif not self.is_melodic and ask then
+    -- a drum's bpm is found when the sample is loaded by hand; a saved instrument keeps its own
     local bpm=nil
     for word in string.gmatch(self.path,'([^_]+)') do
       if string.find(word,"bpm") then
@@ -120,6 +140,69 @@ function Sample:load_sample(path,is_melodic,slices,ask)
     end
   end
   self.loaded=true
+end
+
+-- the bpm guess for a clip: a tempo in the file name ("break_120bpm.wav"), else the tempo at which
+-- the loop (here: the whole file) is the power of two beats nearest its length at the song tempo
+-- (1, 2, 4, 8... beats), so it plays at about the speed it was recorded
+function Sample.clip_bpm(path,duration,tempo)
+  for word in string.gmatch(path or "","([^_/]+)") do
+    if string.find(string.lower(word),"bpm") then
+      local bpm=tonumber(word:match("%d+%.?%d*"))
+      if bpm~=nil and bpm>=10 and bpm<=600 then
+        return bpm
+      end
+    end
+  end
+  if duration==nil or duration<=0 then
+    return tempo
+  end
+  local beats=duration*tempo/60
+  local best=1
+  for e=0,8 do
+    local b=2^e
+    if math.abs(math.log(beats/b))<math.abs(math.log(beats/best)) then
+      best=b
+    end
+  end
+  return util.clamp(best*60/duration,10,600)
+end
+
+-- clip: the loop's start and end, in seconds
+function Sample:clip_loop()
+  local s=self.cursors[1] or 0
+  local e=self.cursors[2] or self.duration or 0
+  return s,e
+end
+
+-- clip: the loop's length in beats at its bpm
+function Sample:clip_beats()
+  local s,e=self:clip_loop()
+  local bpm=self.inst~=nil and instrument_.value(self.inst,"bpm") or clock.get_tempo()
+  return (e-s)*bpm/60
+end
+
+-- clip: the markers moved. Tracks playing the clip and the listen loop jump to the new loop.
+function Sample:clip_moved()
+  local s,e=self:clip_loop()
+  if self.auditioning then
+    engine.clip_loop("audition",s,e)
+  end
+  for _,t in ipairs(tracks or {}) do
+    if t.clip_on and t:sample()==self then
+      engine.clip_loop(t.id,s,e)
+    end
+  end
+end
+
+-- how the sample was loaded: "drum", "melodic" or "clip"
+function Sample:kind()
+  return self.is_clip and "clip" or (self.is_melodic and "melodic" or "drum")
+end
+
+-- markers in a fixed set (melodic, clip), not drum slices
+function Sample:fixed()
+  return self.is_melodic or self.is_clip
 end
 
 function Sample:guess_bpm(fname)
@@ -169,7 +252,16 @@ function Sample:loads(s)
   if data.cursors~=nil then
     -- saved cursors win over an onset result still on its way
     self.onset_request=(self.onset_request or 0)+1
-    if not self.is_melodic then
+    if self.is_clip then
+      -- a clip has a start and an end, in order
+      local s=tonumber(data.cursors[1]) or 0
+      local e=tonumber(data.cursors[2]) or self.duration
+      s=util.clamp(s,0,math.max(self.duration-CLIP_MIN,0))
+      e=util.clamp(e,s+CLIP_MIN,self.duration)
+      self.cursors={s,e}
+      self.kick={-48,-48}
+      self.ci=util.clamp(tonumber(self.ci) or 1,1,2)
+    elseif not self.is_melodic then
       -- older saves: drop disabled cursors, then put them in time order
       local keep={}
       for i,c in ipairs(data.cursors) do
@@ -186,7 +278,7 @@ end
 
 -- the onset cache file for this sample and slice count
 function Sample:cursor_cache_path()
-  if not self.is_melodic and self.inst~=nil then
+  if not self:fixed() and self.inst~=nil then
     self.slice_num=util.clamp(math.floor(instrument_.value(self.inst,"slices") or CURSOR_MAX),2,CURSOR_MAX)
   end
   -- a sample that came with a project from a bundle keeps its .cursors files next to it
@@ -198,7 +290,7 @@ end
 
 -- find the cursors: from the cache file if this sample was analysed before, else with aubiogo
 function Sample:get_onsets()
-  if self.is_melodic then
+  if self:fixed() then
     return
   end
   show_message("determining onsets",4)
@@ -318,7 +410,19 @@ function Sample:play(d)
   d.vol=d.vol or 1 -- a track sends its live volume here (main_db is then 0)
   d.locked=d.locked or "-" -- engine args a shortcode set for this note only
   local play_through=V("play_through")
-  if self.is_melodic then
+  if self.is_clip then
+    -- listen on the sample screen: the loop plays round until stopped
+    if d.on then
+      local s,e=self:clip_loop()
+      self.auditioning=true
+      engine.clip_on("audition",tostring(TP_x or 1),filename,d.main_db+d.db,clock.get_tempo()/V("bpm"),s,e,0,
+        d.attack,d.release,d.filter,d.decimate,d.pan,d.compressible,d.compressing,
+        d.reverb,d.delay,d.flanger,1,0,"-",self.id or 0)
+    else
+      self.auditioning=false
+      engine.clip_off("audition")
+    end
+  elseif self.is_melodic then
     if d.on then
       local sampleStart=self.cursors[1]
       local sampleIn=self.cursors[2]
@@ -409,12 +513,21 @@ function Sample:play(d)
 end
 
 function Sample:audition(on)
+  if self.is_clip and on==nil then
+    on=not self.auditioning -- a clip's listen key starts and stops the loop
+  end
   local id="audition"
   self:play({
     on=on,
     id="audition",
-    watch=1,
+    watch=self.id or 1,
   })
+end
+
+-- the watch arg for a voice playing this sample: its instrument number while it's on screen, so
+-- the engine reports where it plays (Sample:set_position); 0 otherwise
+function Sample:watch_id()
+  return (shown_sample==self) and (self.id or 0) or 0
 end
 
 function Sample:dump()
@@ -469,7 +582,17 @@ function Sample:do_move(d)
     self:edited()
   end
   self.cursors[self.ci]=util.clamp(self.cursors[self.ci]+d*((self.view[2]-self.view[1])/128),0,self.duration)
-  if not self.is_melodic then
+  if self.is_clip then
+    -- the start stays before the end
+    if self.ci==1 then
+      self.cursors[1]=util.clamp(self.cursors[1],0,math.max(self.cursors[2]-CLIP_MIN,0))
+    else
+      self.cursors[2]=util.clamp(self.cursors[2],math.min(self.cursors[1]+CLIP_MIN,self.duration),self.duration)
+    end
+    if d~=0 then
+      self:clip_moved()
+    end
+  elseif not self.is_melodic then
     local moved=self.cursors[self.ci]
     local pairs_={}
     for i,c in ipairs(self.cursors) do
@@ -498,7 +621,7 @@ function Sample:update_durations()
   end
   for i,c in ipairs(self.cursors) do
     local nxt=self.cursors[i+1]
-    if self.is_melodic or nxt==nil then
+    if self:fixed() or nxt==nil then
       nxt=self.duration
     end
     self.cursor_durations[i]=math.max(nxt-c,0)
@@ -539,7 +662,7 @@ end
 
 -- ENTER: split the selected slice in two. The new cursor is selected, ready to move.
 function Sample:add_cursor()
-  if self.is_melodic or self.duration==nil then
+  if self:fixed() or self.duration==nil then
     return
   end
   if #self.cursors>=CURSOR_MAX then
@@ -562,7 +685,7 @@ end
 
 -- BACKSPACE: delete the selected cursor (one always stays)
 function Sample:delete_cursor()
-  if self.is_melodic then
+  if self:fixed() then
     return
   end
   if #self.cursors<=1 then
@@ -579,7 +702,7 @@ end
 
 -- CTRL+G: replace the cursors with n equal slices (the instrument's "slices", 2-16)
 function Sample:grid()
-  if self.is_melodic or self.duration==nil then
+  if self:fixed() or self.duration==nil then
     return
   end
   local n=util.clamp(math.floor(self.inst~=nil and instrument_.value(self.inst,"slices") or self.slice_num or CURSOR_MAX),2,CURSOR_MAX)
@@ -606,7 +729,7 @@ function Sample:choose(answer)
 end
 
 function Sample:adjust_kick(i,d)
-  if self.is_melodic then
+  if self:fixed() then
     do return end
   end
   self.kick[i]=self.kick[i]+d
@@ -661,7 +784,9 @@ function Sample:keyboard(k,v)
   elseif k=="RIGHT" and v>0 then
     self:do_move(1)
   elseif k=="ENTER" and v==1 then
-    if self.is_melodic then
+    if self.is_clip then
+      self:audition()
+    elseif self.is_melodic then
       self:audition(true)
     else
       self:add_cursor()
@@ -669,7 +794,11 @@ function Sample:keyboard(k,v)
   elseif k=="BACKSPACE" and v==1 then
     self:delete_cursor()
   elseif k=="SPACE" and v==1 then
-    self:audition(true)
+    if self.is_clip then
+      self:audition() -- starts or stops the loop
+    else
+      self:audition(true)
+    end
   end
 end
 
@@ -706,14 +835,20 @@ function Sample:key(k,z)
         -- calculate offsets
         self:get_onsets()
       end
+    elseif self.is_clip then
+      if z==1 then
+        self:audition()
+      end
     else
       self:audition(z==1)
     end
   end
 end
 
+-- the playhead (from the engine, about 10 a second while a voice plays it): shown for 3 frames
+-- (at 15 a second), so it stays up between reports and goes soon after the voice ends
 function Sample:set_position(pos)
-  self.show=1
+  self.show=3
   self.show_pos=pos
 end
 
@@ -773,7 +908,7 @@ end
 
 -- CTRL+S: keep these cursors as the ones "auto" finds for this file from now on
 function Sample:save_cursors()
-  if self.is_melodic then
+  if self:fixed() then
     return
   end
   self.path_to_cursors=self:cursor_cache_path()
@@ -818,9 +953,10 @@ function Sample:redraw()
       screen.stroke()
     end
   end
-  -- melodic: each marker's letter at the foot of its line, on black so the waveform doesn't hide
-  -- it (left of the line near the right edge). The selected one last, on top.
-  if self.is_melodic then
+  -- melodic and clip: each marker's letter at the foot of its line, on black so the waveform doesn't
+  -- hide it (left of the line near the right edge). The selected one last, on top.
+  if self:fixed() then
+    local letters=self.is_clip and CLIP_LETTERS or MARKER_LETTERS
     local order={}
     for i=1,#self.cursors do
       if i~=self.ci then
@@ -830,7 +966,7 @@ function Sample:redraw()
     table.insert(order,self.ci)
     for _,i in ipairs(order) do
       local cursor=self.cursors[i]
-      local letter=MARKER_LETTERS[i]
+      local letter=letters[i]
       if letter~=nil and cursor>=self.view[1] and cursor<=self.view[2] then
         local lx=util.linlin(self.view[1],self.view[2],1,self.width,cursor)+x
         local w=screen.text_extents(letter)
@@ -867,8 +1003,9 @@ function Sample:redraw()
   -- header: (drum) the digit that plays the selected slice in a pattern (0 = first, F = 16th),
   -- the file name, and (drum) how many cursors there are or (melodic) the selected marker's name
   local title="/"..self.filename
-  if #title>18 then
-    title=title:sub(1,17).."~"
+  local max=self.is_clip and 13 or 18 -- a clip's header also shows the loop's length in beats
+  if #title>max then
+    title=title:sub(1,max-1).."~"
   end
   screen.level(look.bar)
   screen.rect(7,0,128,7)
@@ -876,7 +1013,11 @@ function Sample:redraw()
   screen.level(params:get(TP_x.."mute")==1 and look.bar_text_muted or look.bar_text)
   screen.move(8+x,6)
   screen.text(title)
-  if self.is_melodic then
+  if self.is_clip then
+    -- the selected marker's name, and the loop's length in beats at the clip's bpm
+    screen.move(127,6)
+    screen.text_right(string.format("%s %.2fb",CLIP_NAMES[self.ci] or "",self:clip_beats()))
+  elseif self.is_melodic then
     -- the selected marker's name
     screen.move(127,6)
     screen.text_right(MARKER_NAMES[self.ci] or "")

@@ -42,6 +42,7 @@ track_= include("lib/track") -- this is the new track, it's only 8 of them. This
 pattern_= include("lib/pattern") -- this is the new pattern file, this contains a link to what vterm is used and what clade is used. They can be changed individually per pattern.
 fxview_=include("lib/fxview") -- the FX screen (CTRL+K on the Project screen): reverb, delay and flanger
 masterfx_=include("lib/masterfx") -- the MASTER FX screen (CTRL+L on the Mixer): the DJ filter
+audiopages_=include("lib/audiopages") -- the AUDIO IN and AUDIO OUT screens (ENTER on the Mixer's in / out)
 patternview_=include("lib/patternview") -- the Pattern settings screen (CTRL+P on the Pattern screen); after pattern: uses FOLLOW_ACTIONS
 vterm_=include("lib/vterm")
 sample_=include("lib/sample")
@@ -76,6 +77,7 @@ end
 FOLLOW_AFTER_MAX=64 -- most plays before a follow action (follow_after)
 zyx_ready=false -- set once params are banged, so knob params don't count as "moved" at startup
 shown_sample=nil -- the sample object on screen right now (the engine watches its playhead)
+shown_clip=nil -- the last clip sample shown on its sample screen (its listen loop stops when it's left)
 -- globals
 engine.name="zyxdrasil" or nil
 
@@ -108,6 +110,8 @@ function init()
   table.insert(screens,fxview_:new()) -- 8: FX screen
   table.insert(screens,projectmenu_:new()) -- 9: project menu (save, load)
   table.insert(screens,masterfx_.new()) -- 10: MASTER FX screen (CTRL+L on the Mixer)
+  table.insert(screens,audiopages_.new_in()) -- 11: AUDIO IN screen (ENTER on the Mixer's in strip)
+  table.insert(screens,audiopages_.new_out()) -- 12: AUDIO OUT screen (ENTER on the Mixer's out strip)
 
   -- startupclock
   clock.run(function()
@@ -593,11 +597,16 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
       end
     end
     do return end
+  elseif k=="CTRL+SHIFT+ENTER" then
+    if v==1 then
+      stop_all()
+    end
+    do return end
   elseif k=="CTRL+L" then -- mixer; on it, CTRL+L toggles the MASTER FX screen
     if v==1 then
       if screen_ind==4 then
         goto_screen(10)
-      elseif screen_ind==10 then
+      elseif screen_ind==10 or screen_ind==11 or screen_ind==12 then
         goto_screen(4)
       elseif screen_ind>=2 then
         mixer_came_from=screen_ind
@@ -608,6 +617,18 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
   elseif k=="ESC" and (screen_ind==4 or screen_ind==10) then -- Mixer, MASTER FX: back to where the Mixer was opened from
     if v==1 then
       goto_screen(mixer_came_from or 2)
+    end
+    do return end
+  elseif k=="ENTER" and screen_ind==4 and (screens[4]:selected()=="in" or screens[4]:selected()=="out") then
+    if v==1 then -- the in / out strip: its AUDIO IN / AUDIO OUT screen
+      local n=screens[4]:selected()=="in" and 11 or 12
+      screens[n]:open()
+      goto_screen(n)
+    end
+    do return end
+  elseif (k=="ENTER" or k=="ESC") and (screen_ind==11 or screen_ind==12) then -- AUDIO IN / OUT: back to the Mixer
+    if v==1 then
+      goto_screen(4)
     end
     do return end
   end
@@ -627,6 +648,9 @@ function goto_screen(n)
     engine.mixer(1)
   end
   help_page:reset()
+  if screen_ind==2 then
+    screens[2]:stop_naming() -- a row name being typed is done when you leave the Project screen
+  end
   if screen_ind==6 then
     screens[6]:release_hold() -- a retrig hold started on the Track screen ends when you leave it
   end
@@ -662,6 +686,16 @@ function osc_received(path,args,from)
   elseif path=="/progressbar" then
     show_message("determining onsets",2)
     show_progress(tonumber(args[2]) or 0)
+  elseif path=="progress" then
+    -- a sample voice's position (seconds) and its instrument: the sample screen's playhead
+    local id=math.floor(tonumber(args[2]) or 0)
+    if shown_sample~=nil and id>0 and shown_sample.id==id then
+      shown_sample:set_position(tonumber(args[1]) or 0)
+    end
+  elseif path=="audition" then
+    if file_picker~=nil then
+      file_picker:set_pos(tonumber(args[1]) or 0) -- the picker's preview: where it is
+    end
   end
 end
 
@@ -695,6 +729,23 @@ function play(sync_receive)
   end
   dev_list_temp = {} --temp array
   show_message("start")
+end
+
+-- stop all (CTRL+SHIFT+ENTER): the transport stops and every sound stops now, long samples too
+-- (a 20 ms fade, no click), the file picker's preview as well
+function stop_all()
+  stop()
+  for i=1,8 do
+    tracks[i]:release_notes() -- also forgets the notes it holds
+  end
+  engine.stop_all()
+  if file_picker~=nil and file_picker.is_playing then
+    file_picker:audition(false)
+  end
+  if shown_clip~=nil then
+    shown_clip.auditioning=false -- the clip's listen loop was among the voices stopped
+  end
+  show_message("stop all")
 end
 
 function stop(sync_receive)
@@ -806,7 +857,16 @@ function redraw()
     return
   end
   screen.clear()
+  -- a clip's listen loop stops once its sample screen is off screen (left, another instrument, or
+  -- another screen)
+  if shown_clip~=nil and shown_clip.auditioning and not (screen_ind==5 and screens[5].mode=="sample" and instrument_.sample(screens[5]:inst())==shown_clip) then
+    shown_clip:audition(false)
+  end
   shown_sample=nil
+  -- the file picker's preview stops once the picker is off screen (left, or another screen)
+  if file_picker~=nil and file_picker.is_playing and not (screen_ind==5 and screens[5].mode=="files") then
+    file_picker:audition(false)
+  end
   if help_page.on then
     help_page:redraw()
   else
@@ -994,6 +1054,7 @@ function params_audioin()
     {id="compressible",name="compressible",min=0,max=1,exp=false,div=1,default=0.0,response=1,formatter=function(param) return param:get()==1 and "yes" or "no" end},
     {id="sendreverb",name="reverb send",min=0,max=1,exp=false,div=0.01,default=0,response=1},
     {id="senddelay",name="delay send",min=0,max=1,exp=false,div=0.01,default=0,response=1},
+    {id="sendflanger",name="flanger send",min=0,max=1,exp=false,div=0.01,default=0,response=1},
   }
   params:add_group("AUDIO IN",#params_menu*2+1)
   params:add_option("audioin_linked","audio in",{"mono+mono","stereo"},2)
@@ -1018,6 +1079,11 @@ function params_audioin()
             engine.audionin_set(lrs[3-lri],pram.id,-1*v)
           end
         end
+        if pram.id=="sendreverb" then
+          check_reverb() -- the reverb and flanger run while something sends to them
+        elseif pram.id=="sendflanger" then
+          check_flanger()
+        end
       end)
     end
   end
@@ -1025,12 +1091,27 @@ function params_audioin()
   params:set("audioinpanL",-1)
 end
 
+-- the audio in sends to an effect (key: "sendreverb" or "sendflanger"). The input plays whether or
+-- not the transport does, so its sends keep the effect running when stopped too.
+function audioin_sends(key)
+  for _,lr in ipairs({"L","R"}) do
+    local id="audioin"..key..lr
+    if params.lookup[id]~=nil and params:get(id)>0 then
+      return true
+    end
+  end
+  return false
+end
+
 function check_reverb()
-  local reverb_should_be_on=false
-  if tracks==nil or params.lookup["play"]==nil then
+  if tracks==nil or params.lookup["play"]==nil or params.lookup["reverb_on"]==nil then
     return
   end
+  local reverb_should_be_on=audioin_sends("sendreverb")
   for i=1,8 do
+    if reverb_should_be_on then
+      break
+    end
     if params:get("play")==1 and tracks[i]~=nil and ((tracks[i].v.send_reverb or 0)>0 or tracks[i].shortcode_reverb) then
       reverb_should_be_on=true
       break
@@ -1046,12 +1127,13 @@ function check_reverb()
   end
 end
 
--- the flanger runs while the transport plays and a track's instrument sends to it
+-- the flanger runs while the transport plays and a track's instrument sends to it, or while the
+-- audio in sends to it
 function check_flanger()
   if tracks==nil or params.lookup["play"]==nil or params.lookup["flanger_on"]==nil then
     return
   end
-  local on=false
+  local on=audioin_sends("sendflanger")
   for i=1,8 do
     if params:get("play")==1 and tracks[i]~=nil and tracks[i].v~=nil and (tracks[i].v.send_flanger or 0)>0 then
       on=true
@@ -1129,7 +1211,7 @@ end
 
 function params_reverb()
 
-  -- predelay: 20,
+  -- predelay: 0,
   -- input_amount: 100,
   -- input_lowpass_cutoff: 10000,
   -- input_highpass_cutoff: 100,
@@ -1144,7 +1226,7 @@ function params_reverb()
     {id="reverb_on",name="reverb",min=0,max=1,exp=false,div=1,default=0,formatter=function(param) return param:get()==1 and "ON" or "OFF" end},
     {id="decay",name="decay time",min=0.4,max=100,exp=false,div=0.1,default=4,unit="s"},
     {id="shimmer",name="shimmer",min=0,max=2,exp=false,div=0.01,default=0.15,formatter=function(param) return string.format("%2.0f%%",param:get()*100) end},
-    {id="predelay",name="predelay",min=0,max=1000,exp=false,div=1,default=20.0,unit="ms"},
+    {id="predelay",name="predelay",min=0,max=1000,exp=false,div=1,default=0,unit="ms"},
     {id="input_amount",name="input amount",min=0,max=100,exp=false,div=1,default=100.0,unit="%"},
     {id="input_lowpass_cutoff",name="lpf",min=10,max=18000,exp=true,div=10,default=10000,unit="Hz"},
     {id="input_highpass_cutoff",name="hpf",min=10,max=5000,exp=true,div=5,default=100,unit="Hz"},
@@ -1153,7 +1235,7 @@ function params_reverb()
     {id="tail_density",name="tail density",min=0,max=100,exp=false,div=0.5,default=70,unit="%"},
     {id="damping",name="damping",min=10,max=15000,exp=true,div=100,default=5500,unit="Hz"},
     {id="modulator_frequency",name="mod freq",min=0.01,max=4.0,exp=false,div=0.01,default=1.0,unit="Hz"},
-    {id="modulator_depth",name="mod depth",min=0.0,max=10.0,exp=false,div=0.01,default=1.2},
+    {id="modulator_depth",name="mod depth",min=0.0,max=10.0,exp=false,div=0.01,default=1.2,unit="ms"},
     {id="compressible",name="compressible",min=0,max=1,exp=false,div=1,default=0.0,response=1,formatter=function(param) return param:get()==1 and "yes" or "no" end},
   }
   params:add_group("ZYXVERB",#params_menu)
@@ -1170,7 +1252,7 @@ function params_reverb()
         engine.reverb(v)
         if v==1 then
           for _,ppram in ipairs(params_menu) do
-            engine.reverb_set(ppram.id,params:get(ppram.id)) -- decay in seconds: the engine works out the gain
+            engine.reverb_set(ppram.id,params:get(ppram.id)) -- decay in seconds: the engine makes it FVerb's percent
           end
         end
         do return end
@@ -1178,6 +1260,11 @@ function params_reverb()
         engine.reverb_set(pram.id,v)
       end
     end)
+  end
+  -- on while something sends to it (check_reverb), like the flanger: not saved with a project, or a
+  -- project saved while stopped would load with the reverb off under the audio in's send
+  if params.set_save~=nil then
+    params:set_save("reverb_on",false)
   end
 end
 

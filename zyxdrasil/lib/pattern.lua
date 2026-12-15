@@ -169,9 +169,9 @@ function pattern:parse_tli()
   dprint("parsing",self.id)
   local text=self.states[STATE_VTERM]:get_text()
   local tli_parsed=nil
-  -- drum and oilcan patterns are parsed as hex numbers, the rest as notes
+  -- drum, oilcan and clip patterns are parsed as hex numbers, the rest as notes
   local itype=self:instrument_type()
-  local is_hex=itype==TYPE_DRUM or itype==TYPE_OILCAN
+  local is_hex=itype==TYPE_DRUM or itype==TYPE_OILCAN or itype==TYPE_CLIP
   local t=self:track_id()
   tli_parsed,err=tli:parse_tli(text,is_hex)
   if err~=nil then
@@ -179,6 +179,11 @@ function pattern:parse_tli()
     local foo=string.split(err,":")
     show_message(foo[#foo])
     do return end
+  end
+  -- a clip needs no notes: an empty pattern is one bar (p96) long, so the slot plays and its
+  -- follow action comes round
+  if itype==TYPE_CLIP and (tli_parsed.pulses or 0)<=0 then
+    tli_parsed.pulses=96
   end
   self.tli=tli_parsed
   self.track={}

@@ -266,11 +266,13 @@ function ViewSelect:key(k,z)
     else
       if self.k3_held<self.k3_hold_min then
         local e=self:entry()
-        if is_folder(e) then
+        if self.is_playing then
+          self:audition(false) -- a press while it plays stops it, whatever is selected
+        elseif is_folder(e) then
           dprint(e[1])
           self:regen(e[1])
         elseif e~=nil then
-          self:audition(not self.is_playing)
+          self:audition(true)
         end
       end
       self.k3_held=0
@@ -354,7 +356,12 @@ function ViewSelect:get_render()
   return self.path_to_rendered
 end
 
+-- the preview's position (seconds), from the engine while it plays ("audition" OSC, about 15 a
+-- second): the playhead. When they stop coming (the sample ended), the preview is over.
 function ViewSelect:set_pos(x)
+  if not self.is_playing then
+    return -- one still on its way after a stop
+  end
   self.show_pos=x
   self.show=7
 end
@@ -394,8 +401,8 @@ function ViewSelect:redraw()
     self.debounce_regen=self.debounce_regen-1
     if self.debounce_regen==0 then
       if self.is_playing then
-        dprint("stopping")
-        self.is_playing=false
+        -- the cursor moved or the folder changed: the preview stops (it played on before, unstoppable)
+        self:audition(false)
       end
       dprint(json.encode(self.ls))
       local e=self:entry()

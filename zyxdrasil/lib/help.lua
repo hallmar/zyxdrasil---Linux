@@ -34,7 +34,7 @@ end
 function Help.pattern_rows(inst)
   local rows={}
   local ty=inst~=nil and schema.types[inst.type] or nil
-  local hex=inst~=nil and (inst.type==TYPE_DRUM or inst.type==TYPE_OILCAN)
+  local hex=inst~=nil and (inst.type==TYPE_DRUM or inst.type==TYPE_OILCAN or inst.type==TYPE_CLIP)
 
   heading(rows,ty~=nil and ty.name or "no instrument")
   local has={}
@@ -110,6 +110,12 @@ function Help.pattern_rows(inst)
   elseif inst~=nil and inst.type==TYPE_OILCAN then
     item(rows,"0-6","timbre 1-7")
     item(rows,"03","timbres together")
+  elseif inst~=nil and inst.type==TYPE_CLIP then
+    note(rows,"plays from the slot launch,")
+    note(rows,"looping by itself")
+    item(rows,"0","restart the loop")
+    note(rows,"any note restarts it")
+    note(rows,"empty pattern: one bar")
   else
     item(rows,"c4 f#","note, octave")
     item(rows,"ceg","notes together")
@@ -138,6 +144,7 @@ local function global_keys(rows)
   note(rows,"again: master fx, mixer")
   heading(rows,"everywhere")
   item(rows,"CTRL+ENTER","play / stop")
+  item(rows,"CTRL+SHIFT+ENTER","stop all sound")
   item(rows,"CTRL+1-8","select track")
   item(rows,"ALT+1-9,0","mute group 1-10")
   item(rows,"CTRL+H","this help (hold)")
@@ -159,6 +166,9 @@ function Help.project_rows()
   note(rows,"delete pattern: press twice")
   note(rows,"leaves every slot")
   item(rows,"CTRL+SHIFT+C","clone pattern")
+  item(rows,"CTRL+N","name the row")
+  note(rows,"4 characters, shown right")
+  note(rows,"ENTER or ESC: done")
   item(rows,"SPACE","mark slot")
   note(rows,"empty slot: mark a stop")
   item(rows,"CTRL+SPACE","queue marked")
@@ -290,8 +300,66 @@ function Help.mixer_rows()
   item(rows,"E2","select strip")
   item(rows,"E3","change value")
   note(rows,"in, out: -60..+6 dB")
+  item(rows,"ENTER","on in / out:")
+  note(rows,"audio in / out settings")
   item(rows,"CTRL+L","master fx")
   item(rows,"ESC","back")
+  global_keys(rows)
+  return rows
+end
+
+-- the keys of the screens made from the FX screen's code (AUDIO IN, AUDIO OUT)
+local function setting_keys(rows)
+  item(rows,"UP DOWN","select setting")
+  item(rows,"PAGE UP DOWN","4 at a time")
+  item(rows,"LEFT RIGHT","change it")
+  item(rows,"SHIFT+L/R","ten steps")
+  note(rows,"levels: 3 dB")
+  item(rows,"+ _","one step")
+  item(rows,"BACKSPACE","back to default")
+  item(rows,"ENTER ESC","back to mixer")
+  item(rows,"CTRL+L","back to mixer")
+  item(rows,"E2","select setting")
+  item(rows,"E3","change it")
+end
+
+-- the AUDIO IN screen (ENTER on the Mixer's in strip; lib/audiopages.lua)
+function Help.audio_in_rows()
+  local rows={}
+  heading(rows,"audio in")
+  setting_keys(rows)
+  heading(rows,"settings")
+  item(rows,"mode","stereo: one set,")
+  note(rows,"mono+mono: one per side")
+  item(rows,"level","-60..+6 dB, then off")
+  item(rows,"width","stereo: 100% L/R,")
+  note(rows,"0% both center")
+  item(rows,"ducks the mix","drives sidechain")
+  item(rows,"ducked by","the sidechain")
+  note(rows,"turns it down")
+  item(rows,"sends","reverb, delay, flanger")
+  note(rows,"run while stopped too")
+  global_keys(rows)
+  return rows
+end
+
+-- the AUDIO OUT screen (ENTER on the Mixer's out strip; lib/audiopages.lua)
+function Help.audio_out_rows()
+  local rows={}
+  heading(rows,"audio out")
+  setting_keys(rows)
+  heading(rows,"settings")
+  item(rows,"level","norns output")
+  note(rows,"system level, not saved")
+  item(rows,"sidechain","ducks what's")
+  note(rows,"ducked by the sidechain")
+  item(rows,"amount","sidechain input gain")
+  item(rows,"threshold","ducking starts")
+  item(rows,"level","gain above threshold")
+  item(rows,"attack release","how fast")
+  item(rows,"low boost","low shelf")
+  item(rows,"tape slow","slows the tape")
+  note(rows,"delay: fx (CTRL+K)")
   global_keys(rows)
   return rows
 end
@@ -452,16 +520,28 @@ function Help.lfo_rows()
   return rows
 end
 
--- the sample view (TAB on the Instrument screen; lib/sample.lua)
-function Help.sample_rows(melodic)
+-- the sample view (TAB on the Instrument screen; lib/sample.lua). kind: "drum", "melodic" or
+-- "clip" (true and false: melodic and drum)
+function Help.sample_rows(kind)
+  if kind==true then
+    kind="melodic"
+  elseif kind==false or kind==nil then
+    kind="drum"
+  end
+  local melodic=kind~="drum" -- markers, not slices
   local rows={}
-  heading(rows,melodic and "melodic sample" or "drum sample")
+  heading(rows,kind.." sample")
   item(rows,"CTRL+L/R","which cursor")
   item(rows,"LEFT RIGHT","move it")
   item(rows,"SHIFT+L/R","big steps")
   item(rows,"UP DOWN","zoom")
   note(rows,"or = and -")
-  item(rows,"SPACE","listen")
+  if kind=="clip" then
+    item(rows,"SPACE","loop on/off")
+    note(rows,"stops when you leave")
+  else
+    item(rows,"SPACE","listen")
+  end
   if not melodic then
     item(rows,"ENTER","split here")
     item(rows,"BACKSPACE","delete cursor")
@@ -469,6 +549,8 @@ function Help.sample_rows(melodic)
     note(rows,"as many as the slices field")
     item(rows,"CTRL+D","detect onsets")
     item(rows,"CTRL+S","save cursors")
+  elseif kind=="clip" then
+    item(rows,"ENTER","loop on/off")
   else
     item(rows,"ENTER","listen")
   end
@@ -480,11 +562,18 @@ function Help.sample_rows(melodic)
   item(rows,"E2","move cursor")
   item(rows,"E3","zoom")
   item(rows,"K2","next cursor")
-  item(rows,"K3","listen")
+  item(rows,"K3",kind=="clip" and "loop on/off" or "listen")
   if not melodic then
     item(rows,"K1+K3","detect onsets")
   end
-  if melodic then
+  if kind=="clip" then
+    heading(rows,"markers")
+    item(rows,"s","start","loop start")
+    item(rows,"e","end","loop end")
+    note(rows,"header: loop length in")
+    note(rows,"beats at the clip's bpm")
+    note(rows,"moves are heard at once")
+  elseif melodic then
     heading(rows,"markers")
     item(rows,"s","start","note starts")
     item(rows,"p","ping","loop start")

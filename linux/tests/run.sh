@@ -94,9 +94,15 @@ run "virtual arc: its window" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I 
 run "virtual grid and arc: the protocol" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/grid \
     linux/tests/vdevice_test.c src/grid/mext.c src/grid/vdevice.c -lpthread -o '$T/vdevice' && '$T/vdevice'"
 
-# the INPUT switch: which ports each mode plugs into norns' input
+# the INPUT switch: which ports each mode plugs into norns' input (and a DAW's, while one
+# plays)
 run "input switch: the ports" sh -c "cc -std=gnu11 -Wall -Wextra -Werror -I src/audio \
     linux/tests/route_test.c src/audio/route.c -o '$T/route' && '$T/route'"
+
+# the DAW bridge's two clocks, on made-up ones (90 s of them, in a few seconds)
+run "DAW bridge: the two clocks" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation \
+    -I src/bridge linux/tests/clock_match_test.c src/bridge/clock_match.c \
+    \$(pkg-config --cflags --libs samplerate) -lm -o '$T/clock_match' && '$T/clock_match'"
 
 # the CLAP plugin host's core, with a test instrument; a copy of it named Zyxdrasil.clap
 # stands for Zyxdrasil's own plugin, which a scan leaves out
@@ -133,11 +139,19 @@ libmonome_test() {
         timeout 30 "$T/vdevice_libmonome"
 }
 
+# the DAW plugin as a DAW loads it (its CLAP build), against a stand-in bridge
+daw_plugin_test() {
+    cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/bridge -I third-party/clap/include linux/tests/daw_plugin_test.c \
+        -ldl -lm -lpthread -o "$T/daw_plugin" &&
+        timeout 60 "$T/daw_plugin" "$OUT/daw-plugin/Zyxdrasil.clap"
+}
+
 if [ $NO_BUILD -eq 1 ]; then
-    echo "skip  /home/we, libmonome, build paths (--no-build)"
+    echo "skip  /home/we, libmonome, the DAW plugin, build paths (--no-build)"
 elif [ -f "$OUT/waf/libzyxdrasil-home-we.so" ]; then
     run "/home/we" bash linux/tests/home_we_test.sh "$OUT/waf/libzyxdrasil-home-we.so"
     run "virtual grid and arc: libmonome opens them" libmonome_test
+    run "the DAW plugin: in a DAW's place" daw_plugin_test
 else
     echo "FAIL  /home/we: not built (linux/build.sh)"
     fails=$((fails + 1))
@@ -146,7 +160,9 @@ fi
 # the programs carry no path of the computer they were built on, and no sudo
 leaks() {
     local f bad=0
-    for f in "$OUT/waf/norns" "$OUT/waf/libzyxdrasil-home-we.so" "$OUT/waf/plugin_rack"; do
+    for f in "$OUT/waf/norns" "$OUT/waf/libzyxdrasil-home-we.so" "$OUT/waf/plugin_rack" "$OUT/waf/daw_bridge" \
+        "$OUT/daw-plugin/Zyxdrasil.clap" "$OUT"/daw-plugin/Zyxdrasil.vst3/Contents/*-linux/Zyxdrasil.so \
+        "$OUT/daw-plugin/Zyxdrasil.lv2/Zyxdrasil_dsp.so"; do
         [ -f "$f" ] || { echo "not built: $f"; return 1; }
         if grep -qa -- "$REPO" "$f"; then echo "the build folder is in $f"; bad=1; fi
         if grep -qa "$HOME" "$f"; then echo "the home folder is in $f"; bad=1; fi

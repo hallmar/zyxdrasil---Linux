@@ -4,9 +4,10 @@
 #   1. build/norns-src: a copy of third-party/norns (monome/norns v3.0.2, a submodule that
 #      is never changed), with patches/norns applied in order, the stand-ins of
 #      src/standins put in, and our own Lua (lua/) added
-#   2. waf (deps/linux/bin/waf) with wscript: build/waf/norns and the /home/we
-#      library
+#   2. waf (deps/linux/bin/waf) with wscript: build/waf/norns, the /home/we library, the
+#      plugin host and the DAW bridge
 #   3. the Zyxdrasil script and its programs: linux/build-zyxdrasil.sh build/zyxdrasil
+#   4. the DAW plugin (VST3, CLAP, LV2) with DPF: build/daw-plugin
 #
 # usage: linux/build.sh [--debug] [configure]
 #   --debug     a debug build: with the virtual grid and arc (src/window/debug_build.h).
@@ -43,6 +44,7 @@ done
 [ -f "$UPSTREAM/crone/softcut/softcut-lib/src/Voice.cpp" ] && [ -f "$UPSTREAM/third-party/link/include/ableton/Link.hpp" ] ||
     fail "norns' own submodules are missing: git -C third-party/norns submodule update --init --recursive"
 [ -f "$REPO/third-party/clap/include/clap/clap.h" ] || fail "no third-party/clap: git submodule update --init third-party/clap"
+[ -f "$REPO/third-party/DPF/Makefile.plugins.mk" ] || fail "no third-party/DPF: git submodule update --init third-party/DPF"
 
 # 1. the copy of norns, made new each time in a folder of its own, then put in place
 mkdir -p "$OUT"
@@ -71,7 +73,9 @@ mv "$STAGE" "$OUT/norns-src"
 
 # 2. norns and the /home/we library
 cd "$REPO"
-if [ $CONFIGURE -eq 1 ] || [ ! -f "$OUT/waf/c4che/_cache.py" ]; then
+# configured again when asked, the first time, and when wscript changed since (it may
+# look for another library: a branch switch, a new phase)
+if [ $CONFIGURE -eq 1 ] || [ ! -f "$OUT/waf/c4che/_cache.py" ] || [ "$REPO/wscript" -nt "$OUT/waf/c4che/_cache.py" ]; then
     python3 "$WAF" configure --out="$OUT/waf"
 fi
 # from the folder that has the lock file
@@ -86,5 +90,10 @@ echo "$kind" >"$OUT/waf/build-kind"
 
 # 3. the script
 "$REPO/linux/build-zyxdrasil.sh" "$OUT/zyxdrasil"
+
+# 4. the DAW plugin
+make -C "$REPO/src/plugin" -j "$(nproc)" --no-print-directory >"$OUT/daw-plugin.log" 2>&1 ||
+    { tail -20 "$OUT/daw-plugin.log"; fail "the DAW plugin didn't build (all of it: build/daw-plugin.log)"; }
+echo "build: the DAW plugin in build/daw-plugin (Zyxdrasil.vst3, .clap, .lv2)"
 
 echo "build: done ($kind build). run: linux/zyxdrasil.sh"

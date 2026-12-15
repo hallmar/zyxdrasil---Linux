@@ -124,8 +124,28 @@ static bool counts_for(route_t r, const route_port_t *p) {
     }
 }
 
+// the DAW bridge's ports with the DAW's sound
+#define DAW_LEFT "zyxdrasil-daw:out_1"
+#define DAW_RIGHT "zyxdrasil-daw:out_2"
+
+bool route_daw_plays(const route_port_t *ports, int n) {
+    for (int i = 0; i < n; i++) {
+        if (ports[i].output && ports[i].audio && strcmp(ports[i].name, DAW_LEFT) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int route_targets(route_t r, const route_port_t *ports, int n, int port) {
-    if (port < 0 || port >= n || !counts_for(r, &ports[port])) {
+    if (port < 0 || port >= n) {
+        return 0;
+    }
+    if (route_daw_plays(ports, n)) {
+        const char *name = ports[port].name;
+        return strcmp(name, DAW_LEFT) == 0 ? 1 : strcmp(name, DAW_RIGHT) == 0 ? 2 : 0;
+    }
+    if (!counts_for(r, &ports[port])) {
         return 0;
     }
     const char *name = ports[port].name;

@@ -30,8 +30,13 @@ typedef struct {
 } route_port_t;
 
 // which of crone's inputs `port` goes into in mode r: bit 0 input_1, bit 1 input_2; 0 for
-// none. `ports` is the whole graph (n of them), for the ports beside it
+// none. `ports` is the whole graph (n of them), for the ports beside it. While a DAW plays
+// Zyxdrasil, norns hears the DAW, whatever the mode
 int route_targets(route_t r, const route_port_t *ports, int n, int port);
+
+// a DAW plays Zyxdrasil: the DAW bridge's ports are there (src/bridge/daw_bridge.c, which
+// has them only then)
+bool route_daw_plays(const route_port_t *ports, int n);
 
 #ifdef __cplusplus
 }

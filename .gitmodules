@@ -4,3 +4,6 @@
 [submodule "third-party/clap"]
 	path = third-party/clap
 	url = https://github.com/free-audio/clap.git
+[submodule "third-party/DPF"]
+	path = third-party/DPF
+	url = https://github.com/DISTRHO/DPF.git

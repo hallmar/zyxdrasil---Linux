@@ -1,5 +1,5 @@
 # what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
 # linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
-commit 2714e3643cbe405b0847187f438118dc71a75208
-date 2026-12-13T21:25:47+00:00
-subject prevent users from being able to navigate above Dust folder
+commit 25570e931bb7f6e2be921bef3776c2181587229a
+date 2026-12-15T10:18:55+00:00
+subject project screen: 4-character row names and row numbers in a small font, wider columns, cursor box outside the slot

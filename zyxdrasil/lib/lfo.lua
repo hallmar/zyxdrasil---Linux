@@ -84,6 +84,10 @@ Lfo.targets={
   [TYPE_MXSAMPLES]=common{
     attack=ms("attack"),release=ms("release"),
   },
+  -- clip: attack is read when the loop starts
+  [TYPE_CLIP]=common{
+    filter=note("filter"),decimate=lin("decimate"),release=ms("release"),
+  },
 }
 
 -- the target entry for a field of a type, or nil

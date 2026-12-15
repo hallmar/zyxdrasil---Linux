@@ -93,6 +93,12 @@ local LIVE={
     end,
   })),
   [TYPE_MXSAMPLES]=with_release(with_compression(with_common{})),
+  -- clip: its speed follows the tempo (track:lfo_tempo_changed sends it again when the tempo moves)
+  [TYPE_CLIP]=with_release(with_compression(with_common{
+    filter=arg_fn("filter",hz),
+    decimate=arg_fn("decimate"),
+    bpm=function(t,v) return {{"rate",clock.get_tempo()/v}} end,
+  })),
 }
 local LIVE_GAP=0.02 -- seconds between two sends of one engine arg; the last value always gets there
 -- types whose notes are held in the engine and released with engine.note_off(track, note)
@@ -170,6 +176,13 @@ function track:init()
   self.v=schema.defaults(TYPE_MXSYNTHS)
   self.knob_touched={false,false,false,false}
 
+  -- clip: whether the track's loop is playing in the engine; the slot it was started for (a new
+  -- slot restarts it, the same one looping doesn't); pending: start it on this pulse
+  self.clip_on=false
+  self.clip_row=nil
+  self.clip_pending=false
+  self.jf_on=false -- Just Friends was put in synth mode (crow's "jf" outputs)
+
   -- notes still sounding, so they can be released when the instrument changes
   self.held_notes={}
   self.held_slices={}
@@ -206,6 +219,10 @@ function track:init()
   action=function() self:scale_build() end}
 
   params:add{type="binary",name="mute",id=self.id.."mute",behavior="toggle",action=function(v)
+    -- a playing clip goes silent but keeps its place in the loop (other notes just stop coming)
+    if self.clip_on then
+      engine.track_set(self.id,"mute",v)
+    end
   end}
   params:add_number(self.id.."mute_group","mute group",1,10,self.id)
 
@@ -271,7 +288,7 @@ function track:init()
         pan=V("pan"),
         duration=d.duration_scaled,
         rate=clock.get_tempo()/V("bpm")*V("rate"),
-        watch=(shown_sample==smp) and 1 or 0,
+        watch=smp:watch_id(),
         retrig=(util.clamp((mods.x or 1)-1,0,30) or 0)+params:get(self.id.."retrig_add")*params:get(self.id.."activate_dnr"),
         pitch=self:pitch(),
         gate=V("gate")/100,
@@ -303,9 +320,17 @@ function track:init()
         pitch=d.note_to_emit-V("source_note")+self:pitch(),
         duration=duration,
         retrig=util.clamp((mods.x or 1)-1,0,30) or 0,
-        watch=(shown_sample==smp) and 1 or 0,
+        watch=smp:watch_id(),
         gate=V("gate")/100,
       }
+    end,
+  }
+  -- clip: the loop starts when its slot launches (track:clip_launch). Any note restarts it from the
+  -- loop's start, with that note's shortcodes (v for its volume).
+  self.play_fn[TYPE_CLIP]={
+    note_on=function(d,mods)
+      self.clip_pending=false -- a note on the slot's first pulse is the start
+      self:clip_start(mods.v or 0)
     end,
   }
   -- mx.samples
@@ -502,6 +527,9 @@ function track:init()
   self.play_fn[TYPE_CROW]={
     last_note=0,
     note_off=function(d,mods)
+      if V("crow_type")==CROW_JF then
+        do return end -- Just Friends plays its own envelope
+      end
       local note=d.note_to_emit+self:pitch()
       if self.play_fn[TYPE_CROW].last_note~=note then
         do return end
@@ -515,6 +543,10 @@ function track:init()
       end
     end,
     note_on=function(d,mods)
+      if V("crow_type")==CROW_JF then
+        self:jf_note(d,mods)
+        do return end
+      end
       local gate_mode=V("crow_gate")
       local i=(V("crow_type")-1)*2+1
       local level=util.linlin(-48,12,0,10,self:db()+(mods.v or 0))
@@ -548,16 +580,6 @@ function track:init()
     end,
   }
 
-  -- jf
-  self.play_fn[TYPE_JF]={
-    note_on=function(d,mods)
-      local level=util.linlin(-48,12,0,10,self:db()+(mods.v or 0))
-      local note=(d.note_to_emit+self:pitch()-48)
-      if level>0 then
-        crow.ii.jf.play_note(note/12,level)
-      end
-    end,
-  }
 
 
   -- midi device
@@ -898,21 +920,28 @@ function track:pattern_start(ptn)
     self:apply_tempo(ptn)
   end
   local n=ptn.instrument or 0
-  if n<1 then
-    -- no instrument: keep whatever the track has loaded
-    return
+  if n>=1 then
+    -- (no instrument: keep whatever the track has loaded)
+    local inst=get_instrument(n)
+    if n~=self.loaded_inst or inst.type~=self.v_type then
+      self:release_notes()
+      self.knob_touched={false,false,false,false}
+      self.loaded_inst=n
+    end
+    self:apply_instrument(inst)
+    if self.pc_row~=self.CurrentPtn then
+      self.pc_row=self.CurrentPtn
+      if inst.type==TYPE_MIDI then
+        self:send_program(ptn)
+      end
+    end
   end
-  local inst=get_instrument(n)
-  if n~=self.loaded_inst or inst.type~=self.v_type then
-    self:release_notes()
-    self.knob_touched={false,false,false,false}
-    self.loaded_inst=n
-  end
-  self:apply_instrument(inst)
-  if self.pc_row~=self.CurrentPtn then
-    self.pc_row=self.CurrentPtn
-    if inst.type==TYPE_MIDI then
-      self:send_program(ptn)
+  -- a clip starts (or restarts) when its slot is launched or reached from another slot; a slot
+  -- that plays again (its pattern loops, follow "again") lets it loop on
+  if self.clip_row~=self.CurrentPtn then
+    self.clip_row=self.CurrentPtn
+    if self.v_type==TYPE_CLIP then
+      self.clip_pending=true
     end
   end
 end
@@ -940,15 +969,12 @@ end
 
 -- rebuild track.v: schema defaults for the type, the instrument's values on top, then moved knobs
 function track:apply_instrument(inst)
-  local old_type=self.v_type
   local old_reverb=self.v.send_reverb
   local old_flanger=self.v.send_flanger
   self.v=instrument_.full_values(inst)
   self.v_type=inst.type
-  if self.v_type~=old_type then
-    if self.v_type==TYPE_JF then
-      crow.ii.jf.mode(1)
-    end
+  if not self:jf() then
+    self.jf_on=false -- synth mode is set again when Just Friends is next played
   end
   for k=1,KNOB_COUNT do
     if self.knob_touched[k] then
@@ -1066,6 +1092,10 @@ function track:lfo_tempo_changed()
   if self.lfo_slot_of.rate~=nil then
     self:push_args("rate")
   end
+  -- a clip's speed: song tempo / its bpm
+  if self.v_type==TYPE_CLIP then
+    self:push_args("bpm")
+  end
 end
 
 -- release every note the old instrument is still holding
@@ -1088,9 +1118,63 @@ function track:release_notes()
     end
   end
   self.midi_notes={}
-  if self.v_type==TYPE_CROW then
+  if self.v_type==TYPE_CROW and not self:jf() then
     local i=(self:val("crow_type")-1)*2+1
     crow.output[i+1].volts=0
+  end
+  self:clip_stop()
+end
+
+-- crow with "jf" outputs: notes go to Just Friends over ii
+function track:jf()
+  return self.v_type==TYPE_CROW and self:val("crow_type")==CROW_JF
+end
+
+function track:jf_note(d,mods)
+  if not self.jf_on then
+    self.jf_on=true
+    crow.ii.jf.mode(1) -- synth mode, so play_note sounds a voice
+  end
+  local level=util.linlin(-48,12,0,10,self:db()+(mods.v or 0))
+  local note=(d.note_to_emit+self:pitch()-48)
+  if level>0 then
+    crow.ii.jf.play_note(note/12,level)
+  end
+end
+
+-- clip ---------------------------------------------------------------------
+
+-- start the clip's loop from its start (a restart when it's playing: the old one fades out in
+-- 20 ms). db: the note's volume offset (v). Nothing without a loaded sample.
+function track:clip_start(db)
+  local smp=self:sample()
+  if self.v_type~=TYPE_CLIP or smp==nil or not smp.loaded or not smp.is_clip then
+    return
+  end
+  local s,e=smp:clip_loop()
+  local V=function(field) return self:val(field) end
+  self.clip_on=true
+  engine.clip_on(self.id,self.id,smp.path,db or 0,clock.get_tempo()/V("bpm"),s,e,0,
+    V("attack")/1000,V("release")/1000,hz(V("filter")),V("decimate"),V("pan"),
+    V("compressible"),V("compressing"),V("send_reverb"),V("send_delay"),V("send_flanger"),
+    self:vol(),params:get(self.id.."mute"),self.locked,smp.id or 0)
+end
+
+-- the clip fades out over its release
+function track:clip_stop()
+  self.clip_pending=false
+  if self.clip_on then
+    self.clip_on=false
+    engine.clip_off(self.id)
+  end
+end
+
+-- called on each pulse after the notes: the clip starts on the first pulse of a newly launched slot,
+-- unless a note there just started it
+function track:clip_launch()
+  if self.clip_pending then
+    self.clip_pending=false
+    self:clip_start(0)
   end
 end
 
@@ -1198,7 +1282,7 @@ function track:description()
   local t=self.v_type
   if t==TYPE_MXSYNTHS then
     s=s..string.format(" (%s)",schema.mx_synths[self:val("mx_synths")] or "?")
-  elseif t==TYPE_DRUM or t==TYPE_MELODIC then
+  elseif t==TYPE_DRUM or t==TYPE_MELODIC or t==TYPE_CLIP then
     local smp=inst~=nil and inst.sample_obj or nil
     local fname=(smp~=nil and smp.loaded and smp.filename) or "not loaded"
     if #fname>12 then
@@ -1210,7 +1294,7 @@ function track:description()
   elseif t==TYPE_MIDI then
     s=s..string.format(" (%s:%d)",(midi_device_list or {})[self:val("midi_dev")] or "none",self:val("midi_ch"))
   elseif t==TYPE_CROW then
-    s=s..string.format(" (%s)",self:val("crow_type")==1 and "1+2" or "3+4")
+    s=s..string.format(" (%s)",schema.fields.crow_type.options[self:val("crow_type")] or "?")
   elseif t==TYPE_TROM then
     s=s..string.format(" (mode %s)",(schema.fields.trom_mode.options[self:val("trom_mode")] or "?"):sub(1,1))
   end
@@ -1318,6 +1402,7 @@ function track:launch_queued()
   local row=self.queuedRow
   self.pc_row=nil
   self.tempo_row=nil
+  self.clip_row=nil -- launching a slot restarts its clip, even the slot already playing
   if slot_filled(self.id,row) then
     self.CurrentPtn=row
     self.PtnStart=row
@@ -1436,6 +1521,9 @@ function track:emit()
     self:launch_queued()
   end
   if params:get("play")==0 or self.CurrentPtn==nil or patterns[track_patterns[self.id][self.CurrentPtn]]==nil then --if we're playing but no pattern is queued. Or if we're not playing.
+    -- the transport stopped or the track did: its clip fades out, and starts again with the next start
+    self:clip_stop()
+    self.clip_row=nil
     self.PlayIndex=0
     if params:get("play")==0 then
       self.pc_row=nil -- transport stopped: send again when it starts
@@ -1505,6 +1593,7 @@ function track:emit()
       t=(br.ptn.track~=nil and br.ptn.tli~=nil and at<=br.ptn.tli.pulses) and br.ptn.track[at] or nil
     end
     if t==nil then
+      self:clip_launch()
       do return end
     end
     local wait=swing_delay(at)
@@ -1515,6 +1604,7 @@ function track:emit()
     else
       self:play_step(t,from)
     end
+    self:clip_launch()
   end
 end
 
@@ -1597,9 +1687,7 @@ function track:play_step(t,ptn)
           print("track "..self.id..": note: "..tostring(err))
         end
       end
-      -- for the Project screen's note column: drum and oilcan as numbers, the rest as note names
-      self.note_shown=(self.v_type==TYPE_DRUM or self.v_type==TYPE_OILCAN) and tostring(note_to_emit) or string.lower(musicutil.note_num_to_name(note_to_emit))
-      self.note_shown_time=util.time()
+      self.trig_time=util.time() -- the Project screen lights a pixel under the track number
       self.lfo_note_beat=clock.get_beats()
     end
   end
@@ -1641,6 +1729,7 @@ function track:playPtn(y) --this queues a pattern. An empty slot queues a stop.
     self.PlayIndex=0 --reset playindex to 0
     self.pc_row=nil
     self.tempo_row=nil
+    self.clip_row=nil
     self.PtnStart=y
     self.CurrentPtn=y
     self.queuedRow=nil

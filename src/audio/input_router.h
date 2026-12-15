@@ -12,6 +12,10 @@
 //
 // Anything else plugged into crone's inputs (norns plugs the default input in when it
 // starts) is taken out.
+//
+// While a DAW plays Zyxdrasil (the DAW bridge's ports are there, src/bridge/daw_bridge.c)
+// norns' input hears the DAW instead, and norns' outputs play into the DAW instead of what
+// they played into (the speakers); that comes back when the DAW stops.
 
 #pragma once
 

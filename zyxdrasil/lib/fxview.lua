@@ -1,5 +1,6 @@
 -- the FX screen: CTRL+K on the Project screen; CTRL+K again goes back to the project.
--- The MASTER FX screen (lib/masterfx.lua) is this one with its own rows, title and help.
+-- The MASTER FX screen (lib/masterfx.lua) and the AUDIO IN / AUDIO OUT screens (lib/audiopages.lua) are
+-- this one with their own rows, title and help.
 -- Edits the shared reverb, the tape delay and the flanger. The rows are params (PARAMETERS > ZYXVERB,
 -- AUDIO OUT and FLANGER), so they're saved with the project like before.
 --   UP/DOWN, E2          select a row (PAGE UP/DOWN: PAGE_ROWS at a time)
@@ -33,7 +34,10 @@ local function delay_time(v)
   return string.format("%.2f s  %s beat%s",v,short(b),math.abs(b-1)<0.005 and "" or "s")
 end
 
--- headings are drawn but never selected. id: the param; fmt: how its value reads (else the param's own text)
+-- headings are drawn but never selected. id: the param; fmt: how its value reads (else the param's own text).
+-- A row can also bring its own change(d) and reset() (AUDIO IN / OUT levels in dB, as on the Mixer).
+-- A screen whose rows depend on a setting gives build(): it makes the rows again before each use,
+-- and the selection stays on the row with the same id, or else the same key.
 local ROWS={
   {heading="reverb"},
   {id="decay",label="decay",fmt=function(v) return string.format("%.1f s",v) end},
@@ -46,7 +50,7 @@ local ROWS={
   {id="input_diffusion_2",label="diffusion 2",fmt=pct},
   {id="tail_density",label="tail density",fmt=pct},
   {id="modulator_frequency",label="mod rate",fmt=function(v) return string.format("%.2f Hz",v) end},
-  {id="modulator_depth",label="mod depth",fmt=function(v) return string.format("%.2f",v) end},
+  {id="modulator_depth",label="mod depth",fmt=function(v) return string.format("%.2f ms",v) end},
   {id="input_amount",label="input level",fmt=pct},
   {id="compressible",label="ducked by sidechain"},
   {heading="delay"},
@@ -79,6 +83,38 @@ function fxview:init()
 end
 
 function fxview:open()
+  self:rebuild()
+  self:select_row(0)
+end
+
+-- rows made from a setting (build): make them again, keeping the selected row where it still is
+function fxview:rebuild()
+  if self.build==nil then
+    return
+  end
+  local old=self.ROWS~=nil and self.ROWS[self.row] or nil
+  self.ROWS=self.build()
+  if old==nil then
+    return
+  end
+  local found=nil
+  for i,r in ipairs(self.ROWS) do
+    if r.heading==nil and r.id==old.id then
+      found=i
+      break
+    end
+  end
+  if found==nil and old.key~=nil then
+    for i,r in ipairs(self.ROWS) do
+      if r.heading==nil and r.key==old.key then
+        found=i
+        break
+      end
+    end
+  end
+  if found~=nil then
+    self.row=found
+  end
   self:select_row(0)
 end
 
@@ -116,11 +152,19 @@ function fxview:change(r,d)
   if r==nil or r.heading~=nil then
     return
   end
+  if r.change~=nil then
+    r.change(d)
+    return
+  end
   params:delta(r.id,d)
 end
 
 function fxview:reset(r)
   if r==nil or r.heading~=nil then
+    return
+  end
+  if r.reset~=nil then
+    r.reset()
     return
   end
   local p=params:lookup_param(r.id)
@@ -135,6 +179,7 @@ function fxview:keyboard(k,v)
   if v==0 then
     return
   end
+  self:rebuild()
   local r=self.ROWS[self.row]
   if self.keys~=nil and r~=nil and r.heading==nil and self.keys(r,k,v) then
     return -- a key of this screen's own (MASTER FX: cutoff jumps)
@@ -161,6 +206,7 @@ function fxview:keyboard(k,v)
 end
 
 function fxview:enc(k,d)
+  self:rebuild()
   if k==2 then
     self:select_row(d>0 and 1 or -1)
   elseif k==3 then
@@ -214,6 +260,7 @@ function fxview:redraw()
   screen.move(1,6)
   screen.text(self.TITLE)
   screen.move(127,6)
+  self:rebuild()
   self.row=util.clamp(self.row,1,#self.ROWS)
   local sec=self:section(self.row)
   if RUNS[sec]~=nil then

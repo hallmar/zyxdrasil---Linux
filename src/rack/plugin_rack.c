@@ -45,6 +45,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
+#include "norns_midi.h"
 #include "rack_host.h"
 #include "rack_proto.h"
 
@@ -107,46 +108,11 @@ static int ring_pop(rack_midi_t *out, int max) {
     return n;
 }
 
-// norns' virtual MIDI device: client "Zyxdrasil", port "Zyxdrasil MIDI"
-static bool find_norns_port(snd_seq_t *seq, int *client, int *port) {
-    snd_seq_client_info_t *ci;
-    snd_seq_port_info_t *pi;
-    snd_seq_client_info_alloca(&ci);
-    snd_seq_port_info_alloca(&pi);
-    snd_seq_client_info_set_client(ci, -1);
-    while (snd_seq_query_next_client(seq, ci) >= 0) {
-        if (strcmp(snd_seq_client_info_get_name(ci), "Zyxdrasil") != 0) {
-            continue;
-        }
-        int c = snd_seq_client_info_get_client(ci);
-        snd_seq_port_info_set_client(pi, c);
-        snd_seq_port_info_set_port(pi, -1);
-        while (snd_seq_query_next_port(seq, pi) >= 0) {
-            if (strcmp(snd_seq_port_info_get_name(pi), "Zyxdrasil MIDI") == 0) {
-                *client = c;
-                *port = snd_seq_port_info_get_port(pi);
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
+// what Zyxdrasil sends to "virtual" (src/shared/norns_midi.h), linked again whenever norns
+// comes back
 static void keep_linked(snd_seq_t *seq, int my_port) {
     int c, p;
-    if (!find_norns_port(seq, &c, &p)) {
-        return;
-    }
-    snd_seq_port_subscribe_t *sub;
-    snd_seq_port_subscribe_alloca(&sub);
-    snd_seq_addr_t sender = {(unsigned char)c, (unsigned char)p};
-    snd_seq_addr_t dest = {(unsigned char)snd_seq_client_id(seq), (unsigned char)my_port};
-    snd_seq_port_subscribe_set_sender(sub, &sender);
-    snd_seq_port_subscribe_set_dest(sub, &dest);
-    if (snd_seq_get_port_subscription(seq, sub) == 0) {
-        return;
-    }
-    if (snd_seq_connect_from(seq, my_port, c, p) == 0) {
+    if (norns_midi_link(seq, my_port, true, &c, &p)) {
         fprintf(stderr, RACK ": MIDI from Zyxdrasil (sequencer %d:%d)\n", c, p);
     }
 }

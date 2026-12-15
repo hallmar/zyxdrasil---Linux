@@ -224,7 +224,9 @@ Engine_zyxdrasil : CroneEngine {
 
 
         bufs.put("tape",Buffer.alloc(context.server, context.server.sampleRate * 18.0, 2));
-        oscs.put("position",OSCFunc({ |msg| NetAddr("127.0.0.1", 10111).sendMsg("progress",msg[3],msg[3]); }, '/position'));
+        // a sample voice's play position (seconds) and the instrument it plays (its watch arg): the
+        // sample screen draws the playhead of its own instrument only
+        oscs.put("position",OSCFunc({ |msg| NetAddr("127.0.0.1", 10111).sendMsg("progress",msg[3],msg[4]); }, '/position'));
         oscs.put("audition",OSCFunc({ |msg| NetAddr("127.0.0.1", 10111).sendMsg("audition",msg[3],msg[3]); }, '/audition'));
         oscs.put("amplitude",OSCFunc({ |msg| NetAddr("127.0.0.1", 10111).sendMsg("amplitude",
                 msg[3],msg[4],
@@ -1412,7 +1414,7 @@ Engine_zyxdrasil : CroneEngine {
             snd=Pan2.ar(snd[0],1.neg+(2*pan))+Pan2.ar(snd[1],1+(2*pan));
             snd=Balance2.ar(snd[0],snd[1],pan);
 
-            SendReply.kr(Impulse.kr(10)*watch,'/position',[pos / BufFrames.ir(buf) * BufDur.ir(buf)]);
+            SendReply.kr(Impulse.kr(10)*(watch>0),'/position',[pos / BufFrames.ir(buf) * BufDur.ir(buf),watch]);
 
             snd = snd * EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing: 20 ms fade
             snd = snd * Lag.kr(\vol.kr(1),0.02); // live track volume
@@ -1546,136 +1548,92 @@ Engine_zyxdrasil : CroneEngine {
             Out.ar(out,snd*env*Lag.kr(level,0.05));
         }).send(context.server);
 
-		// modified version of @khoin's implementation of dattorros reverb (thank you!)
-		// https://github.com/khoin/dx463-final/blob/b863d1982d34823f8f39df9b92e3ea948c8243c0/sdefs.sc#L150
-		// decay: reverb time in seconds (to -60 dB). predelay: ms. cutoffs and damping: Hz.
-		// input_amount, input_diffusion_1/2, tail_density: %. modulator_depth: 0-10.
+        // FVerb, the reverb zxcvbn had: Jean Pierre Cimalando's stereo take on Dattorro's plate
+        // (https://github.com/jpcima/fverb, BSD-2-Clause), written out here in SuperCollider UGens
+        // from its Faust source (fverb.dsp), so there is no plugin to compile. With the modulation
+        // off it matches the compiled Fverb UGen sample for sample; with it on, the delay moves by
+        // cubic interpolation instead of Faust's crossfade (the same decay, slightly brighter).
+        // No clicks when a setting changes: every one glides (50 ms; predelay 100 ms, through an
+        // interpolating delay), and the modulated allpasses run their delay and gain at control
+        // rate, so SC ramps both together through each block instead of stepping the gain.
+        // Before it, as in zxcvbn: 30 ms of delay and the shimmer (1, 2 and 3 octaves up).
+        // decay arrives in seconds and becomes FVerb's percent as zxcvbn did it: 100*exp(-1.1/s).
+        // mod depth is in ms (FVerb's unit), predelay in ms.
         SynthDef("reverb1", {
-            arg shimmer=1,predelay=20,input_amount=100,input_lowpass_cutoff=10000,
+            arg shimmer=0.15,predelay=0,input_amount=100,input_lowpass_cutoff=10000,
             input_highpass_cutoff=100,input_diffusion_1=75,input_diffusion_2=62.5,
-            tail_density=70,decay=4,damping=5500,modulator_frequency=1,modulator_depth=0.1;
-            // signals
-
-            var snd,snd2;
-            var wetL = Silent.ar;
-            var wetR = Silent.ar;
-            var preTank, tank, wet;
-
-            // // sample rate used by dattorro
-            var dSR = 29761;
-
-            // max excursion (samples) dattoro used 16@29khz
-            var exMax = 24;
-
-            // exp decay rate
-            var gFacT60 = { |delay, gFac|
-                gFac.sign * (-3 * delay / log10(gFac.abs));
+            tail_density=70,decay=4,damping=5500,modulator_frequency=1,modulator_depth=1.2;
+            var sr = SampleRate.ir;
+            var bs = (SampleRate.ir * ControlDur.ir).round; // the block size: LocalIn is this late
+            var t = { |x| x / 29761 };                   // FVerb's reference samples (29761 Hz) to seconds
+            var n = { |s| (s * sr).floor };              // whole samples, as Faust's int(SR*t)
+            var secs = { |k| (k + 0.5) / sr };           // a delay time DelayN / AllpassN read as k samples
+            var gT60 = { |d, g| g.sign * (-3 * d / log10(g.abs)) }; // SC's decay time for allpass gain g
+            // Faust's fi.allpass_comb(N, aN), (aN + z^-N) / (1 + aN z^-N): SC's allpass with gain -aN
+            var ap = { |sig, s, aN| var d = secs.(n.(s)); AllpassN.ar(sig, s + 0.002, d, gT60.(d, aN.neg)) };
+            var fixed = { |sig, s, less=0| DelayN.ar(sig, s + 0.002, secs.(n.(s) - less)) };
+            var lpCoef = { |f| exp(-2pi * f / sr) };
+            var lpf = { |sig, f| OnePole.ar(sig, lpCoef.(f)) };
+            var hpf = { |sig, f| var p = lpCoef.(f); FOS.ar(sig, 0.5 * (1 + p), -0.5 * (1 + p), p) };
+            // the tank's modulated allpasses: whole samples at rest, the LFO moves them by up to modt.
+            // delay and decay time both control rate: AllpassC ramps the delay and the gain together
+            // through the block (an audio-rate delay would step the gain at each block instead)
+            var mod = { |sig, s, o, modt, g|
+                var d = (n.(s) / sr) + (o * modt);
+                AllpassC.ar(sig, s + 0.011, d, gT60.(d, g.neg))
             };
-
-            // OnePole coefficient for a lowpass at hz: closer to 1 is darker
-            var lpCoef = { |hz|
-                exp(-2pi * hz.clip(10, 20000) / SampleRate.ir);
-            };
-
-            // one half of the tank, in seconds: the signal passes decay twice per loop
-            var halfLoop = (672 + 4453 + 1800 + 3720 + 908 + 4217 + 2656 + 3163) / dSR / 2;
-
-            // values for pre-tank
-            var preTankT1 = 142/dSR;
-            var preTankT2 = 107/dSR;
-            var preTankT3 = 379/dSR;
-            var preTankT4 = 277/dSR;
-            var preTankD1 = (input_diffusion_1/100).clip(0.001, 0.95);
-            var preTankD2 = (input_diffusion_2/100).clip(0.001, 0.95);
-
-            // values for tank part
-            var tankAP1GFac = (tail_density/100).clip(0.001, 0.95).neg; // tail density
-            var tankAP1Time = 672;
-            var tankDel1    = 4453/dSR;
-            var tankAP2GFac;
-            var tankAP2Time = 1800/dSR;
-            var tankDel2    = 3720/dSR;
-            var wetLDel1    = 1990/dSR;
-            var wetRDel1    = 3300/dSR;
-            //DO NOT PUT snd = In.ar whatever here, won't work.
-            var tankAP3GFac = tankAP1GFac;
-            var tankAP3Time = 908;
-            var tankDel3    = 4217/dSR;
-            var tankAP4GFac;
-            var tankAP4Time = 2656/dSR;
-            var tankDel4    = 3163/dSR;
-            var wetLDel2    = 2700/dSR;
-            var wetRDel2    = 2100/dSR;
-            var wetRDel3    = 200/dSR;
+            var lag = 0.05; // every setting glides this long: steps from a key or a knob don't click
+            var snd, snd2, ing, id1, id2, dd1, dr, dd2, modt, osc, inL, inR, fb;
+            var a1, b1, c1, a2, b2, c2, outL, outR;
 
             snd = In.ar(\in.kr(0), 2);
             snd2 = DelayN.ar(snd, 0.03, 0.03);
-            snd2 = snd2 + PitchShift.ar(snd, 0.1, 4,0,1,0.5*shimmer/2);
+            shimmer = Lag.kr(shimmer, lag);
+            snd2 = snd2 + PitchShift.ar(snd, 0.13, 2,0,1,1*shimmer/2);
             snd2 = snd2 + PitchShift.ar(snd, 0.1, 4,0,1,0.5*shimmer/2);
             snd2 = snd2 + PitchShift.ar(snd, 0.1, 8,0,1,0.125*shimmer/2);
-            // map and clamp
-            damping = lpCoef.(damping.lag(0.1));
-            input_lowpass_cutoff = lpCoef.(input_lowpass_cutoff.lag(0.1));
-            decay = (0.001.log * halfLoop / decay.clip(0.1, 1000)).exp.clip(0, 0.999); // gain per half loop
-            tankAP2GFac = (decay + 0.15).clip(0.25, 0.5); // decay diffusion 2, as in the paper
-            tankAP4GFac = tankAP2GFac;
-            predelay = (predelay/1000).clip(0, 1);
-            input_amount = (input_amount/100).clip(0, 1);
-            modulator_depth = modulator_depth.linlin(0,10,0,1);
-            /// preTank
-            // sum/preDelay/bandwidth
-            preTank = (snd2[0] + snd2[1]) * input_amount;
-            preTank = DelayN.ar(preTank, 1, predelay);
-            preTank = OnePole.ar(preTank, input_lowpass_cutoff);
-            preTank = HPF.ar(preTank, input_highpass_cutoff.lag(0.1).clip(10, 5000));
-            // diffusion
-            preTank = AllpassN.ar(preTank, preTankT1, preTankT1, gFacT60.value(preTankT1, preTankD1));
-            preTank = AllpassN.ar(preTank, preTankT2, preTankT2, gFacT60.value(preTankT2, preTankD1));
-            preTank = AllpassN.ar(preTank, preTankT3, preTankT3, gFacT60.value(preTankT3, preTankD2));
-            preTank = AllpassN.ar(preTank, preTankT4, preTankT4, gFacT60.value(preTankT4, preTankD2));
 
-            //// reverb tank
-            // first branch
-            tank  = AllpassC.ar(preTank + LocalIn.ar(1),
-                maxdelaytime: (tankAP1Time + exMax) / dSR,
-                delaytime: (tankAP1Time/dSR) + ((exMax/dSR) * SinOsc.ar(modulator_frequency, 0, modulator_depth)),
-                decaytime: gFacT60.value(tankAP1Time/dSR, tankAP1GFac)
-            );
-            wetL = -0.6 * DelayN.ar(tank, wetLDel1, wetLDel1) + wetL;
-            wetR = 0.6 * tank + wetR;
-            wetR = 0.6 * DelayN.ar(tank, wetRDel1, wetRDel1) + wetR;
-            tank = DelayN.ar(tank, tankDel1, tankDel1);
-            tank = OnePole.ar(tank, damping) * decay;
-            wetL = -0.6 * tank + wetL;
-            tank = AllpassN.ar(tank, tankAP2Time, tankAP2Time, gFacT60.value(tankAP2Time, tankAP2GFac));
-            wetR = -0.6 * tank + wetR;
-            tank = DelayN.ar(tank, tankDel2, tankDel2);
-            wetR = 0.6 * tank + wetR;
+            ing = Lag.kr(input_amount.clip(0, 100) * 0.01, lag);
+            id1 = Lag.kr(input_diffusion_1.clip(0, 100) * 0.01, lag);
+            id2 = Lag.kr(input_diffusion_2.clip(0, 100) * 0.01, lag);
+            dd1 = Lag.kr(tail_density.clip(0, 100) * 0.01, lag);
+            dr = Lag.kr((exp(-1.1 / decay.max(0.01))).clip(0, 1), lag);
+            dd2 = (dr + 0.15).clip(0.25, 0.5);
+            modt = Lag.kr(modulator_depth.clip(0, 10) * 1e-3, lag);
+            input_lowpass_cutoff = Lag.kr(input_lowpass_cutoff.clip(1, 20000), lag);
+            input_highpass_cutoff = Lag.kr(input_highpass_cutoff.clip(1, 20000), lag);
+            damping = Lag.kr(damping.clip(10, 20000), lag);
+            predelay = Lag.kr(predelay.clip(0, 1000) * 1e-3, 0.1); // glides: a jump would click
 
-            // second branch
-            tank = AllpassC.ar(tank + preTank,
-                maxdelaytime: (tankAP3Time + exMax)/dSR,
-                delaytime: (tankAP3Time/dSR) + ((exMax/dSR) * SinOsc.ar(modulator_frequency * 0.8, pi/2, modulator_depth)),
-                decaytime: gFacT60.value(tankAP3Time/dSR, tankAP3GFac)
-            );
-            wetR = -0.6 * DelayN.ar(tank, wetRDel2, wetRDel2) + wetR;
-            wetL = 0.6 * DelayN.ar(tank, wetLDel2, wetLDel2) + wetL;
-            wetL = 0.6 * tank + wetL;
-            tank = DelayC.ar(tank, tankDel3, tankDel3);
-            tank = OnePole.ar(tank, damping) * decay;
-            tank = AllpassN.ar(tank, tankAP4Time, tankAP4Time, gFacT60.value(tankAP4Time, tankAP4GFac));
-            wetL = -0.6 * tank + wetL;
-            wetR = -0.6 * DelayN.ar(tank, wetRDel3, wetRDel3) + wetR;
-            tank = DelayN.ar(tank, tankDel4, tankDel4);
-            wetL = 0.6 * tank + wetL;
-            tank = (tank * 0.25).softclip * 4; // a safety only: clean below 2
-            LocalOut.ar(tank);
-            //// end of tank
-            wet = [wetL, wetR];
-            wet = HPF.ar(wet, 60);
-            snd = LeakDC.ar(wet);
-            Out.ar(\out.kr(0),\compressible.kr(0)*snd);
-            Out.ar(\outnsc.kr(0),(1-\compressible.kr(0))*snd);
+            // before the tank: predelay, tone, four allpasses (left and right slightly apart)
+            inL = DelayC.ar(snd2[0] * ing, 1.01, predelay);
+            inR = DelayC.ar(snd2[1] * ing, 1.01, predelay);
+            inL = hpf.(lpf.(inL, input_lowpass_cutoff), input_highpass_cutoff);
+            inR = hpf.(lpf.(inR, input_lowpass_cutoff), input_highpass_cutoff);
+            inL = ap.(ap.(ap.(ap.(inL, 1.03 * t.(142), id1), 0.97 * t.(107), id1), 0.97 * t.(379), id2), 1.03 * t.(277), id2);
+            inR = ap.(ap.(ap.(ap.(inR, 0.97 * t.(142), id1), 1.03 * t.(107), id1), 1.03 * t.(379), id2), 0.97 * t.(277), id2);
+
+            // the tank: two branches, each feeding the other. LocalIn is one block late: the feedback
+            // delays are that much shorter, less the one sample Faust's letrec puts in each crossing
+            fb = LocalIn.ar(2);
+            osc = SinOsc.kr(modulator_frequency.clip(0.01, 4), [0, 0.5pi]);
+            a1 = mod.(inL + (fixed.(fb[1], t.(3720), bs - 1) * dr), t.(762), osc[0], modt, dd1.neg);
+            b1 = lpf.(fixed.(a1, t.(4453)), damping);
+            c1 = ap.(b1 * dr, t.(1800), dd2.neg);
+            a2 = mod.(inR + (fixed.(fb[0], t.(3163), bs - 1) * dr), t.(908), osc[1], modt, dd1.neg);
+            b2 = lpf.(fixed.(a2, t.(4217)), damping);
+            c2 = ap.(b2 * dr, t.(2656), dd2.neg);
+            LocalOut.ar([c1, c2]);
+
+            // the output: seven taps a side
+            outL = 0.6 * (fixed.(a2, t.(266)) + fixed.(a2, t.(2974)) - fixed.(b2, t.(1913)) + fixed.(c2, t.(1996))
+                - fixed.(a1, t.(1990)) - fixed.(b1, t.(187)) - fixed.(c1, t.(1066)));
+            outR = 0.6 * (fixed.(a1, t.(353)) + fixed.(a1, t.(3627)) - fixed.(b1, t.(1228)) + fixed.(c1, t.(2673))
+                - fixed.(a2, t.(2111)) - fixed.(b2, t.(335)) - fixed.(c2, t.(121)));
+
+            snd = LeakDC.ar([outL, outR]);
+            Out.ar(\out.kr(0),\compressible.kr(0,0.05)*snd);
+            Out.ar(\outnsc.kr(0),(1-\compressible.kr(0,0.05))*snd);
         }).send(context.server);
 
         (1..2).do({arg ch;
@@ -1692,7 +1650,7 @@ Engine_zyxdrasil : CroneEngine {
                 end: BufFrames.ir(buf),
             ) + (pos / BufDur.ir(buf) * BufFrames.ir(buf))).wrap(0,BufFrames.ir(buf));
             pan=Lag.kr(pan,0.05);drive=Lag.kr(drive,0.05);compression=Lag.kr(compression,0.05); // live values glide
-            SendReply.kr(Impulse.kr(10)*send_pos,'/position',[snd_pos / BufFrames.ir(buf) * BufDur.ir(buf)]);
+            SendReply.kr(Impulse.kr(10)*(send_pos>0),'/position',[snd_pos / BufFrames.ir(buf) * BufDur.ir(buf),send_pos]);
             snd = BufRd.ar(ch,buf,snd_pos,interpolation:4);
             snd = snd * Env.asr(attack, 1, release).ar(Done.freeSelf, gate * ToggleFF.kr(1-TDelay.kr(DC.kr(1),duration)) );
             snd=Pan2.ar(snd,0.0);
@@ -1739,7 +1697,7 @@ Engine_zyxdrasil : CroneEngine {
                 end: BufFrames.ir(buf),
             ) + (pos / BufDur.ir(buf) * BufFrames.ir(buf))).wrap(0,BufFrames.ir(buf));
             pan=Lag.kr(pan,0.05);drive=Lag.kr(drive,0.05);compression=Lag.kr(compression,0.05); // live values glide
-            SendReply.kr(Impulse.kr(10)*send_pos,'/position',[snd_pos / BufFrames.ir(buf) * BufDur.ir(buf)]);
+            SendReply.kr(Impulse.kr(10)*(send_pos>0),'/position',[snd_pos / BufFrames.ir(buf) * BufDur.ir(buf),send_pos]);
             snd = WarpZ.ar(ch,buf,snd_pos/BufFrames.ir(buf),windowSize:0.25,overlaps:8,interp:4);
             snd = snd * Env.asr(attack, 1, release).ar(Done.freeSelf, gate * ToggleFF.kr(1-TDelay.kr(DC.kr(1),duration)) );
             snd=Pan2.ar(snd,0.0);
@@ -1763,6 +1721,44 @@ Engine_zyxdrasil : CroneEngine {
             snd = RLPF.ar(snd,Lag.kr(filter),0.707) * amp;
 
             snd = snd * EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing: 20 ms fade
+            snd = snd * Lag.kr(\vol.kr(1),0.02); // live track volume
+            Out.ar(\outtrack.kr(0),snd/10);Out.ar(\out.kr(0),\compressible.kr(0,0.05)*(1-\sendreverb.kr(0,0.05))*snd);
+            Out.ar(\outsc.kr(0),\compressing.kr(0,0.05)*snd);
+            Out.ar(\outnsc.kr(0),(1-\compressible.kr(0,0.05))*(1-\sendreverb.kr(0,0.05))*snd);
+            Out.ar(\outreverb.kr(0),\sendreverb.kr(0,0.05)*snd);Out.ar(\outflanger.kr(0),\sendflanger.kr(0,0.05)*snd);Out.ar(\outdelay.kr(0),\senddelay.kr(0,0.05)*snd);
+        }).send(context.server);
+        });
+
+        // clip: loops loopstart..loopend (seconds) until released, from offset seconds into the loop.
+        // The loop point crossfades over 10 ms (equal power): in the last 10 ms before the end, a
+        // second head reads the 10 ms just before the start, so the wrap lands on it without a click.
+        // rate: song tempo / the sample's bpm. loopstart and loopend can move while it plays.
+        (1..2).do({arg ch;
+        SynthDef("clip"++ch,{
+            arg amp=1, buf=0, rate=1, loopstart=0, loopend=1, offset=0, pan=0, filter=18000,
+                attack=0.005, release=0.2, gate=1, mute=0, watch=0;
+            var snd, ph, u, len, xf, ls, le;
+            var sr=BufSampleRate.ir(buf);
+            var frames=BufFrames.ir(buf);
+            ls=(loopstart*sr).clip(0,frames-2);
+            le=(loopend*sr).clip(ls+2,frames);
+            len=le-ls;
+            xf=(0.01*sr).min(len/4);
+            // the read position in the loop, from 0 (see slice0 on why it's an offset and not a reset)
+            ph=(Phasor.ar(0,Lag.kr(rate,0.01)*BufRateScale.ir(buf),0,len)+(offset*sr)).wrap(0,len);
+            u=((ph-(len-xf))/xf).clip(0,1); // 0 until the crossfade, 1 at the loop end
+            snd=(BufRd.ar(ch,buf,ls+ph,0,4)*cos(u*0.5pi))+(BufRd.ar(ch,buf,(ls+ph-len).max(0),0,4)*sin(u*0.5pi));
+            // the playhead for the sample screen: watch is the instrument number
+            SendReply.kr(Impulse.kr(10)*(watch>0),'/position',[A2K.kr(ls+ph)/sr,watch]);
+            snd = snd * Env.asr(attack, 1, release).ar(Done.freeSelf, gate);
+            snd = snd * (1-Lag.kr(mute,0.02)); // a muted track's clip keeps looping, silent
+            pan=Lag.kr(pan,0.05);
+            snd=Pan2.ar(snd,0.0);
+            snd=Pan2.ar(snd[0],1.neg+(2*pan))+Pan2.ar(snd[1],1+(2*pan));
+            snd=Balance2.ar(snd[0],snd[1],pan);
+            snd = SelectX.ar(\decimate.kr(0).lag(0.01), [snd, Latch.ar(snd, Impulse.ar(LFNoise2.kr(0.3).exprange(1000,16e3)))]);
+            snd = RLPF.ar(snd,Lag.kr(filter),0.707) * amp;
+            snd = snd * EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing, restart, stop all: 20 ms fade
             snd = snd * Lag.kr(\vol.kr(1),0.02); // live track volume
             Out.ar(\outtrack.kr(0),snd/10);Out.ar(\out.kr(0),\compressible.kr(0,0.05)*(1-\sendreverb.kr(0,0.05))*snd);
             Out.ar(\outsc.kr(0),\compressing.kr(0,0.05)*snd);
@@ -2193,6 +2189,90 @@ Engine_zyxdrasil : CroneEngine {
             });
         });
 
+
+        // clip (lib/track.lua track:clip_start): key is the track id, or "audition" for the sample
+        // screen's listen loop; track routes it (bus, LFOs, voice list). One loop per key: a new one
+        // replaces it, the old one fading out in 20 ms. A sample still loading starts when it's read.
+        this.addCommand("clip_on","sssfffffffffffffffffsf",{ arg msg;
+            var key=("clip"++msg[1].asString);
+            var track=msg[2].asString;
+            var filename=msg[3];
+            var db=msg[4], rate=msg[5], loopstart=msg[6], loopend=msg[7], offset=msg[8];
+            var attack=msg[9], release=msg[10], filter=msg[11], decimate=msg[12], pan=msg[13];
+            var compressible=msg[14], compressing=msg[15];
+            var sendReverb=msg[16], sendDelay=msg[17], sendFlanger=msg[18];
+            var vol=msg[19], mute=msg[20];
+            var locked=this.lockSet(msg[21]);
+            var watch=msg[22];
+            var start={ arg buf;
+                var syn;
+                var old=syns.at(key);
+                if (old.notNil,{
+                    old.set(\kill,1); // one just started may not be "running" yet: no isRunning check
+                });
+                this.lfoTrig(track);
+                syn=Synth.new("clip"++buf.numChannels, this.withLfo(track,[
+                    out: buses.at("busCompressible"),
+                    outsc: buses.at("busCompressing"),
+                    outnsc: buses.at("busNotCompressible"),
+                    outreverb: buses.at("busReverb"),outflanger: buses.at("busFlanger"),outdelay: buses.at("busDelay"),
+                    compressible: compressible,
+                    compressing: compressing,
+                    sendreverb: sendReverb,
+                    senddelay: sendDelay,
+                    sendflanger: sendFlanger,
+                    buf: buf,
+                    amp: db.dbamp,
+                    rate: rate,
+                    loopstart: loopstart,
+                    loopend: loopend,
+                    offset: offset,
+                    attack: attack,
+                    release: release,
+                    filter: filter,
+                    decimate: decimate,
+                    pan: pan,
+                    mute: mute,
+                    watch: watch,
+                    outtrack: buses.at("bus"++track),
+                    vol: vol,
+                ],locked), syns.at("reverb"), \addBefore);
+                NodeWatcher.register(syn);
+                syns.put(key,syn);
+                syn.onFree({
+                    if (syns.at(key)===syn,{
+                        syns.removeAt(key);
+                    });
+                });
+                this.addVoice(track,syn,locked);
+            };
+            if (bufs.at(filename).notNil,{
+                start.value(bufs.at(filename));
+            },{
+                Buffer.read(context.server,filename,action:{ arg buf;
+                    bufs.put(filename,buf);
+                    start.value(buf);
+                });
+            });
+        });
+
+        // the clip fades out over its release; a clip_on right after starts a new one beside it
+        this.addCommand("clip_off","s",{ arg msg;
+            var key=("clip"++msg[1].asString);
+            var syn=syns.at(key);
+            if (syn.notNil,{
+                syns.removeAt(key);
+                syn.set(\gate,0);
+            });
+        });
+
+        // the sample screen moved a clip's markers: the playing loop takes them now
+        this.addCommand("clip_loop","sff",{ arg msg;
+            var syn=syns.at("clip"++msg[1].asString);
+            if (syn.notNil,{
+                syn.set(\loopstart,msg[2],\loopend,msg[3]);
+            });
+        });
 
         this.addCommand("kick","ffffffffffffff",{arg msg;
             var basefreq=msg[1];
@@ -2735,6 +2815,21 @@ Engine_zyxdrasil : CroneEngine {
             Buffer.read(context.server, id, action: {arg buf;
                 this.dbg("loaded"+id);
                 bufs.put(id,buf);
+            });
+        });
+
+        // stop all (CTRL+SHIFT+ENTER): every sounding note of every track fades out over 20 ms
+        // (kill, as voice stealing does), long samples too, and the file picker's preview
+        this.addCommand("stop_all","", { arg msg;
+            voices.keysValuesDo({ arg id,list;
+                // freed voices leave the list (addVoice: onFree); one just started may not be
+                // "running" yet, so no isRunning check
+                list.copy.do({ arg syn; syn.set(\kill,1) });
+            });
+            if (syns.at("audition").notNil,{
+                if (syns.at("audition").isRunning,{
+                    syns.at("audition").set(\t_free,1);
+                });
             });
         });
 

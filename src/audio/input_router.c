@@ -19,6 +19,8 @@
 #define SETTLE_MS 60
 
 static const char *const CRONE_IN[2] = {"crone:input_1", "crone:input_2"};
+static const char *const CRONE_OUT[2] = {"crone:output_1", "crone:output_2"};
+static const char *const DAW_IN[2] = {"zyxdrasil-daw:in_1", "zyxdrasil-daw:in_2"};
 
 //// the client
 
@@ -78,7 +80,58 @@ static bool has_link(const link_t *links, int n, const char *from, int to) {
     return false;
 }
 
-// crone's inputs as the mode wants them
+// what norns' outputs played into before a DAW took them (`from`: the port they played
+// into, `to`: which output), given back when the DAW stops
+static link_t set_aside[MAX_LINKS];
+static int nset_aside;
+
+static void set_aside_once(const char *port, int output) {
+    for (int i = 0; i < nset_aside; i++) {
+        if (set_aside[i].to == output && strcmp(set_aside[i].from, port) == 0) {
+            return;
+        }
+    }
+    if (nset_aside < MAX_LINKS) {
+        snprintf(set_aside[nset_aside].from, sizeof set_aside[nset_aside].from, "%s", port);
+        set_aside[nset_aside].to = output;
+        nset_aside++;
+    }
+}
+
+// crone's outputs: into the DAW while one plays, else as they were
+static void outputs_right(jack_client_t *c, bool daw) {
+    if (!daw) {
+        for (int i = 0; i < nset_aside; i++) {
+            jack_connect(c, CRONE_OUT[set_aside[i].to], set_aside[i].from);
+        }
+        nset_aside = 0;
+        return;
+    }
+    for (int k = 0; k < 2; k++) {
+        jack_port_t *out = jack_port_by_name(c, CRONE_OUT[k]);
+        if (out == NULL) {
+            continue;
+        }
+        bool into_daw = false;
+        const char **to = jack_port_get_all_connections(c, out);
+        for (int i = 0; to != NULL && to[i] != NULL; i++) {
+            if (strcmp(to[i], DAW_IN[k]) == 0) {
+                into_daw = true;
+            } else {
+                set_aside_once(to[i], k);
+                jack_disconnect(c, CRONE_OUT[k], to[i]);
+            }
+        }
+        if (to != NULL) {
+            jack_free(to);
+        }
+        if (!into_daw) {
+            jack_connect(c, CRONE_OUT[k], DAW_IN[k]);
+        }
+    }
+}
+
+// crone's inputs as the mode wants them (and its outputs while a DAW plays)
 static void put_right(route_t mode) {
     jack_client_t *c = r.client;
     if (jack_port_by_name(c, CRONE_IN[0]) == NULL) {
@@ -88,6 +141,7 @@ static void put_right(route_t mode) {
     // what should be plugged in
     static link_t want[MAX_LINKS];
     int nwant = 0;
+    bool daw = false;
     const char **names = jack_get_ports(c, NULL, NULL, JackPortIsOutput);
     if (names != NULL) {
         static route_port_t ports[MAX_PORTS];
@@ -103,6 +157,7 @@ static void put_right(route_t mode) {
                 .audio = type != NULL && strcmp(type, JACK_DEFAULT_AUDIO_TYPE) == 0,
             };
         }
+        daw = route_daw_plays(ports, n);
         for (int i = 0; i < n; i++) {
             int to = route_targets(mode, ports, n, i);
             for (int k = 0; k < 2; k++) {
@@ -142,6 +197,7 @@ static void put_right(route_t mode) {
             jack_connect(c, want[i].from, CRONE_IN[want[i].to]);
         }
     }
+    outputs_right(c, daw);
 }
 
 // ms from now, as pthread_cond_timedwait counts (the realtime clock)

@@ -136,7 +136,6 @@ function Instrument.set_type(inst,t)
   end
   inst.by_type=inst.by_type or {}
   inst.by_type[inst.type]={values=copy(inst.values),knobs=copy(inst.knobs),lfos=copy(inst.lfos)}
-  local was_melodic=inst.type==TYPE_MELODIC
   inst.type=t
   local mem=inst.by_type[t]
   if mem~=nil then
@@ -147,8 +146,10 @@ function Instrument.set_type(inst,t)
     Instrument.take_type_defaults(inst,t)
   end
   inst.dirty=true
-  -- a drum <-> melodic change needs the sample loaded the other way
-  if inst.sample_obj~=nil and schema.types[t].sample and (t==TYPE_MELODIC)~=was_melodic and inst.sample~=nil and inst.sample.file~=nil then
+  -- a sample type other than the one the sample was loaded as (drum, melodic, clip) needs it loaded
+  -- the other way. Through a type without a sample and back, it stays as it was.
+  local smp=inst.sample_obj
+  if smp~=nil and smp.loaded and schema.types[t].sample and schema.sample_kind(t)~=smp:kind() and inst.sample~=nil and inst.sample.file~=nil then
     Instrument.load_sample(inst,inst.sample.file,nil,true)
   end
   for _,tr in ipairs(loaded_tracks(inst)) do
@@ -208,7 +209,10 @@ function Instrument.load_sample(inst,path,state,ask)
     inst.sample_obj.inst=inst
   end
   print(string.format("instrument %s: load sample %s",Instrument.hex(inst.id),path))
-  inst.sample_obj:load_sample(path,inst.type==TYPE_MELODIC,Instrument.value(inst,"slices") or 16,ask and (state==nil or state=="{}"))
+  -- a saved state with cursors (a project, a PSET) restores them: no onset detection for them
+  local saved=state~=nil and state~="{}" and json.decode(state) or nil
+  local restoring=type(saved)=="table" and saved.cursors~=nil
+  inst.sample_obj:load_sample(path,schema.sample_kind(inst.type),Instrument.value(inst,"slices") or 16,ask and (state==nil or state=="{}"),restoring)
   if state~=nil and state~="{}" then
     inst.sample_obj:loads(state)
   end
@@ -313,10 +317,15 @@ function Instrument.loads(data)
   end
   local inst=Instrument.new_table(math.floor(data.id))
   inst.name=data.name or ""
-  if schema.types[data.type]~=nil then
+  local values=data.values or {}
+  if data.type==TYPE_JF then
+    -- jf is now one of crow's outputs: an old jf instrument loads as crow set to "jf"
+    inst.type=TYPE_CROW
+    values={volume=values.volume,crow_type=CROW_JF}
+  elseif schema.types[data.type]~=nil then
     inst.type=data.type
   end
-  inst.values=Instrument.full_values({type=inst.type,values=data.values or {}})
+  inst.values=Instrument.full_values({type=inst.type,values=values})
   if type(data.option_names)=="table" then
     for k,name in pairs(data.option_names) do
       local f=schema.field(k)
