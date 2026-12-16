@@ -228,7 +228,7 @@ def build(bld):
     # own window. a program of its own, so a plugin that crashes takes only it down. the
     # SDK is third-party/clap (MIT, headers only)
     bld.program(features='c cprogram',
-        source=['src/rack/plugin_rack.c', 'src/rack/rack_host.c', 'src/shared/norns_midi.c'],
+        source=['src/rack/plugin_rack.c', 'src/rack/rack_crash.c', 'src/rack/rack_host.c', 'src/shared/norns_midi.c'],
         target='plugin_rack',
         includes=['src/rack', 'src/shared', 'third-party/clap/include'],
         use=['JACK', 'ALSA', 'X11'],

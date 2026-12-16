@@ -1,12 +1,15 @@
 /*
  * rack_test_synth.c: a tiny CLAP instrument for linux/tests/rack_host_test.c. a sine at the
  * last MIDI (or CLAP) note held; its state is that note and a counter; it registers a timer
- * with the host and counts the ticks. built as a shared object, the way a .clap file is:
+ * with the host and counts the ticks. built with -DCRASH_WHEN='"load"' (or '"play"') it
+ * crashes (SIGSEGV) as it loads (or once it plays), as a plugin that takes the host down
+ * does. built as a shared object, the way a .clap file is:
  *
  *   cc -shared -fPIC -I third-party/clap/include linux/tests/rack_test_synth.c -lm -o test.clap
  */
 
 #include <math.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -80,8 +83,20 @@ static void on_timer(const clap_plugin_t *p, clap_id id) {
 }
 static const clap_plugin_timer_support_t timer_support = {on_timer};
 
+// built to crash `when`: crash, as a bad plugin would
+static void crash_if(const char *when) {
+#ifdef CRASH_WHEN
+    if (strcmp(CRASH_WHEN, when) == 0) {
+        raise(SIGSEGV);
+    }
+#else
+    (void)when;
+#endif
+}
+
 static bool init(const clap_plugin_t *p) {
     synth_t *s = of(p);
+    crash_if("load");
     s->note = -1;
     s->last_note = -1;
     s->timer = CLAP_INVALID_ID;
@@ -123,6 +138,7 @@ static void note(synth_t *s, int key, bool on) {
 
 static clap_process_status process(const clap_plugin_t *p, const clap_process_t *pr) {
     synth_t *s = of(p);
+    crash_if("play");
     for (uint32_t i = 0; i < pr->in_events->size(pr->in_events); i++) {
         const clap_event_header_t *h = pr->in_events->get(pr->in_events, i);
         if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;

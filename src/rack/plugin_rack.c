@@ -14,6 +14,8 @@
  *   file descriptors (JUCE plugins need both), all on this main thread.
  * - matron says what to do over <home>/.plugin-rack.sock (src/rack/rack_proto.h).
  * - <home>/rack/current: the plugin in use, loaded again at the next start;
+ *   <home>/rack/running: the plugin in hand and what is done with it, while it can crash
+ *   the host (src/rack/rack_crash.h: one that did is not loaded again by itself);
  *   <home>/rack/state/<id>: each plugin's state, saved when it changes and on exit, so a
  *   plugin chosen again comes back as it was; <home>/rack/plugins.tsv: the plugins found.
  *
@@ -46,6 +48,7 @@
 #include <X11/Xutil.h>
 
 #include "norns_midi.h"
+#include "rack_crash.h"
 #include "rack_host.h"
 #include "rack_proto.h"
 
@@ -249,6 +252,19 @@ static uint8_t *read_file(const char *path, size_t *size) {
     return d;
 }
 
+// whole text file with a NUL after it, or NULL
+static char *read_text(const char *path) {
+    size_t n = 0;
+    uint8_t *d = read_file(path, &n);
+    char *s = d ? realloc(d, n + 1) : NULL;
+    if (s == NULL) {
+        free(d);
+        return NULL;
+    }
+    s[n] = '\0';
+    return s;
+}
+
 // written whole or not at all (a new file, renamed over the old one)
 static bool write_file(const char *path, const void *data, size_t size) {
     char tmp[4200];
@@ -291,17 +307,20 @@ static void save_state(void) {
     }
 }
 
-// <rack>/running: the plugin is loaded. written when it is loaded, removed before it is
-// unloaded and when the host stops as it should. still there at the start: the plugin took
-// the host down last time, so it is not loaded again by itself
-static void set_running(const char *id) {
+// <rack>/running: "<what>\t<path>\t<id>", what the host does with a plugin while that
+// can take it down: "loading" (until it plays, with its state), "playing", "closing". gone
+// when the host is done with it (what=NULL). still there at the start: that plugin took the
+// host down, so it is not loaded again by itself (rack_crash.h)
+static void set_running(const char *what, const char *path, const char *id) {
     char p[2400];
     snprintf(p, sizeof p, "%s/running", rack_dir);
-    if (id == NULL) {
+    if (what == NULL) {
         unlink(p);
         return;
     }
-    write_file(p, id, strlen(id));
+    char line[4400];
+    int n = snprintf(line, sizeof line, "%s\t%s\t%s\n", what, path ? path : "", id ? id : "");
+    write_file(p, line, (size_t)n < sizeof line ? (size_t)n : sizeof line - 1);
 }
 
 static void set_current(const char *path, const char *id) {
@@ -460,10 +479,11 @@ static void unload(void) {
     }
     close_gui();
     save_state();
-    set_running(NULL);
+    set_running("closing", plug_path, rack_host_id(plug));
     if (audio_use(NULL)) {
         rack_host_unload(plug);
     }
+    set_running(NULL, NULL, NULL);
     plug = NULL;
     plug_path[0] = '\0';
     XSetErrorHandler(x_error);
@@ -494,8 +514,10 @@ static bool load(const char *path, const char *id) {
     rack_env_t env = {NULL, wake};
     double rate = jack ? jack_get_sample_rate(jack) : 48000;
     uint32_t block = plugin_block();
+    set_running("loading", path, id);
     rack_host_t *h = rack_host_load(path, id, rate, block, &env, last_error, sizeof last_error);
     if (h == NULL) {
+        set_running(NULL, NULL, NULL);
         fprintf(stderr, RACK ": %s\n", last_error);
         return false;
     }
@@ -511,7 +533,7 @@ static bool load(const char *path, const char *id) {
     }
     plug = h;
     snprintf(plug_path, sizeof plug_path, "%s", path);
-    set_running(rack_host_id(h));
+    set_running("playing", path, rack_host_id(h));
     XSetErrorHandler(x_error);
     audio_use(plug);
     set_current(path, rack_host_id(h));
@@ -726,41 +748,27 @@ int main(int argc, char **argv) {
     pthread_create(&midi, NULL, midi_thread, NULL);
     listen_socket();
 
-    // the plugin of last time
-    char cur[2400];
+    // the plugin of last time, unless it took the host down (then the one before it, if any)
+    char cur[2400], run[2400];
     snprintf(cur, sizeof cur, "%s/current", rack_dir);
-    size_t cs = 0;
-    char *line = (char *)read_file(cur, &cs);
-    if (line != NULL) {
-        line = realloc(line, cs + 1);
-        line[cs] = '\0';
-        char *nl = strchr(line, '\n');
-        if (nl) {
-            *nl = '\0';
-        }
-        char *tab = strchr(line, '\t');
-        char run[2400];
-        snprintf(run, sizeof run, "%s/running", rack_dir);
-        size_t rs = 0;
-        char *was = (char *)read_file(run, &rs);
-        if (tab && was != NULL) {
-            // it took the host down last time: picked again in SYSTEM > PLUGIN, or not
-            *tab = '\0';
-            const char *base = strrchr(line, '/');
-            base = base ? base + 1 : line;
-            int len = (int)strlen(base);
-            if (len > 5 && strcmp(base + len - 5, ".clap") == 0) {
-                len -= 5;
-            }
-            snprintf(last_error, sizeof last_error, "%.*s crashed: pick again", len, base);
-            fprintf(stderr, RACK ": %s stopped the plugin host last time, not loaded\n", line);
-            set_running(NULL);
-        } else if (tab) {
-            *tab = '\0';
-            load(line, tab + 1);
-        }
-        free(was);
-        free(line);
+    snprintf(run, sizeof run, "%s/running", rack_dir);
+    char *current = read_text(cur), *running = read_text(run);
+    rack_restore_t rs;
+    rack_restore(running, current, &rs);
+    free(current);
+    free(running);
+    if (rs.log[0]) {
+        fprintf(stderr, RACK ": %s\n", rs.log);
+        set_running(NULL, NULL, NULL);
+    }
+    if (rs.forget) {
+        set_current(NULL, NULL);
+    }
+    if (rs.load) {
+        load(rs.current_path, rs.current_id);
+    }
+    if (rs.error[0]) {
+        snprintf(last_error, sizeof last_error, "%s", rs.error); // load() clears it
     }
     start_scan();
     fprintf(stderr, RACK ": ready (%s)\n", plug ? rack_host_name(plug) : "no plugin");
@@ -896,7 +904,7 @@ int main(int argc, char **argv) {
         close_gui();
         save_state();
         // a plugin that crashes while it is unloaded here is loaded again next time
-        set_running(NULL);
+        set_running(NULL, NULL, NULL);
         if (audio_use(NULL)) {
             rack_host_unload(plug);
         }

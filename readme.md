@@ -76,8 +76,10 @@ machine) from `~/.clap`, `/usr/lib/clap` or `/usr/local/lib/clap`, heard in its 
 synth plugged into a norns. Pick it in SYSTEM > PLUGIN: K3 loads it and turns INPUT to
 PLUG, and puts "virtual" into a free MIDI slot (SYSTEM > DEVICES > MIDI) for Zyxdrasil to
 play it through. K3 again opens its window; "none" unloads it. The plugin runs in a
-program of its own (`plugin_rack`): if it crashes, Zyxdrasil keeps running, and the host
-starts again without it. Its settings are kept in `~/zyxdrasil/rack`.
+program of its own (`plugin_rack`): if it crashes, Zyxdrasil keeps running, the screen says
+"plugin host stopped", then which plugin crashed and when ("Osirus crashed while
+loading"), and the host starts again without it. A plugin that crashes as you pick it
+leaves the one before it playing. Its settings are kept in `~/zyxdrasil/rack`.
 
 **Zyxdrasil in a DAW track.** The package installs a plugin, `Zyxdrasil.vst3`,
 `Zyxdrasil.clap` and `Zyxdrasil.lv2` (a checkout builds it into `build/daw-plugin/`, and

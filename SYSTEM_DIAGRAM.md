@@ -172,8 +172,11 @@ plays into its input, as a synth plugged into a norns would.
 ```
 
 - **A program of its own** (`src/rack/plugin_rack.c`): a plugin that crashes takes down
-  only `plugin_rack`. The launcher starts it again, and it leaves out the plugin that was
-  loaded when it died; the screen says so.
+  only `plugin_rack`. While it can, `rack/running` names that plugin and what the host was
+  doing with it (loading, playing, closing). The launcher starts the host again; it leaves
+  that plugin out, loads the one before it if there was another (`src/rack/rack_crash.c`),
+  and the screen says which crashed and when. While the host is gone, the screen says
+  "plugin host stopped".
 - **The host** (`src/rack/rack_host.c`) speaks CLAP 1.2 through the SDK's headers: note
   ports, the main stereo output, state, parameters, latency, the plugin's timers and file
   descriptors, and its window.

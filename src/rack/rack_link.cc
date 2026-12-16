@@ -36,6 +36,7 @@ std::mutex lock;
 int sock = -1; // under lock
 std::thread worker;
 std::string last_name, last_error;
+const char *const HOST_STOPPED = "plugin host stopped";
 bool last_loaded = false;
 
 int connect_rack(void) {
@@ -120,16 +121,22 @@ void run(void) {
         char msg[RACK_MSG_MAX];
         ssize_t n = recv(fd, msg, sizeof msg - 1, 0);
         if (n <= 0) {
-            // the host went away (norns keeps running): no plugin until it is back
-            std::lock_guard<std::mutex> g(lock);
-            close(sock);
-            sock = -1;
-            if (last_loaded) {
-                last_loaded = false;
-                last_name.clear();
-                const char *args[] = {"0", "", "0", "0", ""};
-                norns_call("plugin_status", 5, args);
+            // the host went away (norns keeps running): no plugin until it is back, and it
+            // says so (a plugin crashed it; linux/zyxdrasil.sh starts it again, three quick
+            // stops in a row and it doesn't). when it is back, its status says what happened
+            {
+                std::lock_guard<std::mutex> g(lock);
+                close(sock);
+                sock = -1;
             }
+            last_loaded = false;
+            last_name.clear();
+            if (last_error != HOST_STOPPED) {
+                last_error = HOST_STOPPED;
+                window_message(HOST_STOPPED, 0);
+            }
+            const char *args[] = {"0", "", "0", "0", HOST_STOPPED};
+            norns_call("plugin_status", 5, args);
             continue;
         }
         msg[n] = '\0';

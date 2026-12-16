@@ -115,6 +115,8 @@ host_test() {
         "$T/rack_host" "$T/clap"
 }
 run "plugin host: a test instrument" host_test
+run "plugin host: after a plugin crashed it" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation \
+    -I src/rack linux/tests/rack_crash_test.c src/rack/rack_crash.c -o '$T/rack_crash' && '$T/rack_crash'"
 
 # the shipped script: linux/import-zyxdrasil.sh and the programs linux/build-zyxdrasil.sh makes
 run "the shipped Zyxdrasil (import, its programs)" bash linux/tests/zyxdrasil_ship_test.sh
