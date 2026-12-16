@@ -120,9 +120,7 @@ Schema.fields={
   crow_sustain={label="sustain",min=0,max=10,step=0.1,default=10,fmt=function(v) return string.format("%.1f V",v) end},
   midi_dev={label="device",kind="option",options=function() return midi_device_list or {"none"} end,default=1},
   midi_ch={label="channel",min=1,max=16,step=1,default=1},
-  midi_cc_enable={label="cc enable",kind="toggle",default=0},
-  midi_cc_number={label="cc number",min=0,max=127,step=1,default=0},
-  midi_cc={label="cc value",min=0,max=127,step=1,default=0},
+  midi_cc_enable={label="send cc",kind="toggle",default=1}, -- off: the notes' j<cc>!<value> codes aren't sent
 }
 
 -- oilcan timbre fields, stored in an instrument as "<field>_<timbre>" (e.g. freq_3)
@@ -160,7 +158,7 @@ Schema.types={
   [TYPE_MXSAMPLES]={name="mx.samples",fields={"volume","mx_sample","attack","release","gate_note","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"attack","release","pan","send_reverb"}},
   [TYPE_DRUM]={name="drum",sample=true,fields={"volume","slices","bpm","rate","stretch","play_through","gate","filter","decimate","drive","compression","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"stretch","decimate","gate","filter"}},
   [TYPE_CROW]={name="crow",fields={"volume","crow_type","crow_gate","attack","release","crow_sustain","glide","gate_note"},knobs={"crow_sustain","glide","attack","release"}},
-  [TYPE_MIDI]={name="midi",fields={"volume","midi_dev","midi_ch","gate_note","midi_cc_enable","midi_cc_number","midi_cc"},knobs={"midi_cc"}},
+  [TYPE_MIDI]={name="midi",fields={"volume","midi_dev","midi_ch","gate_note","midi_cc_enable"},knobs={}},
   -- clip: plays its loop (the sample screen's start and end markers) from the slot launch on,
   -- looping by itself; any note restarts it. bpm: the sample's tempo (speed = song tempo / bpm).
   [TYPE_CLIP]={name="clip",sample=true,fields={"volume","bpm","filter","decimate","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","decimate","bpm","release"}},
@@ -426,7 +424,6 @@ Schema.shortcodes={
       x=x-(i-1)*100
       return {{"mod"..i,(x-50)/50}}
     end,
-    [TYPE_MIDI]=function(x) return {{"midi_cc",util.clamp(x,0,127)}} end,
     [TYPE_ZASSERSBY]=function(x) return {{"wavefold",util.clamp(x,0,300)/100}} end,
     [TYPE_EINRADDA]=function(x) return {{"ein_res",util.clamp(x,0,100)/100}} end,
     [TYPE_TROM]=function(x) return {{"trom_sweep",util.clamp(x,0,48)}} end,
@@ -477,7 +474,6 @@ Schema.shortcodes={
 Schema.shortcode_hints={
   ["j.decimate"]={range="0-100"},
   ["j.swell"]={range="0-200"},
-  ["j.midi_cc"]={label="cc value",range="0-127"},
   ["j.wavefold"]={range="0-300"},
   ["j.ein_res"]={range="0-100"},
   ["j.trom_sweep"]={range="0-48",note="semitones"},

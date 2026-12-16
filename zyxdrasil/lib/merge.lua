@@ -351,7 +351,7 @@ function Merge.first_fit(block,row)
 end
 
 -- put the block in at row. Returns true and what came in ({patterns=, instruments=, first=, last=,
--- missing= how many of its instruments miss their sample}), or false and why.
+-- samples= a note about missing samples, found or not}), or false and why.
 function Merge.apply(block,row)
   if not Merge.fits(block,row) then
     return false,"needs empty rows"
@@ -393,7 +393,8 @@ function Merge.apply(block,row)
   for br,name in pairs(block.row_names) do
     row_names[row+br-1]=name
   end
-  -- the samples load now, not at their first note
+  -- missing samples looked for by name, then the samples load now, not at their first note
+  local found,left=instrument_.find_missing(new_insts)
   for _,inst in ipairs(new_insts) do
     instrument_.sample(inst)
   end
@@ -401,7 +402,7 @@ function Merge.apply(block,row)
   for _ in pairs(plan.patterns) do np=np+1 end
   for _ in pairs(plan.instruments) do ni=ni+1 end
   return true,{patterns=np,instruments=ni,first=hex(row),last=hex(row+block.height-1),
-    missing=instrument_.count_missing(new_insts)}
+    samples=instrument_.samples_text(found,left)}
 end
 
 return Merge

@@ -205,23 +205,116 @@ function Instrument.sample_missing(inst)
     and not util.file_exists(inst.sample.file)
 end
 
--- how many of these instruments (all of them: nil) miss their sample. Each one goes to the console
--- (maiden) with its path; the screen has room only for the count.
-function Instrument.count_missing(insts)
-  local n=0
-  for _,inst in pairs(insts or instruments) do
-    if Instrument.sample_missing(inst) then
-      n=n+1
-      print(string.format("missing sample: instrument %s %s",Instrument.hex(inst.id),inst.sample.file))
+-- where missing samples are looked for: the audio folder, zxcvbn's data folder (its samples/), and
+-- the projects (a bundle's samples)
+function Instrument.sample_folders()
+  local dirs={_path.audio,_path.data.."zxcvbn/"}
+  if projectfile_~=nil then
+    table.insert(dirs,projectfile_.folder())
+  end
+  return dirs
+end
+
+-- the files under the sample folders with one of these names: name -> {paths}. One find for all.
+local function files_named(names)
+  local found={}
+  local dirs={}
+  for _,d in ipairs(Instrument.sample_folders()) do
+    if util.file_exists(d) then
+      table.insert(dirs,projectfile_.q((d:gsub("/$",""))))
     end
+  end
+  if #dirs==0 then
+    return found
+  end
+  local p=io.popen("find -L "..table.concat(dirs," ").." -type f 2>/dev/null")
+  if p==nil then
+    return found
+  end
+  for line in p:lines() do
+    local name=line:match("([^/]+)$")
+    if name~=nil and names[name] then
+      found[name]=found[name] or {}
+      table.insert(found[name],line)
+    end
+  end
+  p:close()
+  return found
+end
+
+-- how many folders, going up from the file, two paths share (break-ops/kick.wav in both: 1)
+local function folders_shared(a,b)
+  local pa,pb={},{}
+  for part in a:gmatch("[^/]+") do table.insert(pa,part) end
+  for part in b:gmatch("[^/]+") do table.insert(pb,part) end
+  local n=0
+  for i=1,math.min(#pa,#pb)-1 do
+    if pa[#pa-i]~=pb[#pb-i] then
+      break
+    end
+    n=n+1
   end
   return n
 end
 
--- "3 samples missing", or nil
-function Instrument.missing_text(n)
-  if n>0 then
-    return string.format("%d sample%s missing",n,n==1 and "" or "s")
+-- after a load, bundle or merge: these instruments' (all of them: nil) missing samples are looked for
+-- by file name under the sample folders. The copy sharing the most folders with the old path wins
+-- (break-ops/kick.wav over Samples/kick.wav); two equally good copies: it stays missing. A found one
+-- loads (with its saved slices) and the instrument keeps the new path when the project is saved.
+-- Each one goes to the console (maiden). Returns how many were found and how many are still missing.
+function Instrument.find_missing(insts)
+  local missing,names={},{}
+  for _,inst in pairs(insts or instruments) do
+    if Instrument.sample_missing(inst) then
+      table.insert(missing,inst)
+      names[inst.sample.file:match("([^/]+)$") or ""]=true
+    end
+  end
+  if #missing==0 then
+    return 0,0
+  end
+  local files=files_named(names)
+  local found,left=0,0
+  for _,inst in ipairs(missing) do
+    local old=inst.sample.file
+    local best,best_n,tie=nil,-1,false
+    for _,path in ipairs(files[old:match("([^/]+)$") or ""] or {}) do
+      local n=folders_shared(old,path)
+      if n>best_n then
+        best,best_n,tie=path,n,false
+      elseif n==best_n then
+        tie=true
+      end
+    end
+    local hex=Instrument.hex(inst.id)
+    if best~=nil and not tie then
+      print(string.format("found sample: instrument %s %s -> %s",hex,old,best))
+      Instrument.load_sample(inst,best,inst.sample.state)
+      found=found+1
+    else
+      left=left+1
+      if tie then
+        print(string.format("missing sample: instrument %s %s: more than one copy, pick one with CTRL+O:",hex,old))
+        for _,path in ipairs(files[old:match("([^/]+)$")]) do
+          print("  "..path)
+        end
+      else
+        print(string.format("missing sample: instrument %s %s",hex,old))
+      end
+    end
+  end
+  return found,left
+end
+
+-- the message part: "found 3 samples", "found 3, 1 missing", "2 samples missing", or nil
+function Instrument.samples_text(found,left)
+  local function s(n) return n==1 and "" or "s" end
+  if found>0 and left>0 then
+    return string.format("found %d, %d missing",found,left)
+  elseif found>0 then
+    return string.format("found %d sample%s",found,s(found))
+  elseif left>0 then
+    return string.format("%d sample%s missing",left,s(left))
   end
 end
 
@@ -368,9 +461,15 @@ function Instrument.loads(data)
   end
   inst.knobs=schema.default_knobs(inst.type)
   if type(data.knobs)=="table" then
+    -- a knob on a field the type no longer has (midi's cc value) is left empty
+    local has={}
+    for _,name in ipairs(schema.field_names(inst.type)) do
+      has[name]=true
+    end
     for k=1,4 do
-      if type(data.knobs[k])=="table" then
-        inst.knobs[k]=data.knobs[k]
+      local kn=data.knobs[k]
+      if type(kn)=="table" then
+        inst.knobs[k]=(kn.field==nil or has[kn.field]) and kn or {}
       end
     end
   end

@@ -25,6 +25,7 @@ Engine_zyxdrasil : CroneEngine {
     var lfoBus; // track id -> their 4 control buses
     var lfoArg; // track id -> the arg each moves (nil = off)
     var lfoLast; // track id -> per LFO [conv,center,mul], to give voices the plain value back
+    var mxMakeup; // mx.synths voice -> dB added to its amp (alloc)
     // zyxdrasil ^
 
     *new { arg context, doneCallback;
@@ -204,6 +205,17 @@ Engine_zyxdrasil : CroneEngine {
         // zyxdrasil specific v0.0.1
         var s=context.server;
 
+
+        // mx.synths came from a script that sat them 10-30 dB under everything else, each voice by a
+        // different amount. This brings each one to about -18 dB RMS (passersby's and bigbass's level),
+        // peaks no higher than -3 dB: measured offline at C3 and C4, 1 s notes, default settings
+        // (mdapiano and dreadpiano play each note a little differently: from 8 renders each, kept
+        // under -3 dB at their loudest).
+        mxMakeup = Dictionary.newFrom([
+            \polyperc,5.5, \synthy,11.5, \casio,5, \icarus,11.5, \epiano,11, \toshiya,-1,
+            \malone,16, \kalimba,5, \mdapiano,19, \dreadpiano,-3, \aaaaaa,21, \triangles,6.5,
+            \bigbass,-3, \supersaw,9
+        ]);
 
         buses = Dictionary.new();
         syns = Dictionary.new();
@@ -2942,6 +2954,7 @@ Engine_zyxdrasil : CroneEngine {
             var vol=msg[26];
             var locked=this.lockSet(msg[27]);
             var syn;
+            var makeup=mxMakeup.at(synth.asSymbol) ? 0;
             if (monophonic_release>0,{
                 if (syns.at(id).notNil,{
                     if (syns.at(id).isRunning,{
@@ -2954,7 +2967,7 @@ Engine_zyxdrasil : CroneEngine {
             syn=Synth.new(synth,this.withLfo(id,[
                 hz: note.midicps,
                 lasthz: lastnote.midicps,
-                amp: (db+db_add).dbamp,
+                amp: (db+db_add+makeup).dbamp,
                 sub: (sub+db_add).dbamp,
                 pan: pan,
                 attack: attack,
@@ -2992,7 +3005,7 @@ Engine_zyxdrasil : CroneEngine {
                             syn=Synth.new(synth, this.withLfo(id,this.withLive(id,[
                                 hz: note.midicps,
                                 lasthz: lastnote.midicps,
-                                amp: (db+(db_add*(i+1))).dbamp,
+                                amp: (db+(db_add*(i+1))+makeup).dbamp,
                                 sub: (sub+(db_add*(i+1))).dbamp,
                                 pan: pan,
                                 attack: attack,

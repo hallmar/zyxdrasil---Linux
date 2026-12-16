@@ -237,6 +237,12 @@ function track:init()
     params:add{type="number",id=self.id.."repeat"..r,name="repeat "..r,min=1,max=BEAT_REPEAT_MAX,
       default=BEAT_REPEAT_DEFAULTS[r],formatter=function(param) return beat_repeat_name(param:get()) end}
   end
+  -- each time the slice comes round again: this much quieter (dB), and this much higher or lower
+  -- (semitones, - down), adding up from one repeat to the next
+  params:add{type="number",id=self.id.."repeat_decay",name="repeat decay",min=0,max=24,default=0,
+    formatter=function(param) return param:get()==0 and "off" or ("-"..param:get().." dB") end}
+  params:add{type="number",id=self.id.."repeat_pitch",name="repeat pitch",min=-12,max=12,default=0,
+    formatter=function(param) local v=param:get() return v==0 and "off" or string.format("%+d st",v) end}
 
   -- macro knobs: MIDI-mappable, each instrument says which field each knob controls
   for k=1,KNOB_COUNT do
@@ -515,7 +521,9 @@ function track:init()
       local duration=V("gate_note")/24*clock.get_beat_sec()
       duration=duration>0 and duration or d.duration_scaled
       engine.note_on(note,
-        util.clamp((mods.v or 0)/10,0,10), -- the track's volume goes live as vol
+        -- the track's volume goes live as vol; v here is 0-100 (0-10 dB up), and a beat repeat's
+        -- decay (folded into v for the others) comes off after that
+        util.clamp(((mods.v or 0)-(self.br_db or 0))/10,0,10)+(self.br_db or 0),
         V("attack")/1000,
         V("release")/1000,
         duration,
@@ -599,13 +607,11 @@ function track:init()
       local duration_scaled=V("gate_note")/24*clock.get_beat_sec()
       d.duration_scaled=duration_scaled>0 and duration_scaled or d.duration_scaled
 
+      -- the note's j<cc>!<value> codes, in the order written, before the note (send cc on)
       if V("midi_cc_enable")==1 then
-        midi_device[dev].cc(V("midi_cc_number"),V("midi_cc"),ch)
-        self.live_sent.midi_cc=util.round(V("midi_cc"))
-      end
-      -- the note's j<cc>!<value> codes, in the order written, before the note
-      for _,c in ipairs(mods.cc or {}) do
-        midi_device[dev].cc(c[1],c[2],ch)
+        for _,c in ipairs(mods.cc or {}) do
+          midi_device[dev].cc(c[1],c[2],ch)
+        end
       end
       if vel>0 then
         midi_device[dev].note_on(note,vel,ch)
@@ -711,7 +717,7 @@ end
 
 -- the note shift: the note's n shortcode, else the track's note param
 function track:pitch()
-  return self.note_pitch or params:get(self.id.."pitch")
+  return (self.note_pitch or params:get(self.id.."pitch"))+(self.br_pitch or 0)
 end
 
 -- a note is about to play: its shortcodes become values for this note only (self.over), and the
@@ -817,6 +823,8 @@ end
 function track:end_note()
   self.over=nil
   self.note_pitch=nil
+  self.br_pitch=nil
+  self.br_db=nil
   self.locked="-"
 end
 
@@ -850,9 +858,6 @@ function track:push_args(field)
     return
   end
   if self.v_type==TYPE_MIDI then
-    if field=="midi_cc" then
-      self:send_midi_cc()
-    end
     return
   end
   local map=LIVE[self.v_type]
@@ -915,23 +920,6 @@ function track:flush_live()
     self.live_time[k]=nil
     self:send_live(k,v)
   end
-end
-
--- a MIDI instrument's cc value, sent right away when it changes (and with every note)
-function track:send_midi_cc()
-  if self:val("midi_cc_enable")~=1 then
-    return
-  end
-  local dev=self:val("midi_dev")
-  if dev==1 or midi_device[dev]==nil then
-    return
-  end
-  local cc=util.round(self:val("midi_cc"))
-  if self.live_sent.midi_cc==cc then
-    return
-  end
-  self.live_sent.midi_cc=cc
-  midi_device[dev].cc(self:val("midi_cc_number"),cc,self:val("midi_ch"))
 end
 
 -- the sample of the loaded instrument (drum and melodic)
@@ -1506,10 +1494,30 @@ end
 
 --parse tli was here
 
--- beat repeat: while on, the track plays the slice of len pulses its playhead is in, over and over;
--- pressed mid-slice, the slice plays to its end first. The pattern keeps going underneath (its
--- position, follow actions, launches), so turning it off picks up exactly where the track would
--- have been. The repeat keeps the pattern and sound it started with: a pattern that started
+-- beat repeat: how far back (pulses, a bar) a repeat looks for a note when the slice it's pressed in has none
+BEAT_REPEAT_LOOKBACK=96
+-- beat repeat decay: at this many dB down a repeated note isn't played
+BEAT_REPEAT_SILENT=-60
+
+-- does pulses a..b of the pattern start a note?
+local function has_note(ptn,a,b)
+  for p=math.max(a,1),math.min(b,ptn.tli.pulses) do
+    for _,d in ipairs(ptn.track[p] or {}) do
+      if d.m~=nil then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- beat repeat: while on, the track plays a slice of len pulses over and over, on the len grid (a note
+-- keeps its place in the slice); pressed mid-slice, it carries on from there. The slice is the one the
+-- playhead is in, if a note starts in it; otherwise the last slice with a note, looking back up to a
+-- bar (BEAT_REPEAT_LOOKBACK, not past the pattern's start), so a short repeat pressed a moment after
+-- the hit still repeats it. No note there either: the slice it's in (silent). The pattern keeps going
+-- underneath (its position, follow actions, launches), so turning it off picks up exactly where the
+-- track would have been. The repeat keeps the pattern and sound it started with: a pattern that started
 -- meanwhile gets its instrument (and tempo) when the repeat ends. len nil: off.
 function track:beat_repeat(len)
   if len==nil then
@@ -1528,9 +1536,21 @@ function track:beat_repeat(len)
     return -- nothing playing: nothing to repeat
   end
   local nxt=self.PlayIndex%ptn.tli.pulses+1 -- the pulse it plays next
-  local start=math.floor((nxt-1)/len)*len+1
+  local here=math.floor((nxt-1)/len)*len+1 -- the slice it's in
+  local start=here
+  if not has_note(ptn,here,here+len-1) then
+    -- the last slice before it that starts a note, up to a bar back
+    local s=here-len
+    while s>=1 and nxt-s<math.max(len,BEAT_REPEAT_LOOKBACK)+len do
+      if has_note(ptn,s,math.min(s+len-1,nxt-1)) then
+        start=s
+        break
+      end
+      s=s-len
+    end
+  end
   local missed=self.br~=nil and self.br.missed_start or false
-  self.br={len=len,start=start,phase=nxt-start,ptn=ptn,missed_start=missed}
+  self.br={len=len,start=start,phase=nxt-here,ptn=ptn,missed_start=missed}
 end
 
 -- swing: how many pulses the notes on pulse i of a pattern (from 1) wait
@@ -1583,7 +1603,7 @@ function track:emit()
     for _,w in ipairs(waiting) do
       w.left=w.left-1
       if w.left<=0 then
-        self:play_step(w.t,w.ptn)
+        self:play_step(w.t,w.ptn,w.rep)
       else
         table.insert(self.swing_wait,w)
       end
@@ -1629,9 +1649,11 @@ function track:emit()
     end
     -- beat repeat: the slice plays instead of the pattern, which goes on silently
     local at=i
+    local rep=nil
     local br=self.br
     if br~=nil then
       at=br.start+br.phase%br.len
+      rep=math.floor(br.phase/br.len) -- 0 the first time through, then 1, 2, ...
       br.phase=br.phase+1
       t=(br.ptn.track~=nil and br.ptn.tli~=nil and at<=br.ptn.tli.pulses) and br.ptn.track[at] or nil
     end
@@ -1643,9 +1665,9 @@ function track:emit()
     -- the pattern the step is from, for a look ahead (thrir's slides); none in a beat repeat
     local from=br==nil and ptn or nil
     if wait>0 then
-      table.insert(self.swing_wait,{left=wait,t=t,ptn=from})
+      table.insert(self.swing_wait,{left=wait,t=t,ptn=from,rep=rep})
     else
-      self:play_step(t,from)
+      self:play_step(t,from,rep)
     end
     self:clip_launch()
   end
@@ -1688,8 +1710,19 @@ end
 
 -- the notes of one step of a pattern (ptn.track[i]): shortcodes, scale, mute, probability.
 -- ptn: the pattern they're from (nil in a beat repeat), for a look ahead (track:thrir_slide_gap)
-function track:play_step(t,ptn)
+-- rep: in a beat repeat, how many times the slice has come round (its decay and pitch)
+function track:play_step(t,ptn,rep)
   self.step_ptn=ptn
+  local rep_db=0
+  local rep_pitch=nil
+  if rep~=nil and rep>0 then
+    rep_db=-params:get(self.id.."repeat_decay")*rep
+    if rep_db<=BEAT_REPEAT_SILENT then
+      do return end -- decayed away
+    end
+    local p=params:get(self.id.."repeat_pitch")*rep
+    rep_pitch=p~=0 and util.clamp(p,-48,48) or nil
+  end
   for _,d in ipairs(t) do
     -- the note's shortcodes, by letter. They apply to this note only (track:begin_note).
     local mods={}
@@ -1714,6 +1747,9 @@ function track:play_step(t,ptn)
         mods[vvv[1]]=tli.numdashcomr(vvv[2]) or vvv[2]
       end
     end
+    if rep_db~=0 then
+      mods.v=(tonumber(mods.v) or 0)+rep_db -- beat repeat decay, on top of the note's own v
+    end
     if self.flag_parsed then
       self.flag_parsed=nil
     end
@@ -1732,6 +1768,8 @@ function track:play_step(t,ptn)
       local fn=self.play_fn[self.v_type]
       if fn~=nil then
         self:begin_note(mods)
+        self.br_pitch=rep_pitch -- beat repeat pitch and decay, for this note only (end_note)
+        self.br_db=rep_db~=0 and rep_db or nil
         self:show_note(d,mods)
         local ok,err=pcall(fn.note_on,d,mods)
         self:end_note()

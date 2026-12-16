@@ -1,5 +1,5 @@
 # what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
 # linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
-commit 7133f9efb76ea305c840b962eff8ea4b28477f00
-date 2026-12-15T22:01:31+00:00
-subject MIDI: j<cc>!<value> sends any CC before the note
+commit 0d681499c0f584ce47f09af03e5c9a0c77e44bf3
+date 2026-12-16T22:17:10+00:00
+subject mx.synths: per-voice makeup gain to match the other clades

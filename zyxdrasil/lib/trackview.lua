@@ -32,6 +32,8 @@ local ROWS={
   {param="repeat4",label="repeat 4",coarse=6},
   {param="repeat5",label="repeat 5",coarse=6},
   {param="repeat6",label="repeat 6",coarse=6},
+  {param="repeat_decay",label="decay",coarse=3},
+  {param="repeat_pitch",label="pitch",coarse=12},
 }
 
 function trackview:new(o)

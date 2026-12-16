@@ -456,8 +456,9 @@ function Projectfile.load(name)
   Projectfile.params_apply(doc.params,doc.param_options)
   Projectfile.data_apply(data)
   remember(name)
-  -- samples that aren't where the project says (a project from another norns, moved files)
-  local missing=instrument_.missing_text(instrument_.count_missing())
+  -- samples that aren't where the project says (a project from another norns, moved files): looked
+  -- for by name (instrument.find_missing)
+  local missing=instrument_.samples_text(instrument_.find_missing())
   if #bad>0 then
     return true,"unreadable: "..table.concat(bad," ")..(missing~=nil and ", "..missing or "")
   end
