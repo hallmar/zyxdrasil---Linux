@@ -1,6 +1,7 @@
 // where things are in Zyxdrasil's window. the screen on the left, as large as the window
-// allows; on its right a narrow column: K1-K3 and E1-E3, the toggles, OUT, MUTE and the
-// COLOR button. full screen and F10 show the screen alone, with a border round it.
+// allows; on its right a narrow column: the audio meter (DSP, DROP), K1-K3 and E1-E3, the
+// toggles, OUT, MUTE and the COLOR button. full screen and F10 show the screen alone, with
+// a border round it.
 //
 // the layout is drawn in units, LAYOUT_W x LAYOUT_H, scaled evenly into the window and
 // centred. the screen's pixels are whole device pixels, so it stays sharp at any size.
@@ -33,6 +34,7 @@ enum {
     CONTROL_OUT,    // the output level, a slider
     CONTROL_MUTE,
     CONTROL_COLOR, // the next colour (look.h)
+    CONTROL_METER, // the audio meter: DROP back to 0
     CONTROLS,
 };
 typedef int control_t; // CONTROL_*
@@ -92,6 +94,7 @@ extern const double LAYOUT_RULE_Y[2]; // the lines between the groups
 extern const double LAYOUT_OUT_X0, LAYOUT_OUT_X1, LAYOUT_OUT_Y;
 extern const rect_t LAYOUT_MUTE;
 extern const rect_t LAYOUT_COLOR;
+extern const rect_t LAYOUT_METER;
 extern const double LAYOUT_COLUMN_X, LAYOUT_COLUMN_W;
 
 #ifdef __cplusplus

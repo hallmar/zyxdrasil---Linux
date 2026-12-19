@@ -33,6 +33,7 @@ static struct {
     bool stop;
     bool gone;    // JACK went away
     atomic_int mode;
+    atomic_uint dropouts; // JACK's xruns, since the client started
 } r = {.lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER};
 
 static void poke(void) {
@@ -56,6 +57,14 @@ static void on_connect(jack_port_id_t a, jack_port_id_t b, int connected, void *
     (void)connected;
     (void)arg;
     poke();
+}
+
+// a cycle the graph didn't finish in time: something that plays into the sound card was
+// late (a dropout). JACK's own thread; only counts
+static int on_xrun(void *arg) {
+    (void)arg;
+    atomic_fetch_add(&r.dropouts, 1);
+    return 0;
 }
 
 static void jack_gone(void *arg) {
@@ -245,6 +254,7 @@ int input_router_start(route_t mode) {
     jack_set_port_registration_callback(r.client, on_port, NULL);
     jack_set_port_connect_callback(r.client, on_connect, NULL);
     jack_on_shutdown(r.client, jack_gone, NULL);
+    jack_set_xrun_callback(r.client, on_xrun, NULL);
     if (jack_activate(r.client) != 0) {
         jack_client_close(r.client);
         r.client = NULL;
@@ -281,8 +291,21 @@ void input_router_stop(void) {
     pthread_cond_signal(&r.cond);
     pthread_mutex_unlock(&r.lock);
     pthread_join(r.thread, NULL);
+    pthread_mutex_lock(&r.lock); // input_router_load may be reading it
     jack_client_close(r.client);
     r.client = NULL;
+    pthread_mutex_unlock(&r.lock);
+}
+
+bool input_router_load(float *load, unsigned *dropouts) {
+    pthread_mutex_lock(&r.lock);
+    bool up = r.client != NULL && !r.gone;
+    if (up) {
+        *load = jack_cpu_load(r.client);
+        *dropouts = atomic_load(&r.dropouts);
+    }
+    pthread_mutex_unlock(&r.lock);
+    return up;
 }
 
 bool input_router_now(int *rate, int *frames) {

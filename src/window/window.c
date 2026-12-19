@@ -43,6 +43,8 @@ static struct {
     int message_ms;
     bool audio_new;
     window_audio_t audio;
+    bool meter_new;
+    window_meter_t meter;
     int grid_want; // the grid's window: -1 as it is, 0 closed, 1 open
     int arc_want;  // the arc's, the same
 } inbox = {.lock = PTHREAD_MUTEX_INITIALIZER, .grid_want = -1, .arc_want = -1};
@@ -469,6 +471,9 @@ static void clicked(control_t c) {
     case CONTROL_MUTE:
         tell("mute", 0);
         break;
+    case CONTROL_METER:
+        tell("meter", 0);
+        break;
     case CONTROL_GRID:
         grid_open_close();
         break;
@@ -642,8 +647,10 @@ static void read_inbox(void) {
     int ms = inbox.message_ms;
     bool audio_new = inbox.audio_new;
     window_audio_t audio = inbox.audio;
+    bool meter_new = inbox.meter_new;
+    window_meter_t meter = inbox.meter;
     int grid_want = inbox.grid_want, arc_want = inbox.arc_want;
-    inbox.frame_new = inbox.look_new = inbox.message_new = inbox.audio_new = false;
+    inbox.frame_new = inbox.look_new = inbox.message_new = inbox.audio_new = inbox.meter_new = false;
     inbox.grid_want = inbox.arc_want = -1;
     pthread_mutex_unlock(&inbox.lock);
     if (grid_want >= 0 && (grid_want == 1) != grid_window_is_open()) {
@@ -660,6 +667,13 @@ static void read_inbox(void) {
         if (!w.drag_out) {
             w.panel.out_level = audio.out_level;
         }
+        w.dirty_column = true;
+    }
+    if (meter_new) {
+        w.panel.dsp = meter.dsp;
+        w.panel.drops = meter.drops;
+        w.panel.dsp_high = meter.dsp_high;
+        w.panel.drop_fresh = meter.drop_fresh;
         w.dirty_column = true;
     }
     if (look_new) {
@@ -764,7 +778,7 @@ static bool open_window(void) {
     w.arrow = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
     w.look = look_load();
     atomic_store(&look_now, look_pack(w.look));
-    w.panel = (panel_t){.input = INPUT_OFF, .out_level = 1.0};
+    w.panel = (panel_t){.input = INPUT_OFF, .out_level = 1.0, .dsp = -1};
     memset(w.shown, 0, sizeof w.shown); // black until norns' first frame
     keymap_init(&w.keymap);
     return fit();
@@ -953,6 +967,17 @@ void window_message(const char *text, int ms) {
     snprintf(inbox.message, sizeof inbox.message, "%s", text);
     inbox.message_ms = ms;
     inbox.message_new = true;
+    pthread_mutex_unlock(&inbox.lock);
+    wake();
+}
+
+void window_set_meter(window_meter_t meter) {
+    if (!atomic_load(&w.running)) {
+        return;
+    }
+    pthread_mutex_lock(&inbox.lock);
+    inbox.meter = meter;
+    inbox.meter_new = true;
     pthread_mutex_unlock(&inbox.lock);
     wake();
 }

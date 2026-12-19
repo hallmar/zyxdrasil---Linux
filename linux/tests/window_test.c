@@ -91,6 +91,13 @@ static void layout_sizes(void) {
         expect(c == CONTROL_MUTE, "%dx%d: MUTE finds %d", w, h, c);
         c = layout_hit(&l, dx(&l, LAYOUT_COLOR.x + LAYOUT_COLOR.w / 2), dy(&l, LAYOUT_COLOR.y + LAYOUT_COLOR.h / 2));
         expect(c == CONTROL_COLOR, "%dx%d: COLOR finds %d", w, h, c);
+        // the audio meter, at both ends of its line, and E1 just under it is still E1
+        c = layout_hit(&l, dx(&l, LAYOUT_METER.x + 4), dy(&l, LAYOUT_METER.y + LAYOUT_METER.h / 2));
+        expect(c == CONTROL_METER, "%dx%d: the meter's left (DSP) finds %d", w, h, c);
+        c = layout_hit(&l, dx(&l, LAYOUT_METER.x + LAYOUT_METER.w - 4), dy(&l, LAYOUT_METER.y + LAYOUT_METER.h / 2));
+        expect(c == CONTROL_METER, "%dx%d: the meter's right (DROP) finds %d", w, h, c);
+        c = layout_hit(&l, dx(&l, LAYOUT_KNOB[0].x), dy(&l, LAYOUT_KNOB[0].y - LAYOUT_KNOB_R - 4));
+        expect(c == CONTROL_E1, "%dx%d: just over E1 finds %d", w, h, c);
         // nothing on the screen, in the corners or between the groups
         expect(layout_hit(&l, l.sx + 10, l.sy + 10) == CONTROL_NONE, "%dx%d: the screen is a control", w, h);
         expect(layout_hit(&l, 0, 0) == CONTROL_NONE, "%dx%d: the corner is a control", w, h);
@@ -219,8 +226,12 @@ static void draw(const char *dir, const char *name, int w, int h, bool screen_on
 static void drawing(const char *dir) {
     static uint8_t frame[64 * 512];
     fake_frame(frame);
-    panel_t idle = {.out_level = 0.8, .input = INPUT_OFF};
+    // the meter: not known yet; quiet; under the mouse; high (DSP over METER_HIGH, a dropout
+    // just now)
+    panel_t idle = {.out_level = 0.8, .input = INPUT_OFF, .dsp = -1};
     panel_t used = {
+        .dsp = 23,
+        .drops = 0,
         .key_down = {false, true, false},
         .knob_turns = {0, 3, -5},
         .hover = CONTROL_GRID,
@@ -229,7 +240,9 @@ static void drawing(const char *dir) {
         .input = INPUT_SYS,
         .out_level = 0.6,
     };
-    panel_t muted = {.hover = CONTROL_COLOR, .input = INPUT_MIC, .out_level = 0.6, .muted = true};
+    panel_t muted = {.hover = CONTROL_COLOR, .input = INPUT_MIC, .out_level = 0.6, .muted = true,
+                     .dsp = 87, .drops = 12, .dsp_high = true, .drop_fresh = true};
+    panel_t meter_hover = {.hover = CONTROL_METER, .out_level = 0.8, .dsp = 41, .drops = 1234};
     for (int c = 0; c < COLORS; c++) {
         char name[40], message[40];
         look_t look = {c};
@@ -240,6 +253,7 @@ static void drawing(const char *dir) {
         draw(dir, name, 2000, 880, false, look, &muted, frame, NULL);
     }
     draw(dir, "white_small", 333, 146, false, look_default(), &muted, frame, NULL);
+    draw(dir, "white_meter_hover", 1000, 440, false, look_default(), &meter_hover, frame, NULL);
     draw(dir, "orange_screen", 1920, 1080, true, (look_t){COLOR_ORANGE}, &idle, frame, "color: orange");
 }
 

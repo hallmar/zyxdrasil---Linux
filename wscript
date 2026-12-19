@@ -178,6 +178,7 @@ def build(bld):
         'src/audio/route.c',            # the INPUT switch: which ports, for each mode
         'src/audio/input_router.c',     # and its JACK client, which plugs them into crone
         'src/audio/audio_lua.cc',
+        'src/audio/meter.c',            # the window's audio meter (DSP, DROP): what it shows
         'src/rack/rack_link.cc',        # the plugin host's link
     ]
     # a debug build (--debug-devices): the virtual grid and arc. without it none of their

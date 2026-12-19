@@ -82,7 +82,7 @@ RESTART and SYSTEM > AUDIO's APPLY start norns and SuperCollider again.
  │ norns (one program)                   │   │ SuperCollider                 │
  │  matron: Lua, runs zyxdrasil.lua      │OSC│  sclang ─► scsynth            │
  │    the window: screen, keys, knobs,   │◄─►│  Engine_zyxdrasil (the sound) │
- │      INPUT, OUT, COLOR                │   └───────────────────────────────┘
+ │      INPUT, OUT, COLOR, DSP / DROP    │   └───────────────────────────────┘
  │    menus; grids, arcs, MIDI, crow     │
  │  crone: mixer, softcut, tape, reverb, │◄── OSC 10111 ── Zyxdrasil's programs
  │         compressor                    │    (auto slices, CPU meter, file
@@ -99,7 +99,9 @@ RESTART and SYSTEM > AUDIO's APPLY start norns and SuperCollider again.
   it); matron controls it over OSC.
 - **The input router** (`src/audio`) is a JACK client inside norns that keeps crone's
   inputs connected as INPUT says (MIC, SYS, PLUG, OFF) while programs come and go, and
-  hands them to a DAW while one plays the plugin.
+  hands them to a DAW while one plays the plugin. It also counts the dropouts (JACK's
+  xruns) and reads the audio load, which the window's meter shows four times a second
+  (`src/audio/meter.c`, fed from `src/window/norns_slots.cc`).
 - The pieces talk over **OSC on 127.0.0.1**; SECURITY.md lists every port.
 
 ### What's different from a norns

@@ -41,7 +41,7 @@ typedef struct {
     void (*close)(void);                   // the window's close button
     // the audio controls: "input" (INPUT clicked), "plugin" (PLUGIN clicked), "mute",
     // "out" (OUT set to value, 0-1), "out_step" (the wheel: value steps), "out_reset"
-    // (a double click on OUT)
+    // (a double click on OUT), "meter" (the audio meter clicked)
     void (*control)(const char *what, double value);
     // the virtual grid and arc (grid_window.h, arc_window.h; a debug build only): a monome
     // device at path for norns, and gone again
@@ -81,6 +81,16 @@ void window_message(const char *text, int ms);
 
 // the audio controls as they are now, from any thread
 void window_set_audio(window_audio_t audio);
+
+// the audio meter at the column's top, from any thread (src/audio/meter.h says what the
+// numbers are). a click on it calls events->control("meter", 0)
+typedef struct {
+    int dsp;          // the audio load in percent; -1 not known
+    unsigned drops;   // dropouts
+    bool dsp_high;    // shown high
+    bool drop_fresh;  // a dropout just now: shown high
+} window_meter_t;
+void window_set_meter(window_meter_t meter);
 
 // the virtual grid's window, from any thread: whether it is open; with open 0 or 1, it is
 // closed or opened first (on the window's thread, shortly after). always false without

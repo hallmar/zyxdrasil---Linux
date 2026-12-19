@@ -115,6 +115,8 @@ host_test() {
         "$T/rack_host" "$T/clap"
 }
 run "plugin host: a test instrument" host_test
+run "window: the audio meter (DSP, DROP)" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -I src/audio \
+    linux/tests/meter_test.c src/audio/meter.c -lm -o '$T/meter' && '$T/meter'"
 run "plugin host: after a plugin crashed it" sh -c "cc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation \
     -I src/rack linux/tests/rack_crash_test.c src/rack/rack_crash.c -o '$T/rack_crash' && '$T/rack_crash'"
 

@@ -36,6 +36,11 @@ void input_router_stop(void);
 // what the sound runs at, as the client sees it from inside the graph: false without JACK
 bool input_router_now(int *rate, int *frames);
 
+// from any thread: how much of each audio cycle the whole graph takes (0-100, PipeWire's
+// DSP load: every program playing, not only norns), and the dropouts (cycles it didn't
+// finish in time, as JACK's xruns) since the client started. false without JACK
+bool input_router_load(float *load, unsigned *dropouts);
+
 #ifdef __cplusplus
 }
 #endif

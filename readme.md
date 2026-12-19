@@ -66,6 +66,7 @@ Under the knobs:
 
 | Control | Does |
 |---|---|
+| DSP, DROP (above K1) | how the sound keeps up. **DSP** is how much of each audio cycle the sound takes, the peak of the last second, for every program playing through PipeWire (not only Zyxdrasil). **DROP** counts dropouts, cycles that weren't ready in time, which you hear as clicks. Each lights up when it matters: DSP from 80 %, DROP for 5 seconds after a dropout. Click it to set DROP to 0, before a set for example. Each dropout also goes into `~/zyxdrasil/norns.log` with the time. Dropouts: a larger buffer (SYSTEM > AUDIO) gives the sound more time |
 | INPUT | what Zyxdrasil's input hears, in turn: **MIC** your default input (a microphone or an audio interface), **SYS** the sound of every other program (a video in the browser, a synth), **PLUG** the CLAP plugin picked in SYSTEM > PLUGIN (only while one is loaded), **OFF** nothing. A first start is OFF, so a laptop's speakers don't feed back into its microphone; after that your choice is kept. In SYS the other programs still play as before, so norns' input monitor stays silent meanwhile |
 | PLUGIN | opens and closes the plugin's own window; with no plugin loaded, SYSTEM > PLUGIN to pick one. Lit while a plugin is loaded |
 | OUT, MUTE | the output level (the MIX page's "output"): click or drag along OUT, or turn the wheel over it; double-click for 0 dB. MUTE silences it and gives it back |

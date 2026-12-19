@@ -37,6 +37,11 @@ typedef struct {
     int input;         // INPUT_*
     double out_level;  // the OUT slider, 0-1
     bool muted;
+    // the audio meter (src/audio/meter.h): DSP in percent (-1: not known, "--"), DROP;
+    // each shown high when it says so
+    int dsp;
+    unsigned drops;
+    bool dsp_high, drop_fresh;
 } panel_t;
 
 void paint_window(cairo_t *cr, const layout_t *l, look_t look);

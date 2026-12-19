@@ -92,6 +92,36 @@ static void paint_color(cairo_t *cr, const palette_t *pal, const panel_t *p) {
     words(cr, r.x + r.w / 2, r.y + r.h / 2, "COLOR", CENTRE);
 }
 
+// --- the audio meter: DSP on the left, DROP on the right, at the column's top -------------------
+
+// a figure of the meter: faint, in the "on" colour (bold) when it is high, brighter under the mouse
+static void meter_part(cairo_t *cr, const palette_t *pal, double x, double y, const char *s, bool high, bool up,
+                       bool right) {
+    face(cr, 10, high);
+    colour(cr, high ? pal->on : pal->ink, high || up ? 1 : pal->faint + 0.1);
+    double width = advance(cr, s);
+    words(cr, right ? x - width : x, y, s, LEFT);
+}
+
+static void paint_meter(cairo_t *cr, const palette_t *pal, const panel_t *p) {
+    rect_t r = LAYOUT_METER;
+    bool up = p->hover == CONTROL_METER || p->pressed == CONTROL_METER;
+    double y = r.y + r.h / 2;
+    char s[24];
+    if (p->dsp < 0) {
+        snprintf(s, sizeof s, "DSP --");
+    } else {
+        snprintf(s, sizeof s, "DSP %d%%", p->dsp > 999 ? 999 : p->dsp);
+    }
+    meter_part(cr, pal, r.x, y, s, p->dsp_high, up, false);
+    if (p->drops > 999) {
+        snprintf(s, sizeof s, "DROP 999+");
+    } else {
+        snprintf(s, sizeof s, "DROP %u", p->drops);
+    }
+    meter_part(cr, pal, r.x + r.w, y, s, p->drop_fresh, up, true);
+}
+
 // --- the controls ------------------------------------------------------------------------------
 
 static void labels(cairo_t *cr, const palette_t *pal) {
@@ -217,6 +247,7 @@ void paint_column(cairo_t *cr, const layout_t *l, look_t look, const panel_t *p)
     labels(cr, pal);
     controls(cr, l, pal, p);
     paint_color(cr, pal, p);
+    paint_meter(cr, pal, p);
     cairo_restore(cr);
 }
 

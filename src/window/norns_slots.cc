@@ -20,12 +20,20 @@
 //   _norns.window_control(what, value)         Lua's own: the window calls it when an audio
 //                                              control is used (window.h)
 // with the INPUT switch (src/audio/audio_lua.h) and the plugin host (src/rack/rack_link.h).
+// the audio meter at the column's top (DSP, DROP: src/audio/meter.h) is fed from here, four
+// samples a second; a dropout goes into the log, and a click on the meter sets DROP to 0.
 // the virtual grid (grid_window.h) is plugged into norns' device list as a grid on USB is.
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 #include <cairo.h>
 #include <lauxlib.h>
@@ -43,6 +51,7 @@
 #include "call.h"
 #include "debug_build.h"
 #include "input_router.h"
+#include "meter.h"
 #include "paint.h"
 #include "rack_link.h"
 #include "window.h"
@@ -141,7 +150,110 @@ static void send_close(void) {
 }
 
 // an audio control: _norns.window_control(what, value)
+//// the audio meter (DSP, DROP): its own thread samples the graph's load and dropouts
+//// (input_router_load) into meter.h and hands the window what it should show
+
+namespace {
+std::mutex meter_lock; // all of these
+std::condition_variable meter_wake;
+bool meter_stop = false;
+std::thread meter_thread;
+meter_t meter;
+window_meter_t meter_shown = {-2, 0, false, false}; // what the window has
+long meter_sent_ms = 0;
+unsigned meter_unlogged = 0; // dropouts not in the log yet
+long meter_logged_ms = -1000000;
+} // namespace
+
+static long now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+// under meter_lock: to the window when it shows something new (a new DSP figure at most
+// once a second: it moves all the time), or anyway
+static void meter_show(long now, bool anyway) {
+    meter_view_t v = meter_view(&meter, now);
+    window_meter_t m = {v.dsp, v.drops, v.dsp_high, v.drop_fresh};
+    bool other = m.drops != meter_shown.drops || m.dsp_high != meter_shown.dsp_high ||
+                 m.drop_fresh != meter_shown.drop_fresh || (m.dsp < 0) != (meter_shown.dsp < 0);
+    bool dsp_moved = m.dsp != meter_shown.dsp && now - meter_sent_ms >= 1000;
+    if (anyway || other || dsp_moved) {
+        window_set_meter(m);
+        meter_shown = m;
+        meter_sent_ms = now;
+    }
+}
+
+// under meter_lock: dropouts into the log, at most a line a second (an overload brings dozens)
+static void meter_log(long now, int dsp) {
+    if (meter_unlogged == 0 || now - meter_logged_ms < 1000) {
+        return;
+    }
+    char when[16] = "";
+    time_t t = time(NULL);
+    struct tm tm;
+    if (localtime_r(&t, &tm) != NULL) {
+        strftime(when, sizeof when, "%H:%M:%S", &tm);
+    }
+    fprintf(stderr, "audio: %u dropout%s at %s, DSP %d%%\n", meter_unlogged, meter_unlogged == 1 ? "" : "s", when,
+            dsp);
+    meter_unlogged = 0;
+    meter_logged_ms = now;
+}
+
+static void meter_main(void) {
+    std::unique_lock<std::mutex> g(meter_lock);
+    while (!meter_stop) {
+        meter_wake.wait_for(g, std::chrono::milliseconds(250));
+        if (meter_stop) {
+            break;
+        }
+        long now = now_ms();
+        float load = 0;
+        unsigned drops = 0;
+        if (input_router_load(&load, &drops)) {
+            meter_unlogged += meter_sample(&meter, load, drops, now);
+        }
+        meter_log(now, meter_view(&meter, now).dsp);
+        meter_show(now, false);
+    }
+}
+
+static void meter_start(void) {
+    std::lock_guard<std::mutex> g(meter_lock);
+    meter_init(&meter);
+    meter_stop = false;
+    meter_thread = std::thread(meter_main);
+}
+
+static void meter_end(void) {
+    {
+        std::lock_guard<std::mutex> g(meter_lock);
+        meter_stop = true;
+    }
+    meter_wake.notify_all();
+    if (meter_thread.joinable()) {
+        meter_thread.join();
+    }
+}
+
+// a click on the meter: DROP is 0 again
+static void meter_click(void) {
+    std::lock_guard<std::mutex> g(meter_lock);
+    long now = now_ms();
+    meter_unlogged = 0;
+    meter_reset(&meter);
+    meter_show(now, true);
+    fprintf(stderr, "audio: DROP set to 0\n");
+}
+
 static void send_control(const char *what, double value) {
+    if (strcmp(what, "meter") == 0) {
+        meter_click();
+        return;
+    }
     char number[32];
     snprintf(number, sizeof number, "%.6g", value);
     const char *args[] = {what, number};
@@ -299,11 +411,13 @@ static int screen_setup(matron_io_t *io) {
         fprintf(stderr, "window: Zyxdrasil runs without its window\n");
         return -1;
     }
+    meter_start();
     return 0;
 }
 
 static void screen_destroy(matron_io_t *io) {
     (void)io;
+    meter_end();
     window_stop();
     audio_lua_stop();
 }
