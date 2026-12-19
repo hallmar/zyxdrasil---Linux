@@ -157,10 +157,13 @@ For every instrument:
 ### Controllers
 
 - **Grid (16 × 8)**, a pattern launcher that follows the Project screen: launch slots and rows, mark and go, mute,
-  solo, stop per track, retrig hold, beat repeat (hold SHIFT), FX throws (hold THROW), scroll, and play with
+  solo, stop per track (SHIFT+stop), retrig hold, beat repeat (hold SHIFT), FX throws (hold THROW), scroll, and play with
   SHIFT held.
-- **Grid note page** (NOTE, column 15 row 1): play the selected track from the grid, in an orthogonal (an octave
+- **Grid note page** (NOTE, column 15 row 6): play the selected track from the grid, in an orthogonal (an octave
   per row) or staggered (piano-like) layout, with a velocity fader, track select and octave up/down.
+- **Grid knob page** (KNOB, column 15 row 4): knobs 1–4 and the volume of the selected track as five
+  12-step faders, with track select.
+- **Grid mixer page** (MIXER, column 15 row 5): the volumes of all 8 tracks as 12-step faders.
 - **Arc**: rings 1–4 turn knobs 1–4 of the selected track; press a ring to see what it controls.
 - **MIDI feedback**: mapped knobs send their value back to the controller after pattern starts, instrument
   loads and arc turns.
@@ -525,7 +528,7 @@ steps), `+` and `_` one step, BACKSPACE back to the default.
 
 - Play and stop: CTRL+ENTER, K1+K3, grid SHIFT+PLAY, or MIDI start and stop from a chosen device
   (PARAMETERS > MIDI) *(zxcvbn)*.
-- Queue slots, rows and marked slots; empty slots queue a stop; the grid's stop row stops a track.
+- Queue slots, rows and marked slots; empty slots queue a stop; the grid's stop row stops a track (with SHIFT held).
 - Launch quantize: pattern end, none, or 6, 12, 24, 48, 96, 192, 384 or 768 pulses.
 - Follow actions, islands and pattern tempo (see Pattern settings).
 - Tempo 1–300 BPM in Project settings (SHIFT+LEFT/RIGHT: 10 BPM at a time).
@@ -570,32 +573,37 @@ Grid (16 × 8):
 
 ```
          1  2  3  4  5  6  7  8 | 9    10-14  15     16
-   1     slots, tracks 1-8      | row    .    NOTE   UP
-   2     slots                  | row    .    .      DOWN
-   3     slots                  | row    .    SHIFT  PLAY
-   4     slots                  | row    .    MARK   GO
-   5     slots                  | row    .    THROW  .
-   6     slots                  | row    .    .      .
+   1     slots, tracks 1-8      | row    .    SHIFT  PLAY
+   2     slots                  | row    .    MARK   GO
+   3     slots                  | row    .    THROW  UP
+   4     slots                  | row    .    KNOB   DOWN
+   5     slots                  | row    .    MIXER  .
+   6     slots                  | row    .    NOTE   .
    7     mute T1-T8             | stop T1-T8
    8     solo T1-T8             | retrig hold T1-T8
 ```
 
+- SHIFT, PLAY and the page buttons (KNOB, MIXER, NOTE) are in the same place on every page. A page button
+  goes to that page; the lit one goes back to the launcher. SHIFT+PLAY plays and stops.
 - Rows 1–6 are the rows the Project screen shows; UP and DOWN scroll it (held, they keep going).
 - Tap a slot to queue it; hold MARK and tap to mark it; GO queues the marks; column 9 queues the row.
 - Lit: playing bright, queued blinking, marked half, holding a pattern dim.
-- SHIFT held: the slots are beat repeats (column = track, row = repeat 1–6); SHIFT+PLAY plays and stops.
+- SHIFT held: the slots are beat repeats (column = track, row = repeat 1–6).
+- Stop: hold SHIFT and tap a track's stop pad, so it isn't hit by accident; a tap alone shows a hint.
 - THROW held: slot row 1 is delay throws, row 2 reverb throws (column = track).
-- NOTE switches to the note page and back.
+- A hold (MARK, THROW, a throw, a repeat, retrig) ends when you let go, even if the page has changed since.
 
-Grid note page:
+Grid note page (NOTE):
 
 ```
          1 ... 12     | 13        14        15     16
-   1     notes        | velocity  track 1   NOTE   OCT up
-   2     notes        | 127 at    track 2   .      OCT down
-   3     notes        | the top,  track 3   SHIFT  PLAY
-   4-6   notes        | 1 at the  ...       .      .
-   7     notes        | bottom    track 7   STAG   .
+   1     notes        | velocity  track 1   SHIFT  PLAY
+   2     notes        | 127 at    track 2   .      .
+   3     notes        | the top,  track 3   .      OCT up
+   4     notes        | 1 at the  track 4   KNOB   OCT down
+   5     notes        | bottom    track 5   MIXER  .
+   6     notes        |           track 6   NOTE   .
+   7     notes        |           track 7   STAG   .
    8     notes        |           track 8   ORTH   .
 ```
 
@@ -607,6 +615,34 @@ Grid note page:
   lasts while its pad is held (mx.samples, trom, infinite pad, crow and clip play one beat).
 - Velocity: a fader, 127, 111, 95, 79, 63, 31, 15, 1; it plays as `v` in dB (127 = 0 dB, 63 = −6 dB).
 - Lit: C bright, notes in the track's scale dim, held pads full.
+
+Grid knob page (KNOB):
+
+```
+         1 ... 12     | 13   14        15     16
+   1     knob 1       | .    track 1   SHIFT  PLAY
+   2     knob 2       | .    track 2   .      .
+   3     knob 3       | .    track 3   .      .
+   4     knob 4       | .    track 4   KNOB   .
+   5     volume       | .    track 5   MIXER  .
+   6-8   .            | .    track 6-8 NOTE   .
+```
+
+- Knobs 1–4 of the selected track (column 14, or CTRL+1–8), the same knobs as the arc, the Mixer and MIDI:
+  12 steps, 0 % at the left, 100 % at the right. A tap sets the knob there; the screen shows what it did.
+- Volume: −48, −36, −27, −21, −16, −12, −9, −6, −3, 0, +3, +6 dB.
+- SHIFT held: the two end pads move a knob one step (1 %) or the volume 0.5 dB down or up.
+- Lit up to the live value, the pad at the value bright; a knob with nothing to do on this instrument is dark.
+
+Grid mixer page (MIXER):
+
+```
+         1 ... 12     | 13   14   15     16
+   1-8   T1-T8 volume | .    .    SHIFT  PLAY (rows 1, 4-6 of column 15 as on every page)
+```
+
+- The volumes of all 8 tracks, each row like the knob page's volume row (12 steps, SHIFT + end pads 0.5 dB).
+- A muted track's row is dim.
 
 Arc: rings 1–4 turn knobs 1–4 of the selected track (one turn is the whole range); pressing a ring shows what
 it controls.

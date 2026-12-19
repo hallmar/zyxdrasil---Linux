@@ -1,5 +1,5 @@
 # what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
 # linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
-commit 5443aeb222e0343ac1b799b22d59df3732cd9733
-date 2026-12-17T22:26:13+00:00
-subject Hold the norns monitor silent while zyxdrasil runs
+commit 9b6164182a0614180ec7f42fe4ec1dc942f20de5
+date 2026-12-19T14:00:26+00:00
+subject Docs: grid page diagrams (LibreOffice Draw + PDF)
