@@ -240,6 +240,130 @@ function VTerm:change_octave_in_line(str,octave_change)
   return str
 end
 
+-- CTRL+SHIFT+UP/DOWN: the line's notes a semitone up or down (d=+-1). Notes are written with
+-- sharps (c#4); a note without an octave keeps none. Chords (Cmaj7, Am/e;5) move their root and bass,
+-- and ;octave when the root passes B-C. hex (drum, oilcan): each digit moves by one; a digit that would
+-- leave 0..hex_max leaves the line as it is (returns it and true). Comments and phrase / chain lines are
+-- left alone.
+local PITCH={c=0,d=2,e=4,f=5,g=7,a=9,b=11}
+local SHARP_NAMES={"c","c#","d","d#","e","f","f#","g","g#","a","a#","b"}
+
+-- a note name at the start of s (letter, # s or b), as a pitch class; and its length
+local function read_name(s)
+  local letter=s:sub(1,1):lower()
+  local pc=PITCH[letter]
+  if pc==nil then
+    return nil
+  end
+  local acc=s:sub(2,2)
+  if acc=="#" or (acc=="s" and letter~="e" and letter~="b") then
+    return (pc+1)%12,2,pc+1>11
+  elseif acc=="b" then
+    -- cb is B and fb is E of the same octave number, as the pattern language reads them
+    return (pc-1)%12,2,false
+  end
+  return pc,1,false
+end
+
+-- lowercase notes run together (c4e4g4, c#, eb3)
+local function shift_notes(w,d)
+  local out=""
+  local i=1
+  while i<=#w do
+    local pc,len,wrapped=read_name(w:sub(i))
+    if pc==nil then
+      break
+    end
+    local j=i+len
+    local oct=w:sub(j):match("^%-?%d+")
+    local name=w:sub(i,j-1)
+    if oct~=nil then
+      local o=tonumber(oct)
+      if wrapped then
+        o=o+1 -- b# is the next octave's c
+      end
+      local m=12*(o+1)+pc+d
+      out=out..SHARP_NAMES[m%12+1]..math.floor(m/12-1)
+      j=j+#oct
+    else
+      out=out..SHARP_NAMES[(pc+d)%12+1]
+    end
+    i=j
+  end
+  return out..w:sub(i)
+end
+
+-- an uppercase chord: its root, a /bass and ;octave
+local function shift_chord(w,d)
+  local pc,len=read_name(w)
+  if pc==nil then
+    return w
+  end
+  local rest=w:sub(len+1)
+  local root=SHARP_NAMES[(pc+d)%12+1]:upper()
+  local passed=pc+d>11 and 1 or (pc+d<0 and -1 or 0)
+  rest=rest:gsub("/([a-gA-G][#sb]?)",function(b)
+    local bpc=read_name(b)
+    local n=SHARP_NAMES[(bpc+d)%12+1]
+    return "/"..(b:sub(1,1):match("%u") and n:upper() or n)
+  end,1)
+  if passed~=0 then
+    rest=rest:gsub(";(%-?%d+)",function(o) return ";"..(tonumber(o)+passed) end,1)
+  end
+  return root..rest
+end
+
+local function shift_hex(w,d,max)
+  local out=""
+  local i=1
+  local edge=false
+  while i<=#w do
+    local n=tonumber(w:sub(i,i),16)
+    if n==nil then
+      break
+    end
+    if n+d<0 or n+d>max then
+      edge=true
+    end
+    out=out..string.format("%x",util.clamp(n+d,0,max))
+    i=i+1
+  end
+  return out..w:sub(i),edge
+end
+
+function VTerm.transpose_line(str,d,hex,hex_max)
+  local first=str:match("^%s*(%S*)")
+  if first:sub(1,1)=="#" or first=="phrase" or first=="chain" then
+    return str
+  end
+  local comment=false
+  local edge=false
+  local out=str:gsub("(%S+)",function(word)
+    if comment or word:sub(1,1)=="#" then
+      comment=true
+      return word
+    end
+    local open,body,close=word:match("^(%(*)(.-)(%)*)$")
+    local c=body:sub(1,1)
+    if hex then
+      if c:match("%x") then
+        local e
+        body,e=shift_hex(body,d,hex_max or 15)
+        edge=edge or e
+      end
+    elseif c:match("[a-g]") then
+      body=shift_notes(body,d)
+    elseif c:match("[A-G]") then
+      body=shift_chord(body,d)
+    end
+    return open..body..close
+  end)
+  if edge then
+    return str,true
+  end
+  return out
+end
+
 function VTerm:move_cursor(row,col)
   if next(self.lines)==nil then
     do return end

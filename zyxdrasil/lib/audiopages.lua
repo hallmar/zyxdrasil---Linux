@@ -3,8 +3,7 @@
 -- The rows are params (PARAMETERS > AUDIO IN, AUDIO OUT), saved with the project and MIDI-mappable;
 -- only the output level is the system param output_level (SYSTEM > LEVELS > output), not saved.
 -- Levels are in dB and step as on the Mixer: 0.5 dB (SHIFT: 3 dB), -60 to +6 dB, below -60 is off.
--- AUDIO IN in stereo shows one set for both sides (R follows L, its pan mirrored: "width");
--- in mono+mono a set for each side.
+-- AUDIO IN is stereo: one set for both sides (R follows L, its pan mirrored: "width").
 local AudioPages={}
 
 local DB_MIN,DB_MAX=-60,6
@@ -70,19 +69,8 @@ local function in_rows(rows,lr,stereo)
 end
 
 function AudioPages.in_rows()
-  local rows={
-    {heading="input"},
-    {id="audioin_linked",label="mode"},
-  }
-  if params.lookup["audioin_linked"]==nil or params:get("audioin_linked")==2 then -- (screens are made before the params)
-    table.insert(rows,{heading="stereo"})
-    in_rows(rows,"L",true)
-  else
-    table.insert(rows,{heading="left"})
-    in_rows(rows,"L",false)
-    table.insert(rows,{heading="right"})
-    in_rows(rows,"R",false)
-  end
+  local rows={{heading="stereo input"}}
+  in_rows(rows,"L",true)
   return rows
 end
 

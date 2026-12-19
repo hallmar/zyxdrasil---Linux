@@ -1,5 +1,5 @@
 # what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
 # linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
-commit 0d681499c0f584ce47f09af03e5c9a0c77e44bf3
-date 2026-12-16T22:17:10+00:00
-subject mx.synths: per-voice makeup gain to match the other clades
+commit 5443aeb222e0343ac1b799b22d59df3732cd9733
+date 2026-12-17T22:26:13+00:00
+subject Hold the norns monitor silent while zyxdrasil runs

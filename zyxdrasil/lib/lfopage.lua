@@ -1,11 +1,22 @@
 -- the LFO page: CTRL+I on the Instrument screen (CTRL+I again goes back). One LFO at a time, its
--- 6 settings on the left, its shape and where it is on the right, with its speed under it.
+-- settings on the left, its shape and where it is on the right, with its speed under it. The shape
+-- row goes on past the LFO shapes to the envelopes (AD, AHD, ADSR), which have their own rows.
 --   UP/DOWN, E2          select a setting (PAGE UP/DOWN: PAGE_ROWS at a time)
 --   LEFT/RIGHT, E3       change it (SHIFT: coarse)
 --   CTRL+LEFT/RIGHT, 1-4 the LFO shown
 local LfoPage={}
 
-local ROWS={"target","shape","rate","amount","dir","mode"}
+-- the rows, per kind (lfo_.kinds)
+local ROWS_OF={
+  {"target","shape","rate","amount","dir","mode"},
+  {"target","shape","attack","decay","amount"},
+  {"target","shape","attack","hold","decay","amount"},
+  {"target","shape","attack","decay","sustain","release","amount"},
+}
+local ENV_FIELD={attack="atk",hold="hld",decay="dec",sustain="sus",release="rel"}
+local function rows_of(l)
+  return ROWS_OF[l.kind] or ROWS_OF[1]
+end
 -- the drawing: x, top, width, height
 local SX,SY,SW,SH=88,10,39,38
 
@@ -38,14 +49,18 @@ end
 
 function LfoPage:value(inst,row)
   local l=inst.lfos[self.slot]
-  local name=ROWS[row]
+  local name=rows_of(l)[row]
   if name=="target" then
     if l.target=="" then
       return "none"
     end
     return schema.label_for(inst.type,function(field) return instrument_.value(inst,field) end,l.target)
   elseif name=="shape" then
-    return lfo_.shapes[l.shape]
+    return lfo_.is_env(l) and (lfo_.kinds[l.kind].." env") or lfo_.shapes[l.shape]
+  elseif name=="sustain" then
+    return string.format("%d%%",l.sus)
+  elseif ENV_FIELD[name]~=nil then
+    return string.format("%d ms",l[ENV_FIELD[name]])
   elseif name=="rate" then
     return string.format("%d pls",l.rate)
   elseif name=="amount" then
@@ -82,7 +97,7 @@ function LfoPage:change(inst,d,coarse)
   for k,x in pairs(inst.lfos[self.slot]) do
     l[k]=x
   end
-  local name=ROWS[self.row]
+  local name=rows_of(l)[self.row]
   if name=="target" then
     local list=self:choices(inst)
     local idx=1
@@ -93,7 +108,20 @@ function LfoPage:change(inst,d,coarse)
     end
     l.target=list[util.clamp(idx+d,1,#list)]
   elseif name=="shape" then
-    l.shape=util.clamp(l.shape+d,1,#lfo_.shapes)
+    -- the LFO shapes, then the envelopes; an LFO keeps its shape while it's an envelope
+    local n=#lfo_.shapes
+    local i=util.clamp((l.kind>1 and n+l.kind-1 or l.shape)+d,1,n+#lfo_.kinds-1)
+    l.kind=i>n and i-n+1 or 1
+    if i<=n then
+      l.shape=i
+    end
+    self.row=util.clamp(self.row,1,#rows_of(l))
+  elseif name=="sustain" then
+    l.sus=util.clamp(l.sus+d*(coarse and 10 or 1),0,100)
+  elseif ENV_FIELD[name]~=nil then
+    local k=ENV_FIELD[name]
+    local step=l[k]<100 and 5 or (l[k]<1000 and 10 or 50)
+    l[k]=util.clamp(l[k]+d*step*(coarse and 10 or 1),0,lfo_.ENV_MS_MAX)
   elseif name=="rate" then
     if coarse then
       l.rate=rate_step(l.rate,d)
@@ -101,7 +129,7 @@ function LfoPage:change(inst,d,coarse)
       l.rate=util.clamp(l.rate+d,lfo_.RATE_MIN,lfo_.RATE_MAX)
     end
   elseif name=="amount" then
-    l.amount=util.clamp(l.amount+d*(coarse and 10 or 1),0,100)
+    l.amount=util.clamp(l.amount+d*(coarse and 10 or 1),-100,100)
   elseif name=="dir" then
     l.dir=util.clamp(l.dir+d,1,#lfo_.dirs)
   elseif name=="mode" then
@@ -118,13 +146,14 @@ function LfoPage:keyboard(inst,k,v)
   if v==0 then
     return
   end
+  local count=#rows_of(inst.lfos[self.slot])
   if k=="UP" then
-    self.row=util.clamp(self.row-1,1,#ROWS)
+    self.row=util.clamp(self.row-1,1,count)
   elseif k=="DOWN" then
-    self.row=util.clamp(self.row+1,1,#ROWS)
+    self.row=util.clamp(self.row+1,1,count)
   elseif k=="PAGEUP" or k=="PAGEDOWN" then
     if v==1 then
-      self.row=util.clamp(self.row+(k=="PAGEUP" and -PAGE_ROWS or PAGE_ROWS),1,#ROWS)
+      self.row=util.clamp(self.row+(k=="PAGEUP" and -PAGE_ROWS or PAGE_ROWS),1,count)
     end
   elseif k=="LEFT" then
     self:change(inst,-1,false)
@@ -141,11 +170,12 @@ function LfoPage:keyboard(inst,k,v)
   elseif tonumber(k)~=nil and tonumber(k)>=1 and tonumber(k)<=lfo_.COUNT then
     self:select_slot(tonumber(k))
   end
+  self.row=util.clamp(self.row,1,#rows_of(inst.lfos[self.slot]))
 end
 
 function LfoPage:enc(inst,k,d)
   if k==2 then
-    self.row=util.clamp(self.row+(d>0 and 1 or -1),1,#ROWS)
+    self.row=util.clamp(self.row+(d>0 and 1 or -1),1,#rows_of(inst.lfos[self.slot]))
   elseif k==3 then
     self:change(inst,d>0 and 1 or -1,false)
   end
@@ -158,6 +188,15 @@ function LfoPage:phase(inst,l)
   local start=lfo_.reset_beat or 0
   local t=tracks~=nil and tracks[TP_x] or nil
   local note_beat=t~=nil and t.loaded_inst==inst.id and t.lfo_note_beat or nil
+  if lfo_.is_env(l) then
+    -- an envelope: how far through its drawing, from the last note; nil once it has finished
+    if note_beat==nil then
+      return nil
+    end
+    local sec=(clock.get_beats()-note_beat)*clock.get_beat_sec()
+    local ph=sec/lfo_.env_time(l)
+    return ph<1 and ph or nil
+  end
   if l.mode>1 then
     if note_beat~=nil and note_beat>=start then
       start=note_beat
@@ -174,9 +213,21 @@ function LfoPage:phase(inst,l)
   return math.max(cycles,0)
 end
 
--- the shape's height at phase ph, in screen y
+-- the shape's height at phase ph, in screen y. An envelope is drawn over lfo_.env_time, with an
+-- ADSR's note a quarter second past its attack and decay; turned over when the amount is below 0.
 local function shape_y(l,ph)
+  if lfo_.is_env(l) then
+    local len=(l.atk+l.dec)/1000+0.25
+    local e=lfo_.env_value(l,ph*lfo_.env_time(l),len) or 0
+    if l.amount<0 then
+      e=1-e
+    end
+    return SY+SH-1-e*(SH-2)
+  end
   local s=lfo_.shape_value(l.shape,ph)
+  if l.amount<0 then
+    s=-s
+  end
   if l.dir==2 then
     return SY+SH-1-(s+1)/2*(SH-2)
   end
@@ -199,7 +250,8 @@ function LfoPage:redraw(inst)
   end
   screen.text_right(marks)
 
-  for row=1,#ROWS do
+  local rows=rows_of(l)
+  for row=1,#rows do
     local y=8*row+7
     local selected=row==self.row
     if selected then
@@ -209,7 +261,7 @@ function LfoPage:redraw(inst)
     end
     screen.level(selected and look.selected or look.text)
     screen.move(2,y)
-    screen.text(ROWS[row])
+    screen.text(rows[row])
     screen.move(31,y)
     screen.text(self:value(inst,row))
   end
@@ -238,7 +290,7 @@ function LfoPage:redraw(inst)
   end
   screen.level(on and look.text or look.label)
   screen.move(127,SY+SH+7)
-  screen.text_right(lfo_.speed_text(l.rate))
+  screen.text_right(lfo_.is_env(l) and string.format("%.2fs",lfo_.env_time(l)) or lfo_.speed_text(l.rate))
 end
 
 return LfoPage

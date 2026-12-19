@@ -47,10 +47,13 @@ end
 
 function clade:init()
   self.inst_n=1 -- the instrument shown (also "the last viewed")
-  self.row=1
+  self.row=2 -- the name row (1 is the library's save and load)
   self.top=1 -- first visible row
   self.timbre=1 -- oilcan timbre shown
-  self.mode="fields" -- "fields", "sample", "files" (sample picker), "kits" (oilcan kit list), "lfo" or "record"
+  self.mode="fields" -- "fields", "sample", "files" (sample picker), "kits" (oilcan kit list), "lfo", "record"
+  -- or "library" (the instrument library's load list, lib/instlib.lua)
+  self.lib=instlib_:new()
+  self.lib_pick=1 -- the library row's field: 1 save, 2 load
   self.lfo=lfopage_:new()
   self.target=nil -- the pattern ENTER assigns to
   self.kits=kitlist_:new()
@@ -90,7 +93,7 @@ end
 function clade:rows()
   local inst=self:inst()
   local ty=schema.types[inst.type]
-  local rows={{kind="name",label="name"},{kind="type",label="type"}}
+  local rows={{kind="library",label="library"},{kind="name",label="name"},{kind="type",label="type"}}
   if ty.sample then
     table.insert(rows,{kind="sample",label="sample"})
   end
@@ -235,7 +238,9 @@ end
 
 function clade:change(r,d,coarse)
   local inst=self:inst()
-  if r.kind=="type" then
+  if r.kind=="library" then
+    self.lib_pick=util.clamp(self.lib_pick+d,1,2)
+  elseif r.kind=="type" then
     local idx=1
     for i,t in ipairs(schema.type_order) do
       if t==inst.type then
@@ -424,6 +429,8 @@ function clade:help_rows()
     return help_.files_rows(),"HELP files"
   elseif self.mode=="kits" then
     return help_.kits_rows(),"HELP kits"
+  elseif self.mode=="library" then
+    return help_.instlib_rows(),"HELP library"
   elseif self.mode=="lfo" then
     return help_.lfo_rows(),"HELP lfo"
   elseif self.mode=="record" then
@@ -478,7 +485,7 @@ function clade:keyboard(k,v)
     return
   end
   if k=="CTRL+R" then
-    if v==1 and (self.mode~="files" and self.mode~="kits") then
+    if v==1 and (self.mode~="files" and self.mode~="kits" and self.mode~="library") then
       self:toggle_record()
     end
     return
@@ -493,6 +500,16 @@ function clade:keyboard(k,v)
       return
     end
     self.lfo:keyboard(inst,k,v)
+    return
+  end
+  if self.mode=="library" then
+    if k=="ESC" then
+      if v==1 then
+        self.mode="fields"
+      end
+    elseif self.lib:keyboard(inst,k,v) then
+      self.mode="fields" -- loaded
+    end
     return
   end
   if k=="TAB" then
@@ -530,7 +547,11 @@ function clade:keyboard(k,v)
   end
   local rows=self:rows()
   local r=rows[self.row] or rows[1]
-  if k=="ENTER" then
+  if k=="ENTER" and r.kind=="library" then
+    if v==1 then
+      self:library()
+    end
+  elseif k=="ENTER" then
     if v==1 then
       self:assign()
     end
@@ -594,6 +615,9 @@ function clade:enc(k,d)
   elseif self.mode=="kits" then
     self.kits:enc(inst,k,d)
     return
+  elseif self.mode=="library" then
+    self.lib:enc(inst,k,d)
+    return
   elseif self.mode=="lfo" then
     self.lfo:enc(inst,k,d)
     return
@@ -620,6 +644,17 @@ function clade:key(k,z)
       self.mode="fields"
     else
       self.kits:key(inst,k,z)
+    end
+  elseif self.mode=="library" then
+    if k==2 and z==1 then
+      self.mode="fields"
+    elseif k==3 and z==1 and self.lib:load(inst) then
+      self.mode="fields"
+    end
+  elseif self.mode=="fields" and k==3 and z==1 then
+    local rows=self:rows()
+    if (rows[self.row] or {}).kind=="library" then
+      self:library() -- K3 on the library row: save or load, like ENTER
     end
   end
 end
@@ -656,6 +691,9 @@ function clade:redraw()
       return
     end
     self.mode="fields"
+  elseif self.mode=="library" then
+    self.lib:redraw(inst)
+    return
   end
 
   -- header: number and name, then which pattern uses it
@@ -698,6 +736,10 @@ function clade:redraw()
     screen.move(2,y)
     local label=self:row_label(r)
     screen.text(label)
+    if r.kind=="library" then
+      self:draw_library(y,selected)
+      goto next_row
+    end
     screen.move(127,y)
     local value=self:row_value(r)
     local sounding=self:row_sounding(r)
@@ -708,6 +750,39 @@ function clade:redraw()
       value=(inst.name)..""..(#inst.name<NAME_MAX and "_" or "")
     end
     screen.text_right(value)
+    ::next_row::
+  end
+end
+
+-- the library row: two small fields, save and load. The picked one is a chip in the header's colours
+-- while the row is selected; the other is plain text
+function clade:draw_library(y,selected)
+  local inst=self:inst()
+  local fields={{x=78,w=24,text=self.lib:save_waiting(inst) and "again?" or "save"},{x=104,w=24,text="load"}}
+  for i,f in ipairs(fields) do
+    if selected and self.lib_pick==i then
+      screen.level(look.bar)
+      screen.rect(f.x,y-6,f.w,8)
+      screen.fill()
+      screen.level(look.bar_text)
+    else
+      screen.level(selected and look.text or look.label)
+    end
+    screen.move(f.x+f.w/2,y)
+    screen.text_center(f.text)
+  end
+end
+
+-- ENTER (K3) on the library row: save the shown instrument, or open the list to load one
+function clade:library()
+  local inst=self:inst()
+  if self.lib_pick==1 then
+    if self.lib:save(inst)=="name" then
+      self.row=2 -- the name row
+    end
+  else
+    self.lib:refresh()
+    self.mode="library"
   end
 end
 

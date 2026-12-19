@@ -45,6 +45,8 @@ Contents: [At a glance](#at-a-glance) · [New features](#new-features) ·
   instrument's type and back restores its settings for that type.
 - **Instrument screen (CTRL+I).** Shows the highlighted pattern's instrument. When it isn't assigned to the
   current pattern, the header says how many patterns use it ("I05 3 pat").
+- **Instrument library.** The Instrument screen's top row saves the shown instrument on its own, or loads a
+  saved one into its number, so sounds move between projects.
 - **Pattern screen (CTRL+P).** The pattern text, with the playing note underlined, a side strip with the
   track, the pattern number and play progress, and an optional summary line of the follow actions.
 - **Pattern settings (CTRL+P on the Pattern screen).** Per pattern:
@@ -70,7 +72,7 @@ Contents: [At a glance](#at-a-glance) · [New features](#new-features) ·
   good copies leave it missing. The message says what happened ("DubTest: found 3, 1 missing"), the
   Instrument screen shows "missing <file>" on the sample row of one still missing, and the console (maiden)
   lists each path, old and new. Save to keep the new paths.
-- **Merging (Project settings > merge).** Brings the songs of another project, or a zxcvbn PSET, into the open
+- **Merging (Project settings > merge)** Brings the songs of another project, or a zxcvbn PSET, into the open
   one, to build a live set: its patterns, the instruments they use and its row names, with new numbers.
   Settings don't come along. The song appears as a box on the Project screen to move to empty rows and drop
   (more under Saving, below).
@@ -113,14 +115,16 @@ Contents: [At a glance](#at-a-glance) · [New features](#new-features) ·
 | drum | from zxcvbn | the slicer, with a new sample view (below) |
 | melodic | from zxcvbn | |
 | clip | **new** | a looping sample, like a clip in Ableton Live: starts when its slot launches, loops in time by itself, any note restarts it |
-| midi | from zxcvbn | adds program change per pattern, and any CC per note (`j74!40`) |
+| midi | from zxcvbn | adds program change per pattern, any CC per note (`j74!40`), and an external input: the synth's audio back in through the track (below) |
 | crow | from zxcvbn | also drives Just Friends through crow ("jf" outputs) |
 
 For every instrument:
 
 - **4 LFOs** per instrument, on their own page (CTRL+I on the Instrument screen): target, rate in pulses,
   amount, shape (sine, triangle, up, down, square, random, smooth, exponential up and down), both ways or up
-  only, and free, retrig, hold or once. A note can change them with `m<n>:<rate>:<shape>:<amount>`.
+  only, and free, retrig, hold or once. A note can change them with `m<n>:<rate>:<shape>:<amount>`. Each
+  can be an envelope instead (AD, AHD or ADSR, like the M8's mod slots): it restarts on every note, so a
+  filter envelope on a sample or a pitch drop on trom.
 - **4 macro knobs** per track. Each instrument chooses which field a knob moves and over what range. Knobs
   can be MIDI mapped (PARAMETERS > MAP), turned from the Mixer and the arc, and sent back to a controller
   (MIDI feedback).
@@ -155,6 +159,8 @@ For every instrument:
 - **Grid (16 × 8)**, a pattern launcher that follows the Project screen: launch slots and rows, mark and go, mute,
   solo, stop per track, retrig hold, beat repeat (hold SHIFT), FX throws (hold THROW), scroll, and play with
   SHIFT held.
+- **Grid note page** (NOTE, column 15 row 1): play the selected track from the grid, in an orthogonal (an octave
+  per row) or staggered (piano-like) layout, with a velocity fader, track select and octave up/down.
 - **Arc**: rings 1–4 turn knobs 1–4 of the selected track; press a ring to see what it controls.
 - **MIDI feedback**: mapped knobs send their value back to the controller after pattern starts, instrument
   loads and arc turns.
@@ -202,6 +208,9 @@ zxcvbn. New or different:
   K1+K2 still mutes and K1+K3 still plays.
 - **CTRL+S.** On the Project screen it saves the project. On the Pattern screen it still re-reads the pattern
   text, as in zxcvbn.
+- **DJ filter on samples and external input.** Melodic, drum, clip and midi's external input have a one-knob
+  DJ filter (low-pass below 0, high-pass above) instead of a resonant low-pass. Their `i` code is now
+  −100..100 on it: an older pattern's `i` on these types sounds different.
 - **Clade becomes instrument type**, chosen per instrument, not per track. Track-level settings (volume,
   probability, transpose, scale, mute groups and so on) stay on the track.
 - **Screen look.** One set of brightness levels across all screens; fonts chosen to fit the small screen.
@@ -270,7 +279,8 @@ On every screen:
 - 8 track columns by 255 rows of slots, rows numbered 01–FF. A slot holds a pattern number.
 - Arrows move; holding UP or DOWN keeps going.
 - CTRL+LEFT/RIGHT step through the existing patterns (on an empty slot: starts from the last one used).
-- CTRL+SHIFT+RIGHT puts a new empty pattern in the slot; CTRL+SHIFT+C clones the slot's pattern.
+- CTRL+SHIFT+RIGHT puts a new empty pattern in the slot; pressed again on that empty pattern it takes the
+  next free number above, CTRL+SHIFT+LEFT the next below. CTRL+SHIFT+C clones the slot's pattern.
 - SHIFT+arrows select a box of slots from where the cursor was (a plain arrow or ESC drops it).
 - CTRL+C copies the box (or the slot), CTRL+X cuts it; CTRL+V pastes with its top-left on the cursor, over
   what's there (empty slots too; past track 8 or row FF is left out). CTRL+SHIFT+V pastes copies: each
@@ -300,6 +310,9 @@ pattern number and how far through the pattern play is.
 - CTRL+C copies the line, CTRL+V pastes it above the cursor's line, CTRL+X deletes the line; CTRL+SHIFT+C and CTRL+SHIFT+V
   copy and paste the whole pattern; CTRL+Q empties it *(zxcvbn)*.
 - CTRL+UP and CTRL+DOWN move the notes on the line up or down an octave *(zxcvbn)*.
+- CTRL+SHIFT+UP and CTRL+SHIFT+DOWN move them a semitone, written with sharps (`c4` → `c#4`, `b4` → `c5`);
+  chords move their root and bass (`Am/e;5` → `A#m/f;5`). Drum and oilcan lines move each digit by one;
+  a digit already at the end leaves the line as it is. CTRL+S applies it, as with typing.
 - CTRL+S reads the text in, so the pattern plays what is written *(zxcvbn)*.
 - TAB shows the instrument's sample, when it has one.
 - norns: K2 and K3 go to the previous and next track; K1+K2 mutes; K1+K3 plays and stops. E1 is the track's
@@ -331,7 +344,7 @@ Codes after a note:
 | `o` | shift the note later, in pulses | |
 | `r` `s` `t` | arpeggio shape (u d ud du co di codi), length in notes, step in pulses | |
 | `j` | per type: mx.synths mod 1–4 (1–400, 100 per mod), drum, oilcan and clip decimate, pad swell, midi `j74!40` (CC 74 value 40, any CC, several per note), zassersby wavefold, einradda resonance, trom sweep | |
-| `i` | filter cutoff (note = i+30); zassersby FM low; trom width | 0–105 |
+| `i` | filter cutoff (note = i+30); melodic, drum, clip and midi: DJ filter, below 0 low-pass, above high-pass (−100..100); zassersby FM low; trom width | 0–105 |
 | `k` | attack; zassersby FM high | 5–2000 ms |
 | `l` | release; trom decay; oilcan release | 5–2000 ms |
 | `h` | hold, in pulses (0 = the full note); gate on samples | |
@@ -369,11 +382,20 @@ Per instrument type:
 - The header shows how many patterns use the instrument when it isn't the current pattern's.
 - Changing the type and back restores that type's settings (until a restart).
 - Changes reach notes already sounding.
+- Library (the top row): save the shown instrument under its name, or load a saved one into its number,
+  in any project. Saved: type, settings, knobs, LFOs, the sample's path and cursors, oilcan timbres; in
+  `data/zyxdrasil/instruments`. A name saved before, or loading over an instrument in use or edited,
+  needs ENTER again. A missing sample is looked for as after a project load.
 - `~` after a label: an LFO moves that field.
 - norns: E2 picks a row, E3 changes it.
 
 Settings most types share: volume, pan, filter, attack, release, hold (gate), mono release, glide, tune,
 reverb, delay and flanger sends, "compressing" (drives the sidechain) and "compressible" (ducked by it).
+
+Melodic, drum, clip and midi (its external input) have a DJ filter instead of a cutoff: one knob, off at 0,
+low-pass below (LP 1–100 %) and high-pass above (HP 1–100 %), no resonance, as on the M8. Older instruments
+keep their cutoff as the low-pass side, and a knob or LFO on their filter moves the DJ filter. Needs
+SYSTEM > RESTART after the update.
 
 | Type | Its own settings |
 |---|---|
@@ -388,7 +410,7 @@ reverb, delay and flanger sends, "compressing" (drives the sidechain) and "compr
 | drum *(zxcvbn)* | up to 16 slices, BPM, rate, stretch, play through, gate, decimate, drive, compression, a kick under each slice |
 | melodic *(zxcvbn)* | source note, gate, drive; start, loop and end markers (the loop plays back and forth) |
 | clip | BPM of the sample, decimate; loop start and end markers |
-| midi *(zxcvbn)* | device (a norns MIDI slot), channel, send cc (the notes' `j74!40` codes on/off) |
+| midi *(zxcvbn)* | device (a norns MIDI slot), channel, send cc (the notes' `j74!40` codes on/off), audio (off, in L+R: stereo); with audio on: filter, drive, pan, sidechain, reverb, delay and flanger sends |
 | crow *(zxcvbn)* | outputs 1+2, 3+4 or Just Friends; gate, sustain |
 
 LFOs (CTRL+I on the Instrument screen; 1–4 or CTRL+LEFT/RIGHT pick one):
@@ -397,6 +419,11 @@ LFOs (CTRL+I on the Instrument screen; 1–4 or CTRL+LEFT/RIGHT pick one):
 - Shapes: sine, triangle, up, down, square, random, smooth random, exponential up and down.
 - Both ways or up only.
 - Free (keeps running), retrig (restarts each note), hold (once, keeps the end) or once (once, then rests).
+- Envelopes: the shape row goes on past the LFO shapes to AD, AHD and ADSR. They restart on every note, with
+  attack, hold, decay and release in ms and sustain in %; ADSR lets go at the note's end (its hold, else its
+  length in the pattern). One per LFO slot and per track, not per voice: a chord's notes share it.
+- Amount −100..100 %: below 0 an envelope moves the field down, and an LFO's shape is turned over.
+- `m` on an envelope: the rate is its decay in ms (`m2:120`).
 - A code on a note keeps its own value: no LFO for that note. `m` on a note sets an LFO until the next note.
 
 Knobs:
@@ -412,6 +439,8 @@ Sample view (TAB):
 - UP/DOWN (or `=` and `-`) zoom; CTRL+LEFT/RIGHT pick a cursor; LEFT/RIGHT move it, SHIFT for big steps.
 - SPACE listens (clip: loops until you leave).
 - norns: E2 moves the cursor, E3 zooms, K2 goes to the next cursor, K3 listens.
+- CTRL+N normalizes: a gain that brings the sample's peak to 0 dB, saved with the instrument (the file isn't
+  changed). The header shows `n/` before the name while it's on; CTRL+N again turns it off.
 - Drum: up to 16 cursors, kept in time order. ENTER splits a slice; BACKSPACE deletes a cursor; CTRL+G makes
   a grid of equal slices; CTRL+D (or K1+K3) detects onsets; CTRL+S saves the cursors next to the sample. E1
   sets a kick under the slice; the kick's sound is in PARAMETERS > KICK *(zxcvbn)*.
@@ -425,6 +454,10 @@ Recording (CTRL+R):
 - Source: the norns inputs, or what the norns plays (resample).
 - Start now, or on the next launch (it then starts and stops like a queued pattern).
 - Level −24..+12 dB, also while recording, with meters that show clipping. Up to 60 s.
+- Metronome (Project settings, saved with the project): off, on or count-in, and its level. A click on each
+  beat of the norns clock while armed and recording, higher on the bar's first beat; count-in gives a take
+  that starts now 4 clicks first. Off for resample sources, which would record it. Needs SYSTEM > RESTART
+  after the update.
 - Then trim with start and end markers, listen (SPACE), and keep it (ENTER) or throw it away (BACKSPACE).
   Kept takes go to `audio/zyxdrasil/recordings`.
 
@@ -457,7 +490,10 @@ Mixer (CTRL+L):
 
 AUDIO IN (ENTER on the in strip):
 
-- Stereo, or mono+mono with settings for each side.
+- Stereo: one set of settings for both sides (the pan is a width). Off, and its Mixer strip hidden, while an external instrument runs.
+- The inputs are heard only through here (or an external instrument's track): the norns's own monitor
+  (SYSTEM > LEVELS > monitor) is held silent while zyxdrasil runs, so the in strip at −∞ is silent and the
+  input is never heard twice. The monitor setting comes back when the script stops.
 - Level (−60..+6 dB, then off), width or pan.
 - Ducks the mix (drives the sidechain) and ducked by the sidechain.
 - Reverb, delay and flanger sends, which work while stopped.
@@ -534,7 +570,7 @@ Grid (16 × 8):
 
 ```
          1  2  3  4  5  6  7  8 | 9    10-14  15     16
-   1     slots, tracks 1-8      | row    .    .      UP
+   1     slots, tracks 1-8      | row    .    NOTE   UP
    2     slots                  | row    .    .      DOWN
    3     slots                  | row    .    SHIFT  PLAY
    4     slots                  | row    .    MARK   GO
@@ -549,6 +585,28 @@ Grid (16 × 8):
 - Lit: playing bright, queued blinking, marked half, holding a pattern dim.
 - SHIFT held: the slots are beat repeats (column = track, row = repeat 1–6); SHIFT+PLAY plays and stops.
 - THROW held: slot row 1 is delay throws, row 2 reverb throws (column = track).
+- NOTE switches to the note page and back.
+
+Grid note page:
+
+```
+         1 ... 12     | 13        14        15     16
+   1     notes        | velocity  track 1   NOTE   OCT up
+   2     notes        | 127 at    track 2   .      OCT down
+   3     notes        | the top,  track 3   SHIFT  PLAY
+   4-6   notes        | 1 at the  ...       .      .
+   7     notes        | bottom    track 7   STAG   .
+   8     notes        |           track 8   ORTH   .
+```
+
+- ORTH: each row is an octave, C to B, the top row highest (8 octaves, C1 at the bottom). STAG: like a piano,
+  a row of sharps over a row of naturals (4 octaves, C2 at the bottom). The column is the note in both.
+  OCT moves them all an octave. Layout, velocity and octave are saved with the project.
+- Drum and oilcan tracks: rows 1–2, columns 1–8 are the pattern digits 0–F (oilcan 0–6), each a hit.
+- The pads play the selected track (column 14, or CTRL+1–8) with its instrument, transpose and scale. A note
+  lasts while its pad is held (mx.samples, trom, infinite pad, crow and clip play one beat).
+- Velocity: a fader, 127, 111, 95, 79, 63, 31, 15, 1; it plays as `v` in dB (127 = 0 dB, 63 = −6 dB).
+- Lit: C bright, notes in the track's scale dim, held pads full.
 
 Arc: rings 1–4 turn knobs 1–4 of the selected track (one turn is the whole range); pressing a ring shows what
 it controls.
@@ -558,6 +616,13 @@ MIDI:
 - Map any param, including the knobs and track settings (PARAMETERS > MAP) *(zxcvbn)*.
 - MIDI feedback (Project settings): mapped knobs send their value back, for motor faders and LED rings.
 - MIDI instruments play notes, CCs and program and bank changes on any of the norns's 16 MIDI slots.
+- **External instruments**: a MIDI instrument's audio setting (in L+R) brings the synth it plays back in on
+  the norns inputs, in stereo, through its track like any other voice: volume, mute and solo, the meter,
+  filter, drive, pan, sends, sidechain, LFOs and knobs, FX throws. Volume is then the input's level, and the
+  velocity follows only the note's `v`. The input runs while the instrument is loaded on the track, playing or
+  stopped (stop all leaves it on, so tails come through). Meanwhile the Mixer's audio in is off (its strip
+  is hidden), so the synth is heard once.
+  Needs SYSTEM > RESTART after the update.
 - MIDI notes in from a chosen device play the track of the same channel (1–8) *(zxcvbn)*.
 - MIDI start and stop in *(zxcvbn)*.
 - Devices plugged in later show up without a restart.

@@ -11,6 +11,8 @@ STATE_LOADSCREEN=3
 -- when a note starts. A shortcode on a note sets that note only and locks those args for it.
 -- (m, the LFO shortcode, is the exception: the LFOs are the track's; see track:lfo_shortcodes.)
 local function hz(v) return musicutil.note_num_to_freq(v) end
+-- the DJ filter (melodic, drum, clip, midi's external input): -100..100 % to the engine's -1..1
+local function dj(v) return util.clamp(v or 0,-100,100)/100 end
 local function ratio(v) return 2^(v/12) end -- semitones -> frequency ratio
 local function arg_fn(name,conv)
   return function(t,v) return {{name,conv~=nil and conv(v) or v}} end
@@ -79,11 +81,11 @@ local LIVE={
     decimate=arg_fn("decimate"),
   },
   [TYPE_MELODIC]=with_release(with_compression(with_common{
-    filter=arg_fn("filter",hz),
+    djfilter=arg_fn("filter",dj),
     drive=arg_fn("drive"),
   })),
   [TYPE_DRUM]=with_release(with_compression(with_common{
-    filter=arg_fn("filter",hz),
+    djfilter=arg_fn("filter",dj),
     drive=arg_fn("drive"),
     compression=arg_fn("compression"),
     decimate=arg_fn("decimate"),
@@ -95,10 +97,15 @@ local LIVE={
   [TYPE_MXSAMPLES]=with_release(with_compression(with_common{})),
   -- clip: its speed follows the tempo (track:lfo_tempo_changed sends it again when the tempo moves)
   [TYPE_CLIP]=with_release(with_compression(with_common{
-    filter=arg_fn("filter",hz),
+    djfilter=arg_fn("filter",dj),
     decimate=arg_fn("decimate"),
     bpm=function(t,v) return {{"rate",clock.get_tempo()/v}} end,
   })),
+  -- midi: its external input (audio on), see track:ext_update
+  [TYPE_MIDI]=with_compression(with_common{
+    djfilter=arg_fn("filter",dj),
+    drive=arg_fn("drive"),
+  }),
 }
 local LIVE_GAP=0.02 -- seconds between two sends of one engine arg; the last value always gets there
 -- types whose notes are held in the engine and released with engine.note_off(track, note)
@@ -183,6 +190,7 @@ function track:init()
   self.clip_row=nil
   self.clip_pending=false
   self.jf_on=false -- Just Friends was put in synth mode (crow's "jf" outputs)
+  self.ext_input=0 -- a MIDI instrument's external input running in the engine: 0 none, 1 in L, 2 in R, 3 in L+R
 
   -- notes still sounding, so they can be released when the instrument changes
   self.held_notes={}
@@ -220,8 +228,9 @@ function track:init()
   action=function() self:scale_build() end}
 
   params:add{type="binary",name="mute",id=self.id.."mute",behavior="toggle",action=function(v)
-    -- a playing clip goes silent but keeps its place in the loop (other notes just stop coming)
-    if self.clip_on then
+    -- a playing clip goes silent but keeps its place in the loop (other notes just stop coming);
+    -- an external input goes silent
+    if self.clip_on or self.ext_input>0 then
       engine.track_set(self.id,"mute",v)
     end
   end}
@@ -599,7 +608,9 @@ function track:init()
       if dev==1 or midi_device[dev]==nil then
         do return end
       end
-      local vel=util.linlin(-48,12,0,127,self:db()+(mods.v or 0))
+      -- with audio on, volume is the input's level: the velocity only follows the note's v
+      local vel_db=self.ext_input>0 and 0 or self:db()
+      local vel=util.linlin(-48,12,0,127,vel_db+(mods.v or 0))
       local note=d.note_to_emit+self:pitch()
       local trigs=mods.x or 1
       local duration=V("gate_note")
@@ -613,6 +624,9 @@ function track:init()
           midi_device[dev].cc(c[1],c[2],ch)
         end
       end
+      if vel>0 and self.ext_input>0 then
+        engine.lfo_trig(self.id)
+      end
       if vel>0 then
         midi_device[dev].note_on(note,vel,ch)
         self.midi_notes[note]={device=dev,ch=ch,duration=util.round(d.duration/trigs)}
@@ -624,7 +638,7 @@ function track:init()
           for i=2,trigs do
             clock.sleep(d.duration_scaled/trigs)
             midi_device[dev].note_off(note,0,ch)
-            vel=util.linlin(-48,12,0,127,self:db()+(mods.v or 0)*(i+1))
+            vel=util.linlin(-48,12,0,127,vel_db+(mods.v or 0)*(i+1))
             if vel>0 then
               midi_device[dev].note_on(d.note_to_emit,vel,ch)
               self.midi_notes[note]={device=dev,ch=ch,duration=util.round(d.duration/trigs)}
@@ -857,7 +871,7 @@ function track:push_args(field)
     self:send_live(slot,{self:lfo_center(field)})
     return
   end
-  if self.v_type==TYPE_MIDI then
+  if self.v_type==TYPE_MIDI and self.ext_input==0 then
     return
   end
   local map=LIVE[self.v_type]
@@ -959,8 +973,9 @@ function track:pattern_start(ptn)
       self.loaded_inst=n
     end
     self:apply_instrument(inst)
-    if self.pc_row~=self.CurrentPtn then
+    if self.pc_row~=self.CurrentPtn or self.live_pc_row~=nil then
       self.pc_row=self.CurrentPtn
+      self.live_pc_row=nil
       if inst.type==TYPE_MIDI then
         self:send_program(ptn)
       end
@@ -1013,6 +1028,7 @@ function track:apply_instrument(inst)
   end
   self.lfo_over=nil
   self:apply_lfos(inst)
+  self:ext_update()
   for field,_ in pairs(LIVE[self.v_type] or {}) do
     self:push_args(field)
   end
@@ -1024,6 +1040,42 @@ function track:apply_instrument(inst)
   end
   -- make sure a drum/melodic sample is loaded before its first note
   self:sample()
+end
+
+-- a MIDI instrument with audio on: start its external input in the engine (stereo: both inputs), or
+-- stop it when the track loads something else or audio goes off. It keeps running while the
+-- instrument stays loaded, transport stopped or not, so the synth's tails come through. The Mixer's
+-- audio in is off meanwhile (audioin_refresh).
+function track:ext_update()
+  local input=(self.v_type==TYPE_MIDI and (self.v.midi_audio or 1)>1) and 3 or 0
+  if input==self.ext_input then
+    return
+  end
+  self:ext_stop(true) -- the audio in is sent once, below
+  self.ext_input=input
+  if input>0 then
+    -- the engine starts it with these; live changes come with track_set like any voice's
+    for _,k in ipairs({"pan","filter","drive","compressible","compressing","sendreverb","senddelay","sendflanger","vol"}) do
+      self.live_sent[k]=nil
+    end
+    local V=function(field) return self:val(field) end
+    engine.ext_on(self.id,input,V("pan"),dj(V("djfilter")),V("drive"),V("compressible"),V("compressing"),
+      V("send_reverb"),V("send_delay"),V("send_flanger"),self:vol(),params:get(self.id.."mute"))
+  end
+  if audioin_refresh~=nil then
+    audioin_refresh()
+  end
+end
+
+function track:ext_stop(quiet)
+  if self.ext_input==0 then
+    return
+  end
+  engine.ext_off(self.id)
+  self.ext_input=0
+  if not quiet and audioin_refresh~=nil then
+    audioin_refresh()
+  end
 end
 
 -- the loaded instrument was edited on the Instrument screen: hear it right away
@@ -1040,6 +1092,12 @@ function track:instrument_edited(field)
     end
   end
   self:set(field,instrument_.value(inst,field))
+  if field=="midi_audio" then
+    self:ext_update()
+    for f,_ in pairs(LIVE[self.v_type] or {}) do
+      self:push_args(f)
+    end
+  end
 end
 
 -- the loaded instrument changed type or knob assignments: rebuild everything
@@ -1081,6 +1139,7 @@ end
 function track:apply_lfos(inst)
   local old=self.lfo_slot_of
   local new={}
+  local adsr=false
   local list=inst~=nil and inst.lfos or {}
   for i=1,lfo_.COUNT do
     local l=list[i]
@@ -1092,10 +1151,16 @@ function track:apply_lfos(inst)
       -- the last note's m shortcode, over the instrument's settings
       local o=self.lfo_over~=nil and self.lfo_over[i] or {}
       local shape,rate,amount=o.shape or l.shape,o.rate or l.rate,o.amount or l.amount
-      msg={self.id,i,shape-1,rate,amount/100,l.dir-1,l.mode-1,c,lo,hi,tg.conv,mul,tg.arg}
+      local env=lfo_.is_env(l)
+      local dec=env and o.rate or l.dec -- an envelope's m rate is its decay
+      msg={self.id,i,shape-1,rate,amount/100,l.dir-1,l.mode-1,c,lo,hi,tg.conv,mul,tg.arg,
+        l.kind-1,l.atk/1000,l.hld/1000,dec/1000,l.sus/100,l.rel/1000}
+      if l.kind==4 then
+        adsr=true
+      end
       self.live_sent[i]={c,lo,hi,mul}
     else
-      msg={self.id,i,0,96,0,0,0,0,0,1,0,1,"-"}
+      msg={self.id,i,0,96,0,0,0,0,0,1,0,1,"-",0,0,0,0,0,0}
       self.live_sent[i]=nil
     end
     self.live_pending[i]=nil
@@ -1106,6 +1171,7 @@ function track:apply_lfos(inst)
     end
   end
   self.lfo_slot_of=new
+  self.lfo_adsr=adsr -- an ADSR envelope needs each note's length (play_step)
   -- a field that lost its LFO: its voices got the plain value back, send it as a live value again
   local map=LIVE[self.v_type] or {}
   for field,_ in pairs(old) do
@@ -1185,8 +1251,8 @@ function track:clip_start(db)
   local s,e=smp:clip_loop()
   local V=function(field) return self:val(field) end
   self.clip_on=true
-  engine.clip_on(self.id,self.id,smp.path,db or 0,clock.get_tempo()/V("bpm"),s,e,0,
-    V("attack")/1000,V("release")/1000,hz(V("filter")),V("decimate"),V("pan"),
+  engine.clip_on(self.id,self.id,smp.path,(db or 0)+(smp.norm_db or 0),clock.get_tempo()/V("bpm"),s,e,0,
+    V("attack")/1000,V("release")/1000,dj(V("djfilter")),V("decimate"),V("pan"),
     V("compressible"),V("compressing"),V("send_reverb"),V("send_delay"),V("send_flanger"),
     self:vol(),params:get(self.id.."mute"),self.locked,smp.id or 0)
 end
@@ -1324,6 +1390,9 @@ function track:description()
     s=s..string.format(" (%s)",(mx_sample_options or {})[self:val("mx_sample")] or "none")
   elseif t==TYPE_MIDI then
     s=s..string.format(" (%s:%d)",(midi_device_list or {})[self:val("midi_dev")] or "none",self:val("midi_ch"))
+    if self.ext_input>0 then
+      s=s.." ext in"
+    end
   elseif t==TYPE_CROW then
     s=s..string.format(" (%s)",schema.fields.crow_type.options[self:val("crow_type")] or "?")
   elseif t==TYPE_TROM then
@@ -1340,6 +1409,136 @@ function track:midi_panic()
   end
   for i=0,127,1 do
     midi_device[dev].note_off(i,0,self:val("midi_ch"))
+  end
+end
+
+-- playing live (the grid's note page) ----------------------------------------
+
+-- types whose notes last while the pad is held (track:live_off); the others play LIVE_SHORT pulses
+-- (drum and oilcan: a hit plays out, like a drum pad)
+local LIVE_RELEASE={[TYPE_MXSYNTHS]=true,[TYPE_ZASSERSBY]=true,[TYPE_EINRADDA]=true,[TYPE_THRIR]=true,
+  [TYPE_MELODIC]=true,[TYPE_MIDI]=true}
+local LIVE_LONG,LIVE_SHORT=768,24
+
+-- the slot live notes take their sound from: nil while the track plays a pattern (it keeps the playing
+-- pattern's instrument); else the Project screen's highlighted row, so the instrument heard is the one
+-- on the Instrument screen
+function track:live_row()
+  if params:get("play")==1 and self.CurrentPtn~=nil and patterns[track_patterns[self.id][self.CurrentPtn]]~=nil then
+    return nil
+  end
+  return TP_y
+end
+
+-- the instrument number live notes play with (nil: the one loaded)
+function track:live_inst()
+  local row=self:live_row()
+  local n=row~=nil and track_patterns[self.id][row] or 0
+  local ptn=(n~=nil and n~=0) and patterns[n] or nil
+  local i=ptn~=nil and (ptn.instrument or 0) or 0
+  return i>=1 and i or nil,ptn,row
+end
+
+-- the type live notes play (the grid lights its pads by it)
+function track:live_type()
+  local i=self:live_inst()
+  if i~=nil and instruments[i]~=nil then
+    return instruments[i].type
+  end
+  return self.v_type
+end
+
+-- load the instrument live notes play with, when it isn't loaded; a MIDI pattern's program change
+-- goes out once for the slot
+function track:live_prepare()
+  local i,ptn,row=self:live_inst()
+  if i==nil then
+    return
+  end
+  local inst=get_instrument(i)
+  if i~=self.loaded_inst or inst.type~=self.v_type then
+    self:release_notes()
+    self.knob_touched={false,false,false,false}
+    self.loaded_inst=i
+    self:apply_instrument(inst)
+  end
+  if self.live_pc_row~=row and inst.type==TYPE_MIDI then
+    self:send_program(ptn)
+  end
+  self.live_pc_row=row
+end
+
+-- after a project loads: a stopped track whose highlighted slot has a MIDI instrument with audio on
+-- loads it, so its external input runs (and the Mixer's in strip goes) before anything plays
+function track:ext_prepare()
+  local i=self:live_inst()
+  local inst=i~=nil and instruments[i] or nil
+  if inst~=nil and inst.type==TYPE_MIDI and (tonumber(inst.values.midi_audio) or 1)>1 then
+    self.loaded_inst=0 -- the old project's number may match: load it again all the same
+    self:live_prepare()
+  end
+end
+
+-- a note played live: note as a pattern has it (drum and oilcan: digit+1), with the track's
+-- transpose and scale as in a pattern; vel 1-127 plays as v in dB (127 = 0 dB, 63 = -6 dB).
+-- Returns what it started, for track:live_off (nil: nothing).
+function track:live_on(note,vel)
+  self:live_prepare()
+  local fn=self.play_fn[self.v_type]
+  if fn==nil then
+    return nil
+  end
+  local m=self:note_in_scale(note+params:get(self.id.."transpose"))
+  if m==nil then
+    return nil
+  end
+  local dur=LIVE_RELEASE[self.v_type] and LIVE_LONG or LIVE_SHORT
+  local d={m=note,note_to_emit=m,duration=dur,duration_scaled=dur*clock.get_beat_sec()/24}
+  local mods={v=20*math.log(util.clamp(vel,1,127)/127,10)}
+  self:begin_note(mods)
+  local key=math.floor(m+self:pitch()) -- the key the play functions keep a sounding note under
+  local ok,err=pcall(fn.note_on,d,mods)
+  self:end_note()
+  if not ok then
+    print("track "..self.id..": live note: "..tostring(err))
+    return nil
+  end
+  self.trig_time=util.time()
+  self.lfo_note_beat=clock.get_beats()
+  local t=self.v_type
+  if t==TYPE_MELODIC then
+    return {slice=self.id.."_"..m}
+  elseif t==TYPE_MIDI then
+    return {midi=key}
+  elseif LIVE_RELEASE[t] then
+    return {note=key}
+  end
+  return {} -- plays its own length
+end
+
+-- the pad was let go: end the note live_on started (h), if it still sounds
+function track:live_off(h)
+  if h==nil then
+    return
+  end
+  if h.note~=nil and self.held_notes[h.note] then
+    engine.note_off(self.id,h.note)
+    self.held_notes[h.note]=nil
+  end
+  if h.slice~=nil and self.held_slices[h.slice]~=nil then
+    if self.held_slices[h.slice]=="melodic" then
+      engine.melodic_off(h.slice)
+    else
+      engine.slice_off(h.slice)
+    end
+    self.held_slices[h.slice]=nil
+  end
+  local v=h.midi~=nil and self.midi_notes[h.midi] or nil
+  if v~=nil then
+    if midi_device[v.device]~=nil then
+      midi_device[v.device].note_off(h.midi,0,v.ch or 1)
+    end
+    self.midi_notes[h.midi]=nil
   end
 end
 
@@ -1770,6 +1969,11 @@ function track:play_step(t,ptn,rep)
         self:begin_note(mods)
         self.br_pitch=rep_pitch -- beat repeat pitch and decay, for this note only (end_note)
         self.br_db=rep_db~=0 and rep_db or nil
+        if self.lfo_adsr then
+          -- before the note: its ADSR envelopes release after its hold, else its length
+          local hold=self:val("gate_note")/24*clock.get_beat_sec()
+          engine.lfo_len(self.id,hold>0 and hold or (d.duration_scaled or 0))
+        end
         self:show_note(d,mods)
         local ok,err=pcall(fn.note_on,d,mods)
         self:end_note()

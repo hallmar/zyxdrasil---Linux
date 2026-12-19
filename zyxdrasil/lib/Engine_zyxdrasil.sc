@@ -26,6 +26,7 @@ Engine_zyxdrasil : CroneEngine {
     var lfoArg; // track id -> the arg each moves (nil = off)
     var lfoLast; // track id -> per LFO [conv,center,mul], to give voices the plain value back
     var mxMakeup; // mx.synths voice -> dB added to its amp (alloc)
+    var extSyns; // the external inputs of MIDI instruments (ext_on): stop_all leaves them running
     // zyxdrasil ^
 
     *new { arg context, doneCallback;
@@ -230,6 +231,7 @@ Engine_zyxdrasil : CroneEngine {
         lfoArg = Dictionary.new();
         lfoLast = Dictionary.new();
         maxVoices = 10;
+        extSyns = IdentitySet.new;
         debug = false;
         nons = Dictionary.new();
         bufsDelay = Buffer.allocConsecutive(2,context.server,48000*4,1);
@@ -291,9 +293,12 @@ Engine_zyxdrasil : CroneEngine {
         // multiplies by mul.
         // mode 0 free, 1 retrig (restarts on t_trig), 2 hold (one cycle from t_trig, then holds the end),
         // 3 once (one cycle from t_trig, then rests). t_reset (transport start) restarts every mode.
+        // kind 0: an LFO. 1-3: an envelope (AD, AHD, ADSR) that restarts on every note and moves
+        // the arg by amount (below 0: down); ADSR releases after len, the note's length.
         SynthDef("zlfo",{
             arg out=0,shape=0,pulses=96,bpm=120,amount=0.5,up=0,mode=0,
-                center=0,lo=0,hi=1,conv=0,mul=1,t_trig=0,t_reset=0;
+                center=0,lo=0,hi=1,conv=0,mul=1,t_trig=0,t_reset=0,
+                kind=0,atk=0.01,hld=0,dec=0.3,sus=0.5,rel=0.3,len=0.25;
             var freq=bpm/60*24/pulses.max(1);
             var note=t_trig>0;
             var reset=t_reset>0;
@@ -321,7 +326,13 @@ Engine_zyxdrasil : CroneEngine {
                 (((exp(5*ph)-1)/e)*2)-1,
                 (((exp(5*(1-ph))-1)/e)*2)-1
             ]);
-            var v=(center+(Select.kr(up,[s,(s+1)/2])*amount*(hi-lo)*active)).clip(lo,hi);
+            // envelopes: a gate held for len after each note; low for the note's own control
+            // block, so a note that comes while it's still high starts it again
+            var gate=EnvGen.kr(Env.new([0,1,1,0],[0,len,0]),t_trig)*(1-note);
+            var ahd=EnvGen.kr(Env.new([0,1,1,0],[atk,hld,dec],[0,0,-4]),gate);
+            var adsr=EnvGen.kr(Env.adsr(atk,dec,sus,rel,1,[0,-4,-4]),gate);
+            var m=Select.kr(kind>0,[Select.kr(up,[s,(s+1)/2])*active,Select.kr(kind>2,[ahd,adsr])]);
+            var v=(center+(m*amount*(hi-lo))).clip(lo,hi);
             v=Select.kr(conv.clip(0,3),[v,v.midicps,v.dbamp,v.midiratio])*mul;
             Out.kr(out,v);
         }).add;
@@ -1311,6 +1322,14 @@ Engine_zyxdrasil : CroneEngine {
         }).add;
 
 
+        // the record page's metronome (lib/recorder.lua): a short blip straight to the output, past
+        // the mixer and the FX; accent (the bar's first beat) higher
+        SynthDef("metroClick",{ arg amp=0.25, accent=0;
+            var env=EnvGen.ar(Env.perc(0.001,0.05),doneAction:2);
+            var snd=SinOsc.ar(Select.kr(accent>0,[1000,1600]))*env*amp;
+            Out.ar(0,[snd,snd]);
+        }).add;
+
         (1..2).do({arg ch;
         SynthDef("playerOneShot"++ch,{
             arg bufnum, id=0.0,amp=0.25, rate=1.0,sampleStart=0.0,sampleEnd=1.0, watch=0.0, xfade=0.01,t_free=0,attack=0.005,release=1000000;
@@ -1366,10 +1385,42 @@ Engine_zyxdrasil : CroneEngine {
             Out.ar(\outreverb.kr(0),\sendreverb.kr(0)*snd);Out.ar(\outflanger.kr(0),\sendflanger.kr(0)*snd);Out.ar(\outdelay.kr(0),\senddelay.kr(0)*snd);
         }).add;
 
+        // a MIDI instrument's external input (audio: in L, in R, in L+R): the synth it plays comes
+        // back in on the norns inputs and through the track like any voice: filter, drive, pan,
+        // volume, mute, sends, sidechain, the track's meter. Runs while the instrument is loaded.
+        (1..2).do({arg n;
+        SynthDef("extIn"++n,{
+            arg ch=0, pan=0, filter=0, drive=0, gate=1, mute=0;
+            var snd, snd2;
+            snd=if(n==1,{ SoundIn.ar(ch) },{ SoundIn.ar([0,1]) });
+            pan=Lag.kr(pan,0.05);filter=Lag.kr(filter,0.05);drive=Lag.kr(drive,0.05);
+            // drive, as on the sample players
+            snd2 = (snd * 30.dbamp).tanh * -10.dbamp;
+            snd2 = BHiShelf.ar(BLowShelf.ar(snd2, 500, 1, -10), 3000, 1, -10);
+            snd2 = (snd2 * 10.dbamp).tanh * -10.dbamp;
+            snd2 = BHiShelf.ar(BLowShelf.ar(snd2, 500, 1, 10), 3000, 1, 10);
+            snd2 = snd2 * -10.dbamp;
+            snd = SelectX.ar(drive,[snd,snd2]);
+            // DJ filter (lib/instrument_schema.lua djfilter): filter -1..1, 0 off, below 0 low-pass, above
+            // high-pass, no resonance; a linear crossfade from the dry sound over the first 5%
+            snd = snd + ((BLowPass.ar(snd,filter.neg.clip(0,1).linexp(0,1,20000,20),1.41)-snd)*(filter.neg*20).clip(0,1));
+            snd = snd + ((BHiPass.ar(snd,filter.clip(0,1).linexp(0,1,20,20000),1.41)-snd)*(filter*20).clip(0,1));
+            snd = if(n==1,{ Pan2.ar(snd,pan) },{ Balance2.ar(snd[0],snd[1],pan) });
+            snd = snd * Env.asr(0.02, 1, 0.05).ar(Done.freeSelf, gate);
+            snd = snd * (1-Lag.kr(mute,0.02));
+            snd = snd * EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2);
+            snd = snd * Lag.kr(\vol.kr(1),0.02); // live track volume
+            Out.ar(\outtrack.kr(0),snd);Out.ar(\out.kr(0),\compressible.kr(0,0.05)*(1-\sendreverb.kr(0,0.05))*snd);
+            Out.ar(\outsc.kr(0),\compressing.kr(0,0.05)*snd);
+            Out.ar(\outnsc.kr(0),(1-\compressible.kr(0,0.05))*(1-\sendreverb.kr(0,0.05))*snd);
+            Out.ar(\outreverb.kr(0),\sendreverb.kr(0,0.05)*snd);Out.ar(\outflanger.kr(0),\sendflanger.kr(0,0.05)*snd);Out.ar(\outdelay.kr(0),\senddelay.kr(0,0.05)*snd);
+        }).add;
+        });
+
 
         (1..2).do({arg ch;
         SynthDef("playerInOut"++ch,{
-            arg buf, id=0,amp=1.0, pan=0, filter=18000, rate=1.0,pitch=0,sampleStart=0.0,sampleEnd=1.0,sampleIn=0.0,sampleOut=1.0, watch=0, gate=1, xfade=0.1,
+            arg buf, id=0,amp=1.0, pan=0, filter=0, rate=1.0,pitch=0,sampleStart=0.0,sampleEnd=1.0,sampleIn=0.0,sampleOut=1.0, watch=0, gate=1, xfade=0.1,
             duration=10000,attack=0.001,decay=0.3,sustain=1.0,release=2.0,drive=0;
 
             // vars
@@ -1419,7 +1470,9 @@ Engine_zyxdrasil : CroneEngine {
             snd2 = snd2 * -10.dbamp;
             snd = SelectX.ar(drive,[snd,snd2]);
 
-            snd=LPF.ar(snd,filter);
+            // DJ filter (as extIn)
+            snd = snd + ((BLowPass.ar(snd,filter.neg.clip(0,1).linexp(0,1,20000,20),1.41)-snd)*(filter.neg*20).clip(0,1));
+            snd = snd + ((BHiPass.ar(snd,filter.clip(0,1).linexp(0,1,20,20000),1.41)-snd)*(filter*20).clip(0,1));
             snd = snd * Env.asr(attack, 1, release).ar(Done.freeSelf, gate * ToggleFF.kr(1-TDelay.kr(DC.kr(1),duration)) );
             snd = snd * EnvGen.ar(Env.new([1,0],[\gate_release.kr(1)]),Trig.kr(\gate_done.kr(0)),doneAction:2);
             snd=Pan2.ar(snd,0.0);
@@ -1488,8 +1541,11 @@ Engine_zyxdrasil : CroneEngine {
             // tape slow
             snd = SelectX.ar(VarLag.kr(tape_slow>0,1,warp:\sine),[snd,PlayBuf.ar(2,tape_buf,Lag.kr(1/(tape_slow+1),1),startPos:tapePosRec-10,loop:1,trigger:Trig.kr(tape_slow>0))]);
 
-            // reduce stereo spread in the bass
-            snd = BHiPass.ar(snd,200)+Pan2.ar(BLowPass.ar(snd[0]+snd[1],200));
+            // reduce stereo spread in the bass: below 200 Hz mono. A Linkwitz-Riley crossover (two
+            // Butterworth stages each side) adds back up flat; the mono part is (L+R)/2, so a centred
+            // sound keeps its level. (A single stage with Pan2 gave -8 dB at 200-300 Hz and +3 dB below.)
+            snd = BHiPass.ar(BHiPass.ar(snd,200,2.sqrt),200,2.sqrt)
+                + (BLowPass.ar(BLowPass.ar((snd[0]+snd[1])*0.5,200,2.sqrt),200,2.sqrt)!2);
 
             // DJ filter, as on the M8: one knob, djf -1..1. 0 is off, below 0 the low side, above 0 the
             // high side. djtype 0: low-pass/high-pass, 1: low-pass/band-stop, 2: band-stop/high-pass.
@@ -1650,7 +1706,7 @@ Engine_zyxdrasil : CroneEngine {
 
         (1..2).do({arg ch;
         SynthDef("slice0"++ch,{
-            arg amp=0, buf=0, rate=1, pos=0, drive=1, compression=0, gate=1, duration=100000, pan=0, send_pos=0, filter=18000, attack=0.01,release=0.01;
+            arg amp=0, buf=0, rate=1, pos=0, drive=1, compression=0, gate=1, duration=100000, pan=0, send_pos=0, filter=0, attack=0.01,release=0.01;
             var snd,snd2;
             // the read position starts at pos as an offset. A reset to pos (Impulse.kr(0) as Phasor's
             // trigger) only happens on SuperCollider 3.12 (the norns): from 3.13 Impulse starts at 1,
@@ -1661,7 +1717,7 @@ Engine_zyxdrasil : CroneEngine {
                 start: 0,
                 end: BufFrames.ir(buf),
             ) + (pos / BufDur.ir(buf) * BufFrames.ir(buf))).wrap(0,BufFrames.ir(buf));
-            pan=Lag.kr(pan,0.05);drive=Lag.kr(drive,0.05);compression=Lag.kr(compression,0.05); // live values glide
+            pan=Lag.kr(pan,0.05);drive=Lag.kr(drive,0.05);compression=Lag.kr(compression,0.05);filter=Lag.kr(filter,0.05); // live values glide
             SendReply.kr(Impulse.kr(10)*(send_pos>0),'/position',[snd_pos / BufFrames.ir(buf) * BufDur.ir(buf),send_pos]);
             snd = BufRd.ar(ch,buf,snd_pos,interpolation:4);
             snd = snd * Env.asr(attack, 1, release).ar(Done.freeSelf, gate * ToggleFF.kr(1-TDelay.kr(DC.kr(1),duration)) );
@@ -1683,7 +1739,10 @@ Engine_zyxdrasil : CroneEngine {
 
             snd = Compander.ar(snd,snd,compression,0.5,clampTime:0.01,relaxTime:0.01);
 
-            snd = RLPF.ar(snd,Lag.kr(filter),0.707) * amp;
+            // DJ filter (as extIn)
+            snd = snd + ((BLowPass.ar(snd,filter.neg.clip(0,1).linexp(0,1,20000,20),1.41)-snd)*(filter.neg*20).clip(0,1));
+            snd = snd + ((BHiPass.ar(snd,filter.clip(0,1).linexp(0,1,20,20000),1.41)-snd)*(filter*20).clip(0,1));
+            snd = snd * amp;
 
             snd = snd * EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing: 20 ms fade
             snd = snd * Lag.kr(\vol.kr(1),0.02); // live track volume
@@ -1697,7 +1756,7 @@ Engine_zyxdrasil : CroneEngine {
 
         (1..2).do({arg ch;
         SynthDef("slice1"++ch,{
-            arg amp=0, buf=0, rate=1, pos=0, drive=1, compression=0, gate=1, duration=100000, pan=0, send_pos=0, filter=18000, attack=0.01,release=0.01;
+            arg amp=0, buf=0, rate=1, pos=0, drive=1, compression=0, gate=1, duration=100000, pan=0, send_pos=0, filter=0, attack=0.01,release=0.01;
             var snd,snd2;
             // the read position starts at pos as an offset. A reset to pos (Impulse.kr(0) as Phasor's
             // trigger) only happens on SuperCollider 3.12 (the norns): from 3.13 Impulse starts at 1,
@@ -1708,7 +1767,7 @@ Engine_zyxdrasil : CroneEngine {
                 start: 0,
                 end: BufFrames.ir(buf),
             ) + (pos / BufDur.ir(buf) * BufFrames.ir(buf))).wrap(0,BufFrames.ir(buf));
-            pan=Lag.kr(pan,0.05);drive=Lag.kr(drive,0.05);compression=Lag.kr(compression,0.05); // live values glide
+            pan=Lag.kr(pan,0.05);drive=Lag.kr(drive,0.05);compression=Lag.kr(compression,0.05);filter=Lag.kr(filter,0.05); // live values glide
             SendReply.kr(Impulse.kr(10)*(send_pos>0),'/position',[snd_pos / BufFrames.ir(buf) * BufDur.ir(buf),send_pos]);
             snd = WarpZ.ar(ch,buf,snd_pos/BufFrames.ir(buf),windowSize:0.25,overlaps:8,interp:4);
             snd = snd * Env.asr(attack, 1, release).ar(Done.freeSelf, gate * ToggleFF.kr(1-TDelay.kr(DC.kr(1),duration)) );
@@ -1730,7 +1789,10 @@ Engine_zyxdrasil : CroneEngine {
 
             snd = Compander.ar(snd,snd,compression,0.5,clampTime:0.01,relaxTime:0.01);
 
-            snd = RLPF.ar(snd,Lag.kr(filter),0.707) * amp;
+            // DJ filter (as extIn)
+            snd = snd + ((BLowPass.ar(snd,filter.neg.clip(0,1).linexp(0,1,20000,20),1.41)-snd)*(filter.neg*20).clip(0,1));
+            snd = snd + ((BHiPass.ar(snd,filter.clip(0,1).linexp(0,1,20,20000),1.41)-snd)*(filter*20).clip(0,1));
+            snd = snd * amp;
 
             snd = snd * EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing: 20 ms fade
             snd = snd * Lag.kr(\vol.kr(1),0.02); // live track volume
@@ -1747,7 +1809,7 @@ Engine_zyxdrasil : CroneEngine {
         // rate: song tempo / the sample's bpm. loopstart and loopend can move while it plays.
         (1..2).do({arg ch;
         SynthDef("clip"++ch,{
-            arg amp=1, buf=0, rate=1, loopstart=0, loopend=1, offset=0, pan=0, filter=18000,
+            arg amp=1, buf=0, rate=1, loopstart=0, loopend=1, offset=0, pan=0, filter=0,
                 attack=0.005, release=0.2, gate=1, mute=0, watch=0;
             var snd, ph, u, len, xf, ls, le;
             var sr=BufSampleRate.ir(buf);
@@ -1769,7 +1831,11 @@ Engine_zyxdrasil : CroneEngine {
             snd=Pan2.ar(snd[0],1.neg+(2*pan))+Pan2.ar(snd[1],1+(2*pan));
             snd=Balance2.ar(snd[0],snd[1],pan);
             snd = SelectX.ar(\decimate.kr(0).lag(0.01), [snd, Latch.ar(snd, Impulse.ar(LFNoise2.kr(0.3).exprange(1000,16e3)))]);
-            snd = RLPF.ar(snd,Lag.kr(filter),0.707) * amp;
+            filter=Lag.kr(filter,0.05);
+            // DJ filter (as extIn)
+            snd = snd + ((BLowPass.ar(snd,filter.neg.clip(0,1).linexp(0,1,20000,20),1.41)-snd)*(filter.neg*20).clip(0,1));
+            snd = snd + ((BHiPass.ar(snd,filter.clip(0,1).linexp(0,1,20,20000),1.41)-snd)*(filter*20).clip(0,1));
+            snd = snd * amp;
             snd = snd * EnvGen.ar(Env.new([1,0],[0.02]),Trig.kr(\kill.kr(0)),doneAction:2); // voice stealing, restart, stop all: 20 ms fade
             snd = snd * Lag.kr(\vol.kr(1),0.02); // live track volume
             Out.ar(\outtrack.kr(0),snd/10);Out.ar(\out.kr(0),\compressible.kr(0,0.05)*(1-\sendreverb.kr(0,0.05))*snd);
@@ -1879,7 +1945,7 @@ Engine_zyxdrasil : CroneEngine {
         // an LFO's settings: it moves arg ("-" = none) on the track's voices, except notes whose
         // shortcodes locked it. A changed arg: voices on the old one get its plain value back, the
         // track's voices connect to the new one.
-        this.addCommand("lfo_set","siiffiifffifs",{ arg msg;
+        this.addCommand("lfo_set","siiffiifffifsifffff",{ arg msg;
             var t=msg[1].asString;
             var i=msg[2].asInteger-1;
             var a=msg[13].asSymbol;
@@ -1893,7 +1959,8 @@ Engine_zyxdrasil : CroneEngine {
                     this.lfoVoices(t,old,{ arg v; v.set(old,plain); });
                 });
                 syn.set(\shape,msg[3],\pulses,msg[4],\amount,msg[5],\up,msg[6],\mode,msg[7],
-                    \center,msg[8],\lo,msg[9],\hi,msg[10],\conv,msg[11],\mul,msg[12]);
+                    \center,msg[8],\lo,msg[9],\hi,msg[10],\conv,msg[11],\mul,msg[12],
+                    \kind,msg[14],\atk,msg[15],\hld,msg[16],\dec,msg[17],\sus,msg[18],\rel,msg[19]);
                 lfoLast.at(t)[i]=[msg[11],msg[8],msg[12]];
                 if (a.notNil and: { old!=a },{
                     this.lfoVoices(t,a,{ arg v; v.map(a,lfoBus.at(t)[i]); });
@@ -2201,6 +2268,70 @@ Engine_zyxdrasil : CroneEngine {
             });
         });
 
+
+        // a MIDI instrument's external input on a track (lib/track.lua track:ext_update). input:
+        // 1 in L, 2 in R, 3 in L+R. One per track: a new one replaces it (the old fades out).
+        // track, input (3: both), pan, filter, drive, compressible, compressing, sendreverb, senddelay,
+        // sendflanger, vol, mute: 12 (lib/track.lua track:ext_update)
+        this.addCommand("ext_on","siffffffffff",{ arg msg;
+            var track=msg[1].asString;
+            var input=msg[2];
+            var key=("ext"++track);
+            var old=syns.at(key);
+            var syn;
+            if (old.notNil,{
+                extSyns.remove(old);
+                old.set(\gate,0);
+            });
+            syn=Synth.new(if(input>=3,{"extIn2"},{"extIn1"}), this.withLfo(track,[
+                out: buses.at("busCompressible"),
+                outsc: buses.at("busCompressing"),
+                outnsc: buses.at("busNotCompressible"),
+                outreverb: buses.at("busReverb"),outflanger: buses.at("busFlanger"),outdelay: buses.at("busDelay"),
+                ch: if(input==2,{1},{0}),
+                pan: msg[3],
+                filter: msg[4],
+                drive: msg[5],
+                compressible: msg[6],
+                compressing: msg[7],
+                sendreverb: msg[8],
+                senddelay: msg[9],
+                sendflanger: msg[10],
+                vol: msg[11],
+                mute: msg[12],
+                outtrack: buses.at("bus"++track),
+            ],nil), syns.at("reverb"), \addBefore);
+            NodeWatcher.register(syn);
+            syns.put(key,syn);
+            extSyns.add(syn);
+            syn.onFree({
+                extSyns.remove(syn);
+                if (syns.at(key)===syn,{
+                    syns.removeAt(key);
+                });
+            });
+            this.addVoice(track,syn,nil);
+        });
+
+        // the length of the note about to start, in seconds: when its ADSR envelopes release
+        this.addCommand("lfo_len","sf",{ arg msg;
+            var g=lfoGroups.at(msg[1].asString);
+            if (g.notNil,{ g.set(\len,msg[2]); });
+        });
+
+        // a MIDI note on a track with an external input: its LFOs in retrig, hold and once restart
+        this.addCommand("lfo_trig","s",{ arg msg;
+            this.lfoTrig(msg[1].asString);
+        });
+
+        this.addCommand("ext_off","s",{ arg msg;
+            var key=("ext"++msg[1].asString);
+            var syn=syns.at(key);
+            if (syn.notNil,{
+                syns.removeAt(key);
+                syn.set(\gate,0);
+            });
+        });
 
         // clip (lib/track.lua track:clip_start): key is the track id, or "audition" for the sample
         // screen's listen loop; track routes it (bus, LFOs, voice list). One loop per key: a new one
@@ -2830,13 +2961,39 @@ Engine_zyxdrasil : CroneEngine {
             });
         });
 
+        // normalize (lib/sample.lua Sample:normalize): the sample's peak, its largest absolute value,
+        // sent back as "peak" with the instrument number
+        this.addCommand("sample_peak","is",{ arg msg;
+            var id=msg[1], filename=msg[2];
+            var measure={ arg buf;
+                buf.loadToFloatArray(action:{ arg a;
+                    NetAddr("127.0.0.1",10111).sendMsg("peak",id,a.as(Signal).peak);
+                });
+            };
+            if (bufs.at(filename).notNil,{
+                measure.value(bufs.at(filename));
+            },{
+                Buffer.read(context.server,filename,action:{ arg buf;
+                    bufs.put(filename,buf);
+                    measure.value(buf);
+                });
+            });
+        });
+
+        // the metronome's click (lib/recorder.lua): amp, accent (1 on the bar's first beat)
+        this.addCommand("metro_click","ff",{ arg msg;
+            Synth.new(\metroClick,[\amp,msg[1],\accent,msg[2]],nil,\addToTail);
+        });
+
         // stop all (CTRL+SHIFT+ENTER): every sounding note of every track fades out over 20 ms
         // (kill, as voice stealing does), long samples too, and the file picker's preview
         this.addCommand("stop_all","", { arg msg;
             voices.keysValuesDo({ arg id,list;
                 // freed voices leave the list (addVoice: onFree); one just started may not be
                 // "running" yet, so no isRunning check
-                list.copy.do({ arg syn; syn.set(\kill,1) });
+                list.copy.do({ arg syn;
+                    if (extSyns.includes(syn).not,{ syn.set(\kill,1) }); // external inputs keep running
+                });
             });
             if (syns.at("audition").notNil,{
                 if (syns.at("audition").isRunning,{

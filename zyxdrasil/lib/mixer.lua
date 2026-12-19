@@ -11,7 +11,8 @@
 --   CTRL+L               the MASTER FX screen (lib/masterfx.lua); CTRL+L there comes back here
 --   ENTER                on in / out: the AUDIO IN / AUDIO OUT screen (lib/audiopages.lua; keys in zyxdrasil.lua)
 --   ESC                  back to the screen the Mixer was opened from (CTRL+L and ESC: zyxdrasil.lua)
--- in sets the audio in amp (audioinampL; R follows in stereo, and is set too in mono+mono).
+-- in sets the audio in amp (audioinampL; R follows). While an external instrument takes the inputs
+-- (audioin_external) the in strip is gone: out moves into its place, and 9 / O do nothing.
 -- out is the system param output_level, the same as SYSTEM > LEVELS > output; it is not saved with the project.
 local Mixer={}
 
@@ -75,9 +76,17 @@ function Mixer:param_id(i)
 end
 
 -- the selected strip: "in", "out" or a track number
+-- the in strip is hidden while an external instrument takes the inputs
+local function in_hidden()
+  return audioin_external()~=nil
+end
+
 function Mixer:selected()
   if self.io~=nil and self.io_track~=TP_x then
     self.io=nil -- a track was selected elsewhere (CTRL+1-8, Project screen)
+  end
+  if self.io=="in" and in_hidden() then
+    self.io="out" -- the in strip went away while selected: out took its place
   end
   return self.io or TP_x
 end
@@ -96,11 +105,7 @@ function Mixer:io_set(which,db)
   if which=="out" then
     params:set("output_level",db)
   else
-    local amp=util.clamp(10^(db/20),0,2)
-    params:set("audioinampL",amp)
-    if params:get("audioin_linked")~=2 then
-      params:set("audioinampR",amp)
-    end
+    params:set("audioinampL",util.clamp(10^(db/20),0,2))
   end
 end
 
@@ -110,6 +115,9 @@ function Mixer:io_text(which)
 end
 
 function Mixer:change(i,d,coarse)
+  if i=="in" and in_hidden() then
+    return
+  end
   if i=="in" or i=="out" then
     local db=self:io_db(i)
     if db<IO_MIN then
@@ -140,14 +148,20 @@ function Mixer:select_strip(s)
 end
 
 function Mixer:select(d)
+  local order={}
+  for _,s in ipairs(ORDER) do
+    if s~="in" or not in_hidden() then
+      table.insert(order,s)
+    end
+  end
   local cur=self:selected()
   local idx=1
-  for i,s in ipairs(ORDER) do
+  for i,s in ipairs(order) do
     if s==cur then
       idx=i
     end
   end
-  self:select_strip(ORDER[util.clamp(idx+d,1,#ORDER)])
+  self:select_strip(order[util.clamp(idx+d,1,#order)])
 end
 
 -- the help page (hold CTRL+H): this screen's keys
@@ -170,6 +184,9 @@ function Mixer:keyboard(k,v)
   end
   if IO_KEYS[base]~=nil then
     local which,d=IO_KEYS[base][1],IO_KEYS[base][2]
+    if which=="in" and in_hidden() then
+      return
+    end
     self:select_strip(which)
     self:change(which,d,coarse)
     return
@@ -230,8 +247,12 @@ function Mixer:redraw()
 
   local top,bottom=9,56 -- bar area
   local h=bottom-top
+  local hide_in=in_hidden()
   for n=1,10 do
-    local left=strip_left(n)
+    if n==9 and hide_in then
+      goto next_strip
+    end
+    local left=strip_left((n==10 and hide_in) and 9 or n)
     local x=left+2
     local which=n==9 and "in" or (n==10 and "out" or nil)
     local muted=which==nil and params:get(n.."mute")==1
@@ -278,6 +299,7 @@ function Mixer:redraw()
     end
     screen.move(left+STRIP_W/2,63)
     screen.text_center(which or n)
+    ::next_strip::
   end
   -- a dim line between the tracks and in/out
   screen.level(look.off)

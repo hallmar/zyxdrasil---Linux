@@ -3,7 +3,7 @@
 -- follows the screen's scroll, and UP/DOWN here scroll the screen.
 --
 --          1  2  3  4  5  6  7  8 | 9    10-14 15    16
---   1      slots, tracks 1-8      | row    .   .     UP
+--   1      slots, tracks 1-8      | row    .   NOTE  UP
 --   2      slots                  | row    .   .     DOWN
 --   3      slots                  | row    .   SHIFT PLAY
 --   4      slots                  | row    .   MARK  GO
@@ -33,6 +33,25 @@
 --   PLAY          start/stop (CTRL+ENTER), only with SHIFT held. GO: queue the marked slots (CTRL+SPACE).
 --   UP/DOWN       scroll one row; held, they keep scrolling.
 -- The keyboard's marks and the grid's are the same, so marking on one and firing from the other works.
+--
+-- NOTE (column 15, row 1) switches to the note page and back. It plays the selected track live:
+--
+--          1 ... 12        | 13        14        15     16
+--   1      notes           | velocity  track 1   NOTE   OCT up
+--   2      notes           | (a fader: track 2   .      OCT down
+--   3      notes           | 127 at    track 3   SHIFT  PLAY
+--   4-6    notes           | the top,  ...       .      .
+--   7      notes           | 1 at the  track 7   STAG   .
+--   8      notes           | bottom)   track 8   ORTH   .
+--
+--   notes     ORTH: each row an octave C-B, the top row highest (8 octaves). STAG: like a piano, a
+--             row of sharps over a row of naturals (4 octaves). The column is the note in both.
+--             Drum and oilcan tracks: rows 1-2, columns 1-8 are the pattern digits 0-F (oilcan 0-6).
+--             A note lasts while the pad is held (drum, oilcan and a few others play their length).
+--             Lit: C bright, notes in the track's scale dim, held pads full.
+--   velocity  the velocity of the pads, lit from the bottom up to it (v in dB: 127 = 0 dB)
+--   track     the track the pads play (CTRL+1-8)
+--   OCT       move every row an octave up or down
 local GGrid={}
 
 local SLOT_ROWS=6
@@ -44,6 +63,22 @@ local ROW_SHIFT,ROW_MARK,ROW_THROW=3,4,5 -- column 15
 local THROW_ROWS={"delay","reverb"} -- slot rows 1 and 2 while THROW is held
 local ROW_MUTE,ROW_SOLO=7,8 -- columns 1-8
 local ROW_STOP,ROW_RETRIG=7,8 -- columns 9-16
+local ROW_NOTE=1 -- column 15, on both pages
+-- the note page
+local NOTE_COLS=12
+local COL_VEL,COL_TRACKS=13,14
+local ROW_STAG,ROW_ORTH=7,8 -- column 15
+local ROW_OCT_UP,ROW_OCT_DOWN=1,2 -- column 16
+local VELOCITIES={127,111,95,79,63,31,15,1} -- rows 1-8 of the velocity column
+local SHARP={[1]=true,[3]=true,[6]=true,[8]=true,[10]=true} -- pitch classes on the sharps rows
+
+-- the note page's settings, saved with the project
+function GGrid.add_params()
+  params:add_group("GRID NOTES",3)
+  params:add_option("grid_note_layout","layout",{"orthogonal","staggered"},1)
+  params:add_number("grid_note_velocity","velocity row",1,#VELOCITIES,1)
+  params:add_number("grid_note_octave","octave shift",-3,3,0)
+end
 
 function GGrid:new(o)
   o=o or {}
@@ -63,6 +98,8 @@ function GGrid:init()
   self.held={} -- "x,y" -> true while pressed (row launch, UP, DOWN light while held)
   self.retrig_held={} -- track -> true: retrig holds started here
   self.shown={} -- the levels last sent, so the grid is only refreshed when something changed
+  self.note_mode=false -- the note page is shown
+  self.note_pads={} -- "x,y" -> {t=track,h=live_on's handle,note=}: note pads held
   self.g.key=function(x,y,z) self:key(x,y,z) end
   clock.run(function()
     while true do
@@ -110,8 +147,12 @@ end
 
 -- the level of every key, [x][y]
 function GGrid:levels()
+  if self.note_mode then
+    return self:note_levels()
+  end
   local lv={}
   for x=1,16 do lv[x]={} for y=1,8 do lv[x][y]=0 end end
+  lv[COL_CONTROLS2][ROW_NOTE]=4
   local shift=project_.view_shift()
   local repeats=self:repeat_layer()
   local throws=self:throw_layer()
@@ -183,6 +224,21 @@ function GGrid:key(x,y,z)
     return
   end
   self.held[x..","..y]=z==1 or nil
+  if x==COL_CONTROLS2 and y==ROW_NOTE then
+    if z==1 then
+      self:set_note_mode(not self.note_mode)
+    end
+    return
+  end
+  if self.note_mode then
+    if self:note_key(x,y,z) then
+      return
+    end
+    -- SHIFT and PLAY work as on the launcher; nothing else does here
+    if not ((x==COL_CONTROLS2 and y==ROW_SHIFT) or (x==COL_CONTROLS and y==ROW_PLAY)) then
+      return
+    end
+  end
   if x<=8 and y<=SLOT_ROWS then
     if z==1 and self:throw_layer() then
       self:throw_key(x,y,1) -- rows 3-6 do nothing while throws are shown
@@ -359,6 +415,155 @@ function GGrid:retrig(t,z)
     self.retrig_held[t]=nil
     params:set(t.."activate_dnr",0)
   end
+end
+
+-- the note page -------------------------------------------------------------
+
+function GGrid:set_note_mode(on)
+  self.note_mode=on
+  if not on then
+    for k,_ in pairs(self.note_pads) do
+      self:note_pad_off(k)
+    end
+  end
+  show_message(on and ("grid: notes T"..TP_x) or "grid: patterns")
+end
+
+-- the pads follow the type the track's live notes play (track:live_type)
+local function hex_type(t)
+  local ty=tracks[t]:live_type()
+  return ty==TYPE_DRUM or ty==TYPE_OILCAN
+end
+
+-- the note a pad plays for the selected track, as a pattern writes it (drum, oilcan: digit+1); nil:
+-- no pad there
+function GGrid:pad_note(x,y)
+  if hex_type(TP_x) then
+    if x>8 or y>2 then
+      return nil
+    end
+    local digit=(y-1)*8+x-1
+    if tracks[TP_x]:live_type()==TYPE_OILCAN and digit>6 then
+      return nil
+    end
+    return digit+1
+  end
+  if x>NOTE_COLS then
+    return nil
+  end
+  local pc=x-1
+  local shift=params:get("grid_note_octave")
+  local up=8-y -- 0 on the bottom row
+  local note
+  if params:get("grid_note_layout")==1 then
+    note=12*(up+2+shift)+pc -- the bottom row is octave 1 (C1 = 24)
+  else
+    if (SHARP[pc]==true)~=(up%2==1) then
+      return nil -- a sharp on a naturals row, or the other way
+    end
+    note=12*(up//2+3+shift)+pc -- the bottom pair is octave 2 (C2 = 36)
+  end
+  if note<0 or note>127 then
+    return nil
+  end
+  return note
+end
+
+function GGrid:note_levels()
+  local lv={}
+  for x=1,16 do lv[x]={} for y=1,8 do lv[x][y]=0 end end
+  local tr=tracks[TP_x]
+  local hex=hex_type(TP_x)
+  local li=tr:live_inst()
+  local smp=nil
+  if hex then
+    smp=li~=nil and instruments[li]~=nil and instrument_.sample(instruments[li]) or (tr:type()==TYPE_DRUM and tr:sample() or nil)
+  end
+  for x=1,NOTE_COLS do
+    for y=1,8 do
+      local n=self:pad_note(x,y)
+      if n~=nil then
+        if self.note_pads[x..","..y]~=nil then
+          lv[x][y]=15
+        elseif hex then
+          lv[x][y]=(smp==nil or (smp.cursors~=nil and n<=#smp.cursors)) and 5 or 1
+        elseif n%12==0 then
+          lv[x][y]=10
+        else
+          lv[x][y]=tr:note_in_scale(n)==n and 4 or 1
+        end
+      end
+    end
+  end
+  local vel=params:get("grid_note_velocity")
+  for y=1,8 do
+    lv[COL_VEL][y]=y==vel and 12 or (y>vel and 5 or 0)
+    lv[COL_TRACKS][y]=y==TP_x and 15 or (track_playing(y) and 4 or 2)
+  end
+  lv[COL_CONTROLS2][ROW_NOTE]=15
+  lv[COL_CONTROLS2][ROW_SHIFT]=self.shift_held and 15 or 4
+  lv[COL_CONTROLS2][ROW_STAG]=params:get("grid_note_layout")==2 and 15 or 4
+  lv[COL_CONTROLS2][ROW_ORTH]=params:get("grid_note_layout")==1 and 15 or 4
+  lv[COL_CONTROLS][ROW_OCT_UP]=self.held[COL_CONTROLS..","..ROW_OCT_UP] and 15 or 4
+  lv[COL_CONTROLS][ROW_OCT_DOWN]=self.held[COL_CONTROLS..","..ROW_OCT_DOWN] and 15 or 4
+  lv[COL_CONTROLS][ROW_PLAY]=playing() and 15 or 4
+  return lv
+end
+
+-- a key on the note page; false: not one of its keys (SHIFT and PLAY go on to the launcher's)
+function GGrid:note_key(x,y,z)
+  if x<=NOTE_COLS then
+    if z==1 then
+      self:note_pad_on(x,y)
+    else
+      self:note_pad_off(x..","..y)
+    end
+  elseif x==COL_VEL then
+    if z==1 then
+      params:set("grid_note_velocity",y)
+      show_message("velocity "..VELOCITIES[y])
+    end
+  elseif x==COL_TRACKS then
+    if z==1 then
+      params:set("track",y)
+      show_message("grid: notes T"..y)
+    end
+  elseif x==COL_CONTROLS2 and (y==ROW_STAG or y==ROW_ORTH) then
+    if z==1 then
+      params:set("grid_note_layout",y==ROW_ORTH and 1 or 2)
+      show_message(y==ROW_ORTH and "orthogonal" or "staggered")
+    end
+  elseif x==COL_CONTROLS and (y==ROW_OCT_UP or y==ROW_OCT_DOWN) then
+    if z==1 then
+      params:delta("grid_note_octave",y==ROW_OCT_UP and 1 or -1)
+      show_message(string.format("octave %+d",params:get("grid_note_octave")))
+    end
+  else
+    return false
+  end
+  return true
+end
+
+function GGrid:note_pad_on(x,y)
+  local n=self:pad_note(x,y)
+  if n==nil then
+    return
+  end
+  local k=x..","..y
+  self:note_pad_off(k) -- a pad pressed again before its release came
+  local t=TP_x
+  local vel=VELOCITIES[params:get("grid_note_velocity")] or 127
+  self.note_pads[k]={t=t,h=tracks[t]:live_on(n,vel),note=n}
+end
+
+-- a held pad let go (the track and note it started, whatever the page shows now)
+function GGrid:note_pad_off(k)
+  local p=self.note_pads[k]
+  if p==nil then
+    return
+  end
+  self.note_pads[k]=nil
+  tracks[p.t]:live_off(p.h)
 end
 
 return GGrid

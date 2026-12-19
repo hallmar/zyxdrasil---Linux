@@ -7,7 +7,12 @@
 --   modes: free (keeps running), retrig (restarts on each note), hold (one cycle, then holds the
 --   last value), once (one cycle, then back to the plain value)
 -- Every LFO restarts when the transport starts.
+-- kind: lfo, or an envelope (AD, AHD, ADSR) that restarts on every note and moves the field by
+-- amount (below 0: down; on an LFO it turns the shape over), with attack, hold, decay and release
+-- in ms and sustain in %. ADSR releases at the note's end (its hold, else its length in the
+-- pattern). The LFO page picks the kind on the shape row, after the LFO shapes.
 -- The m shortcode changes an LFO for one note: m<n>:<rate>:<shape>:<amount>, e.g. m1:48:sin:50.
+-- On an envelope the rate is its decay in ms: m2:120 (shape is skipped).
 -- An empty value keeps the instrument's (m2::sqr). The next note without it sets the LFO back.
 local Lfo={}
 
@@ -15,6 +20,8 @@ Lfo.COUNT=4
 Lfo.shapes={"sine","tri","ramp up","ramp dn","square","random","smooth","exp up","exp dn"}
 Lfo.modes={"free","retrig","hold","once"}
 Lfo.dirs={"both","up"}
+Lfo.kinds={"lfo","AD","AHD","ADSR"}
+Lfo.ENV_MS_MAX=5000
 -- the shape names to type in the m shortcode, in the order of Lfo.shapes
 Lfo.shape_codes={"sin","tri","up","dn","sqr","rnd","smt","eup","edn"}
 Lfo.RATE_MIN=1
@@ -75,10 +82,10 @@ Lfo.targets={
     filter=note("lpf"),decimate=lin("decimate"),
   },
   [TYPE_MELODIC]=common{
-    filter=note("filter"),drive=lin("drive"),attack=ms("attack"),release=ms("release"),
+    djfilter=lin("filter",0.01),drive=lin("drive"),attack=ms("attack"),release=ms("release"),
   },
   [TYPE_DRUM]=common{
-    filter=note("filter"),drive=lin("drive"),compression=lin("compression"),decimate=lin("decimate"),
+    djfilter=lin("filter",0.01),drive=lin("drive"),compression=lin("compression"),decimate=lin("decimate"),
     rate={arg="rate",conv=0,mul=drum_rate_mul},attack=ms("attack"),release=ms("release"),
   },
   [TYPE_MXSAMPLES]=common{
@@ -86,7 +93,11 @@ Lfo.targets={
   },
   -- clip: attack is read when the loop starts
   [TYPE_CLIP]=common{
-    filter=note("filter"),decimate=lin("decimate"),release=ms("release"),
+    djfilter=lin("filter",0.01),decimate=lin("decimate"),release=ms("release"),
+  },
+  -- midi: its external input, while audio is on (Schema.unused hides these while it's off)
+  [TYPE_MIDI]=common{
+    djfilter=lin("filter",0.01),drive=lin("drive"),
   },
 }
 
@@ -113,7 +124,7 @@ function Lfo.has_lfos(t)
 end
 
 function Lfo.default()
-  return {target="",shape=1,rate=96,amount=0,dir=1,mode=1}
+  return {target="",shape=1,rate=96,amount=0,dir=1,mode=1,kind=1,atk=5,hld=0,dec=300,sus=50,rel=300}
 end
 
 -- 4 LFOs from saved data (missing or bad values take the defaults); targets the type lacks are off
@@ -126,9 +137,14 @@ function Lfo.sanitize(list,t)
       d.target=type(s.target)=="string" and s.target or ""
       d.shape=util.clamp(math.floor(tonumber(s.shape) or d.shape),1,#Lfo.shapes)
       d.rate=util.clamp(math.floor(tonumber(s.rate) or d.rate),Lfo.RATE_MIN,Lfo.RATE_MAX)
-      d.amount=util.clamp(math.floor(tonumber(s.amount) or d.amount),0,100)
+      d.amount=util.clamp(math.floor(tonumber(s.amount) or d.amount),-100,100)
       d.dir=util.clamp(math.floor(tonumber(s.dir) or d.dir),1,#Lfo.dirs)
       d.mode=util.clamp(math.floor(tonumber(s.mode) or d.mode),1,#Lfo.modes)
+      d.kind=util.clamp(math.floor(tonumber(s.kind) or d.kind),1,#Lfo.kinds)
+      for _,k in ipairs({"atk","hld","dec","rel"}) do
+        d[k]=util.clamp(math.floor(tonumber(s[k]) or d[k]),0,Lfo.ENV_MS_MAX)
+      end
+      d.sus=util.clamp(math.floor(tonumber(s.sus) or d.sus),0,100)
     end
     if Lfo.target(t,d.target)==nil then
       d.target=""
@@ -162,9 +178,51 @@ function Lfo.parse_shortcode(s)
   end
   local amount=tonumber(parts[4] or "")
   if amount~=nil then
-    o.amount=util.clamp(amount,0,100)
+    o.amount=util.clamp(amount,-100,100)
   end
   return n,o
+end
+
+function Lfo.is_env(l)
+  return (l.kind or 1)>1
+end
+
+-- an envelope's level (0-1) t seconds after its note started, for drawing; len: the note's length
+-- (ADSR). nil once it has finished.
+function Lfo.env_value(l,t,len)
+  local a,h,d,r=l.atk/1000,l.kind==3 and l.hld/1000 or 0,l.dec/1000,l.rel/1000
+  local sus=l.sus/100
+  local curve=function(x) return (math.exp(-4*x)-math.exp(-4))/(1-math.exp(-4)) end -- the engine's -4 curve, 1 -> 0
+  if t<a then
+    return a>0 and t/a or 1
+  end
+  t=t-a
+  if l.kind<4 then
+    if t<h then
+      return 1
+    end
+    t=t-h
+    return t<d and curve(t/d) or nil
+  end
+  local stop=math.max((len or 0)-a,0)
+  local held=t<d and sus+(1-sus)*curve(t/d) or sus
+  if t<stop then
+    return held
+  end
+  local at=math.min(stop,d)
+  local from=at<d and sus+(1-sus)*curve(at/d) or sus
+  local rt=t-stop
+  return rt<r and from*curve(rt/r) or nil
+end
+
+-- an envelope's length in seconds for the drawing: attack, hold and decay, plus a held part and the
+-- release for ADSR
+function Lfo.env_time(l)
+  local t=(l.atk+(l.kind==3 and l.hld or 0)+l.dec)/1000
+  if l.kind==4 then
+    t=t+0.25+l.rel/1000
+  end
+  return math.max(t,0.01)
 end
 
 -- cycles per second at the current tempo

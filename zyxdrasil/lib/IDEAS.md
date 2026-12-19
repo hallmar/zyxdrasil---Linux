@@ -32,3 +32,12 @@ range 16'-2', key follow, drive, glide, bend (live, also on zassersby; T shortco
 note, mono through mono release (default 10 ms; 0 = poly). No built-in LFO: the instrument LFOs do PWM and
 vibrato. Near full resonance a sine at the cutoff stands in for self-oscillation (MoogFF hardly rings).
 Later, if needed: a persistent voice per track for true legato (no envelope retrigger).
+
+## DONE (2026-12-17): envelopes in the LFO slots, like the M8's mod slots (AD, AHD, ADSR on the shape row)
+
+Each of the 4 LFO slots gets a type: LFO (as now), AD, AHD or ADSR (release from the note's end). Restarts on
+every note and moves its target by its amount: filter envelopes on samples, pitch drops on trom.
+About 250 lines: envelope shapes in the zlfo SynthDef (SYSTEM > RESTART), the LFO page shows
+attack/hold/decay/sustain/release instead of rate and mode for an envelope slot, the track sends the note
+length with each trigger, saving/loading, the m shortcode, help, FEATURES.md.
+Limit: one envelope per track, not per voice (as the LFOs): chord notes share it, a new note restarts it.

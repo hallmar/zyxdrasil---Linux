@@ -35,6 +35,7 @@ lfo_=include("lib/lfo") -- the 4 LFOs of an instrument: shapes, modes, what they
 lfopage_=include("lib/lfopage") -- the LFO page (CTRL+I on the Instrument screen)
 instrument_=include("lib/instrument") -- instruments table, get_instrument(n), load/save of one instrument
 kitlist_=include("lib/kitlist") -- the oilcan kit list of the Instrument screen
+instlib_=include("lib/instlib") -- the instrument library: save and load on the Instrument screen's top row
 recorder_=include("lib/recorder") -- the record page (CTRL+R on the Instrument screen): softcut takes into samples
 clade_= include("lib/clade") -- the Instrument screen (CTRL+I)
 trackview_=include("lib/trackview") -- the Track screen (CTRL+J)
@@ -49,7 +50,7 @@ sample_=include("lib/sample")
 viewselect_=include("lib/viewselect")
 installer_=include("lib/installer")
 project_=include("lib/project")
-ggrid_=include("lib/ggrid") -- the grid (16x8): pattern launching, mute, solo, retrig hold, transport
+ggrid_=include("lib/ggrid") -- the grid (16x8): pattern launching, mute, solo, retrig hold, transport, note page
 garc_=include("lib/garc") -- the arc: rings 1-4 are the selected track's knobs 1-4; a press names it
 midifb_=include("lib/midifb") -- MIDI feedback: mapped knob 1-4 params send their live value back
 help_=include("lib/help") -- the help page (hold CTRL+H) of the Pattern, Project and Mixer screens
@@ -205,10 +206,16 @@ function init2()
   params:add_option("swing","swing",SWING_OPTIONS,1)
   params:add_option("midi_feedback","MIDI feedback",{"off","on"},1)
   params:set_action("midi_feedback",function(v) midifb_.reset() end) -- on: send all of it
+  -- the record page's metronome (lib/recorder.lua): a click on each beat while armed and recording;
+  -- count-in: a bar of clicks before a take that starts now. Never with resample (it would be recorded)
+  params:add_option("metronome","metronome",{"off","on","count-in"},1)
+  params:add_control("metronome_level","metronome level",controlspec.new(-40,6,"lin",0.5,-12,"dB"))
   -- on the Project settings page (CTRL+U) only; still saved with the project and PSETs
   params:hide("launch_quant")
   params:hide("swing")
   params:hide("midi_feedback")
+  params:hide("metronome")
+  params:hide("metronome_level")
   params:add_binary("debug_log","debug log","toggle",0)
   params:set_action("debug_log",function(v)
     DEBUG=v==1
@@ -219,6 +226,7 @@ function init2()
   add_midi_devs()
   params_midi()
   params_audioin()
+  ggrid_.add_params()
   params_sidechain()
   params_reverb()
   params_flanger()
@@ -290,6 +298,7 @@ if (test == 1) then
 
   -- bang params
   params:bang()
+  monitor_hold(true) -- the inputs through the engine only, while the script runs
   zyx_ready=true
 
   local last_project=util.file_exists(_path.data.."zyxdrasil/meta/load_default") and projectfile_.last() or nil
@@ -409,6 +418,7 @@ function rerun()
 end
 
 function cleanup()
+  monitor_hold(false) -- the norns's monitor back as it was set
   os.execute("pkill -f oscconnect")
   os.execute("pkill -f osccpu")
 end
@@ -573,10 +583,9 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
     do return end
   elseif k=="CTRL+SPACE" then -- queue the slots marked with SPACE, or else queue/unqueue the highlighted pattern
     if v==1 and next(queue_marks)~=nil then
-      local n=queue_marked()
-      show_message(" queued "..n.." track"..(n==1 and "" or "s"))
+      queue_marked() -- no message: the screen shows the queued slots blinking
     elseif v==1 then
-      queue_slot(TP_x,TP_y)
+      queue_slot(TP_x,TP_y,true)
     end
     do return end
   elseif k=="CTRL+SHIFT+SPACE" then -- queue the whole row
@@ -619,7 +628,9 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
     end
     do return end
   elseif k=="ENTER" and screen_ind==4 and (screens[4]:selected()=="in" or screens[4]:selected()=="out") then
-    if v==1 then -- the in / out strip: its AUDIO IN / AUDIO OUT screen
+    if v==1 and screens[4]:selected()=="in" and audioin_external()~=nil then
+      show_message("audio in: T"..audioin_external().." external")
+    elseif v==1 then -- the in / out strip: its AUDIO IN / AUDIO OUT screen
       local n=screens[4]:selected()=="in" and 11 or 12
       screens[n]:open()
       goto_screen(n)
@@ -679,6 +690,12 @@ function osc_received(path,args,from)
       smp:got_onsets(args[2],id//1000)
     else
       print("onsets for instrument "..(id%1000)..", which has no sample")
+    end
+  elseif path=="peak" then
+    -- a sample's peak, for normalize: the instrument number, the peak
+    local inst=instruments[math.floor(tonumber(args[1]) or 0)]
+    if inst~=nil and inst.sample_obj~=nil then
+      inst.sample_obj:got_peak(tonumber(args[2]) or 0)
     end
   elseif path=="/osccpu" then
     cpu_usage[args[1]]=tonumber(args[2]) -- from lib/osccpu: process name, CPU %
@@ -1047,9 +1064,66 @@ function params_meta()
   end)
 end
 
+-- the track whose MIDI instrument has its external input on (track:ext_update), or nil. It takes both
+-- inputs, so the audio in is off meanwhile: its amp goes to 0 in the engine (the param keeps its
+-- value) and the Mixer's in strip can't be changed.
+function audioin_external()
+  for _,t in ipairs(tracks or {}) do
+    if (t.ext_input or 0)>0 then
+      return t.id
+    end
+  end
+  return nil
+end
+
+local function audioin_send(lr,id,v)
+  if id=="amp" and audioin_external()~=nil then
+    v=0
+  end
+  engine.audionin_set(lr,id,v)
+end
+
+-- the norns's own monitor (SYSTEM > LEVELS > monitor, 0 dB by default) sends the inputs straight to
+-- the output, past the engine. While the script runs it is held silent: the inputs are heard only
+-- through the engine, the Mixer's in strip (AUDIO IN) or an external instrument's track, so they are
+-- never heard twice and the in strip at -inf is silent. The monitor param keeps its value (moving it
+-- does nothing meanwhile) and comes back when the script stops (cleanup).
+local monitor_held=false
+function monitor_hold(on)
+  local p=params.lookup["monitor_level"]~=nil and params:lookup_param("monitor_level") or nil
+  if on and p~=nil and not p.zyx_held then
+    -- its action (a bang, the LEVELS page) only keeps the value while held; norns makes the param
+    -- again at the next script load
+    local action=p.action
+    p.zyx_held=true
+    p.action=function(x)
+      if monitor_held then
+        norns.state.mix.monitor=x
+      else
+        action(x)
+      end
+    end
+  end
+  monitor_held=on
+  if on then
+    audio.level_monitor(0)
+  elseif p~=nil then
+    audio.level_monitor(util.dbamp(params:get("monitor_level")))
+  end
+end
+
+-- an external input started or stopped: send both amps again
+function audioin_refresh()
+  for _,lr in ipairs({"L","R"}) do
+    if params.lookup["audioinamp"..lr]~=nil then
+      audioin_send(lr,"amp",params:get("audioinamp"..lr))
+    end
+  end
+end
+
 function params_audioin()
   local params_menu={
-    {id="amp",name="amp",min=0,max=2,exp=false,div=0.01,default=1.0},
+    {id="amp",name="amp",min=0,max=2,exp=false,div=0.01,step=0,default=1.0}, -- step 0: the Mixer sets it in dB
     {id="pan",name="pan",min=-1,max=1,exp=false,div=0.01,default=-1,response=1},
     {id="compressing",name="compressing",min=0,max=1,exp=false,div=1,default=0.0,response=1,formatter=function(param) return param:get()==1 and "yes" or "no" end},
     {id="compressible",name="compressible",min=0,max=1,exp=false,div=1,default=0.0,response=1,formatter=function(param) return param:get()==1 and "yes" or "no" end},
@@ -1057,8 +1131,8 @@ function params_audioin()
     {id="senddelay",name="delay send",min=0,max=1,exp=false,div=0.01,default=0,response=1},
     {id="sendflanger",name="flanger send",min=0,max=1,exp=false,div=0.01,default=0,response=1},
   }
-  params:add_group("AUDIO IN",#params_menu*2+1)
-  params:add_option("audioin_linked","audio in",{"mono+mono","stereo"},2)
+  -- stereo only: R follows L, its pan mirrored (width); R's params are hidden
+  params:add_group("AUDIO IN",#params_menu*2)
   local lrs={"L","R"}
   for _,pram in ipairs(params_menu) do
     for lri,lr in ipairs(lrs) do
@@ -1066,20 +1140,14 @@ function params_audioin()
         type="control",
         id="audioin"..pram.id..lr,
         name=pram.name.." "..lr,
-        controlspec=controlspec.new(pram.min,pram.max,pram.exp and "exp" or "lin",pram.div,pram.default,pram.unit or "",pram.div/(pram.max-pram.min)),
+        controlspec=controlspec.new(pram.min,pram.max,pram.exp and "exp" or "lin",pram.step or pram.div,pram.default,pram.unit or "",pram.div/(pram.max-pram.min)),
         formatter=pram.formatter,
       }
       params:set_action("audioin"..pram.id..lr,function(v)
-        engine.audionin_set(lr,pram.id,v)
-        if params:get("audioin_linked")==2 then
-          if pram.id~="pan" then
-            params:set("audioin"..pram.id..lrs[3-lri],v,true)
-            engine.audionin_set(lrs[3-lri],pram.id,v)
-          else
-            params:set("audioin"..pram.id..lrs[3-lri],-v,true)
-            engine.audionin_set(lrs[3-lri],pram.id,-1*v)
-          end
-        end
+        audioin_send(lr,pram.id,v)
+        local other=pram.id=="pan" and -v or v
+        params:set("audioin"..pram.id..lrs[3-lri],other,true)
+        audioin_send(lrs[3-lri],pram.id,other)
         if pram.id=="sendreverb" then
           check_reverb() -- the reverb and flanger run while something sends to them
         elseif pram.id=="sendflanger" then
@@ -1090,6 +1158,9 @@ function params_audioin()
   end
   params:set("audioinpanR",1)
   params:set("audioinpanL",-1)
+  for _,pram in ipairs(params_menu) do
+    params:hide("audioin"..pram.id.."R")
+  end
 end
 
 -- the audio in sends to an effect (key: "sendreverb" or "sendflanger"). The input plays whether or
@@ -1379,6 +1450,7 @@ function midi_receive(k,data)
   elseif msg.type=="note_on" then
     if params:get("midi_dev_note")==k+1 then
       local i=util.clamp(msg_ch,1,8)
+      tracks[i]:live_prepare() -- stopped: the highlighted slot's instrument, as on the grid
       local fn=tracks[i].play_fn[tracks[i]:type()]
       if fn~=nil then
         fn.note_on(d,mods)

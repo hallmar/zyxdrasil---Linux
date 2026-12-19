@@ -35,7 +35,7 @@ function Sample:init()
   self.debounce_fn={}
   self.blink=0
 
-  self.tosave={"ci","cursors","view","kick"}
+  self.tosave={"ci","cursors","view","kick","norm_db"}
 end
 
 -- kind: "drum", "melodic" or "clip" (Schema.sample_kind). ask: a sample loaded by hand (file picker,
@@ -47,6 +47,7 @@ function Sample:load_sample(path,kind,slices,ask,restoring)
   self.is_clip=kind=="clip"
   local is_melodic=kind=="melodic"
   self.path=path
+  self.norm_db=nil -- a new file starts at its own level (a saved one comes back with Sample:loads)
   -- load sample
   dprint("sample: init "..self.path)
   self.pathname,self.filename,self.ext=string.match(self.path,"(.-)([^\\/]-%.?([^%.\\/]*))$")
@@ -365,6 +366,30 @@ function Sample:got_onsets(data_s,request)
 end
 
 -- the values to play with: the track's live values (d.v) when a track plays it, otherwise the
+-- normalize (CTRL+N): a gain that brings the sample's peak to 0 dB. The engine measures the peak
+-- (Sample:got_peak); the file isn't changed. Pressed again: back to the sample's own level.
+function Sample:normalize()
+  if not self.loaded then
+    return
+  end
+  if self.norm_db~=nil then
+    self.norm_db=nil
+    show_message("normalize off")
+    return
+  end
+  show_message("measuring peak")
+  engine.sample_peak(self.id or 0,self.path)
+end
+
+function Sample:got_peak(peak)
+  if peak<0.0001 then
+    show_message("silent: not normalized")
+    return
+  end
+  self.norm_db=util.clamp(-20*math.log(peak,10),-24,60)
+  show_message(string.format("normalized %+.1f dB",self.norm_db))
+end
+
 -- instrument's own values (audition on the sample screen)
 function Sample:values()
   if self.inst~=nil then
@@ -385,7 +410,7 @@ function Sample:play(d)
   end
   d.on=d.on or false
   d.id=d.id or "audition"
-  d.db=d.db or 0
+  d.db=(d.db or 0)+(self.norm_db or 0) -- normalize (CTRL+N)
   d.main_db=d.main_db or V("volume")
   d.pan=d.pan or V("pan")
   d.pitch=d.pitch or 0
@@ -396,7 +421,7 @@ function Sample:play(d)
   d.gate=d.gate or 1.0
   d.compressing=d.compressing or V("compressing")
   d.compressible=d.compressible or V("compressible")
-  d.filter=musicutil.note_num_to_freq(V("filter"))
+  d.filter=util.clamp(V("djfilter") or 0,-100,100)/100 -- the DJ filter, -1..1 (instrument_schema djfilter)
   d.decimate=d.decimate or V("decimate")
   d.attack=d.attack or V("attack")/1000
   d.release=d.release or V("release")/1000
@@ -777,6 +802,8 @@ function Sample:keyboard(k,v)
     self:get_onsets()
   elseif k=="CTRL+G" and v==1 then
     self:grid()
+  elseif k=="CTRL+N" and v==1 then
+    self:normalize()
   elseif k=="CTRL+S" and v==1 then
     self:save_cursors()
   elseif k=="LEFT" and v>0 then
@@ -1002,7 +1029,7 @@ function Sample:redraw()
 
   -- header: (drum) the digit that plays the selected slice in a pattern (0 = first, F = 16th),
   -- the file name, and (drum) how many cursors there are or (melodic) the selected marker's name
-  local title="/"..self.filename
+  local title=(self.norm_db~=nil and "n" or "").."/"..self.filename -- n: normalized
   local max=self.is_clip and 13 or 18 -- a clip's header also shows the loop's length in beats
   if #title>max then
     title=title:sub(1,max-1).."~"

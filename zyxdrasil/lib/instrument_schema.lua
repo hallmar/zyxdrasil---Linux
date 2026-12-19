@@ -36,6 +36,15 @@ Schema.mx_synths={"polyperc","synthy","casio","icarus","epiano","toshiya","malon
 Schema.fields={
   volume={label="volume",min=-48,max=12,step=0.1,default=0,fmt=function(v) return string.format("%.1f dB",v) end},
   filter={label="filter",min=24,max=135,step=0.5,default=135,fmt=note_name},
+  -- melodic, drum, clip and midi (external input): a DJ filter, one knob with no resonance. 0 is off,
+  -- below 0 low-pass, above 0 high-pass; at +-100 the cutoff is at the far end (20 Hz / 20 kHz)
+  djfilter={label="filter",min=-100,max=100,step=1,default=0,fmt=function(v)
+    v=util.round(v)
+    if v==0 then
+      return "off"
+    end
+    return (v<0 and "LP " or "HP ")..math.abs(v).."%"
+  end},
   pan={label="pan",min=-1,max=1,step=0.01,default=0,fmt=num2},
   attack={label="attack",min=5,max=2000,step=5,default=5,exp=true,fmt=ms},
   release={label="release",min=5,max=2000,step=5,default=200,exp=true,fmt=ms},
@@ -121,6 +130,10 @@ Schema.fields={
   midi_dev={label="device",kind="option",options=function() return midi_device_list or {"none"} end,default=1},
   midi_ch={label="channel",min=1,max=16,step=1,default=1},
   midi_cc_enable={label="send cc",kind="toggle",default=1}, -- off: the notes' j<cc>!<value> codes aren't sent
+  -- an external instrument: the synth the MIDI goes to comes back in on these norns inputs and plays
+  -- through the track (filter, drive, pan, sends, sidechain, volume, mute, meter)
+  -- stereo only: it takes both inputs, and the Mixer's audio in is off while it runs
+  midi_audio={label="audio",kind="option",options={"off","in L+R"},default=1},
 }
 
 -- oilcan timbre fields, stored in an instrument as "<field>_<timbre>" (e.g. freq_3)
@@ -154,14 +167,15 @@ Schema.types={
   [TYPE_EINRADDA]={name="einradda",fields={"volume","ein_range","ein_saw","ein_pulse","ein_pw","ein_sub","ein_sub_type","ein_noise","filter","ein_res","ein_env","ein_keyfollow","drive","attack","ein_decay","ein_sustain","release","glide","bend","gate_note","monophonic_release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","ein_res","ein_env","ein_decay"},defaults={filter=50,release=100,monophonic_release=10}},
   [TYPE_TROM]={name="trom",fields={"volume","trom_mode","trom_sweep","trom_sweep_dir","trom_sweep_speed","trom_decay","trom_width","trom_lfo","trom_lfo_speed","trom_lfo_shape","trom_sh","bend","monophonic_release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"trom_sweep","trom_sweep_speed","trom_decay","trom_width"},defaults={monophonic_release=10}},
   [TYPE_OILCAN]={name="oilcan",timbres=true,fields={"volume","decimate","oil_release","filter","monophonic_release","pan","send_reverb","send_delay","send_flanger"},knobs={"oil_release","decimate","filter","pan"}},
-  [TYPE_MELODIC]={name="melodic",sample=true,fields={"volume","source_note","filter","drive","attack","release","monophonic_release","gate_note","gate","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","drive","attack","release"}},
+  [TYPE_MELODIC]={name="melodic",sample=true,fields={"volume","source_note","djfilter","drive","attack","release","monophonic_release","gate_note","gate","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"djfilter","drive","attack","release"}},
   [TYPE_MXSAMPLES]={name="mx.samples",fields={"volume","mx_sample","attack","release","gate_note","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"attack","release","pan","send_reverb"}},
-  [TYPE_DRUM]={name="drum",sample=true,fields={"volume","slices","bpm","rate","stretch","play_through","gate","filter","decimate","drive","compression","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"stretch","decimate","gate","filter"}},
+  [TYPE_DRUM]={name="drum",sample=true,fields={"volume","slices","bpm","rate","stretch","play_through","gate","djfilter","decimate","drive","compression","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"stretch","decimate","gate","djfilter"}},
   [TYPE_CROW]={name="crow",fields={"volume","crow_type","crow_gate","attack","release","crow_sustain","glide","gate_note"},knobs={"crow_sustain","glide","attack","release"}},
-  [TYPE_MIDI]={name="midi",fields={"volume","midi_dev","midi_ch","gate_note","midi_cc_enable"},knobs={}},
+  -- audio (midi_audio, right under the type) off: a plain MIDI instrument, its input's fields are hidden (Schema.unused)
+  [TYPE_MIDI]={name="midi",fields={"midi_audio","volume","midi_dev","midi_ch","gate_note","midi_cc_enable","djfilter","drive","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"djfilter","drive","pan","send_reverb"}},
   -- clip: plays its loop (the sample screen's start and end markers) from the slot launch on,
   -- looping by itself; any note restarts it. bpm: the sample's tempo (speed = song tempo / bpm).
-  [TYPE_CLIP]={name="clip",sample=true,fields={"volume","bpm","filter","decimate","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","decimate","bpm","release"}},
+  [TYPE_CLIP]={name="clip",sample=true,fields={"volume","bpm","djfilter","decimate","attack","release","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"djfilter","decimate","bpm","release"}},
   -- mono; filter: a fairly closed cutoff, so env mod is heard
   [TYPE_THRIR]={name="thrir",fields={"volume","thrir_wave","filter","thrir_res","thrir_envmod","thrir_decay","thrir_accent","thrir_slide","thrir_slidetime","drive","gate_note","pan","compressing","compressible","send_reverb","send_delay","send_flanger"},knobs={"filter","thrir_res","thrir_envmod","thrir_decay"},defaults={filter=48}},
 }
@@ -230,9 +244,14 @@ end
 -- don't offer it (supersaw's mod 2; mdapiano can't bend)
 -- crow with "jf" outputs: Just Friends plays its own envelope, so only volume and outputs remain
 local CROW_JF_USES={volume=true,crow_type=true}
+-- midi: the fields of its external input, unused while audio is off
+MIDI_AUDIO_FIELDS={djfilter=true,drive=true,pan=true,compressing=true,compressible=true,send_reverb=true,send_delay=true,send_flanger=true}
 function Schema.unused(t,get,field)
   if t==TYPE_CROW and get~=nil and get("crow_type")==CROW_JF then
     return not CROW_JF_USES[field]
+  end
+  if t==TYPE_MIDI then
+    return MIDI_AUDIO_FIELDS[field]==true and (get==nil or get("midi_audio")==1)
   end
   local synth=mx_synth(t,get)
   if synth==nil then
@@ -429,7 +448,7 @@ Schema.shortcodes={
     [TYPE_TROM]=function(x) return {{"trom_sweep",util.clamp(x,0,48)}} end,
   },
   i={
-    default=function(x) return {{"filter",x+30}} end,
+    default=function(x) return {{"filter",x+30},{"djfilter",util.clamp(x,-100,100)}} end,
     [TYPE_ZASSERSBY]=function(x) return {{"fm_low",util.clamp(x,0,100)/100}} end,
     [TYPE_TROM]=function(x) return {{"trom_width",util.clamp(x,0,100)/100}} end,
   },
@@ -478,6 +497,7 @@ Schema.shortcode_hints={
   ["j.ein_res"]={range="0-100"},
   ["j.trom_sweep"]={range="0-48",note="semitones"},
   ["i.filter"]={range="0-105",note="cutoff note = i+30"},
+  ["i.djfilter"]={range="-100..100",note="below 0 LP, above HP"},
   ["i.fm_low"]={range="0-100"},
   ["i.trom_width"]={range="0-100"},
   ["h.gate"]={range="0-100 %"},

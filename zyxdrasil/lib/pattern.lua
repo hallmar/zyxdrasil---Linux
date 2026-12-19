@@ -226,7 +226,7 @@ function pattern:parse_tli()
         end
       end
     end
-    show_message("parsed pattern "..self.id,1)
+    show_message(string.format("parsed pattern %02X",self.id),1)
   end
   -- add flag to turn off on notes
   self.flag_parsed=true
@@ -237,6 +237,30 @@ end
 -- TAB, CTRL+O and CTRL+I are handled by the screens; the pattern only edits its text
 function pattern:keyboard(k,v)
   local t=self:track_id()
+  if k=="CTRL+SHIFT+UP" or k=="CTRL+SHIFT+DOWN" then
+    if v>0 then
+      -- the line's notes a semitone (drum, oilcan: a digit) up or down; CTRL+S applies it, as typing does
+      local it=self:instrument_type()
+      if it==TYPE_CLIP then
+        show_message("clip: no notes to move")
+      else
+        local vt=self.states[STATE_VTERM]
+        local row=vt.cursor.row
+        local line=vt.lines[row]
+        if line~=nil then
+          local hex=it==TYPE_DRUM or it==TYPE_OILCAN
+          local new,edge=vt.transpose_line(line,k=="CTRL+SHIFT+UP" and 1 or -1,hex,it==TYPE_OILCAN and 6 or 15)
+          if edge then
+            show_message(k=="CTRL+SHIFT+UP" and "a digit is at the top" or "a digit is at 0")
+          elseif new~=line then
+            vt.lines[row]=new
+            vt.history_dirty=true
+          end
+        end
+      end
+    end
+    do return end
+  end
   if k=="CTRL+M" then
     if v==1 then
       params:set(t.."mute",1-params:get(t.."mute"))

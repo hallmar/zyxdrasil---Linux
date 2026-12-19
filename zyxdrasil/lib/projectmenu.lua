@@ -8,8 +8,9 @@
 -- Rows: quick save (the current project; the first time it asks for a name), save as, load,
 -- make bundle (saves, then zips the project with its samples) and load bundle, merge (another
 -- project or a zxcvbn PSET, placed on the Project screen: lib/merge.lua) and new project; then the
--- playback settings and MIDI feedback (lib/midifb.lua): params saved with the project. Launch
--- quantize, swing and MIDI feedback are kept out of the PARAMS menu; tempo is the norns clock's
+-- playback settings, the record page's metronome (lib/recorder.lua) and MIDI feedback (lib/midifb.lua):
+-- params saved with the project. Launch quantize, swing, the metronome and MIDI feedback are kept out
+-- of the PARAMS menu; tempo is the norns clock's
 -- own (PARAMS > CLOCK has it too).
 -- Saving and loading are in lib/projectfile.lua, bundles in lib/bundle.lua.
 local projectmenu={}
@@ -28,6 +29,9 @@ local ROWS={
   {param="clock_tempo",label="tempo",big=10,unit=" bpm"},
   {param="launch_quant",label="launch quantize"},
   {param="swing",label="swing"},
+  {heading="recording"},
+  {param="metronome",label="metronome"},
+  {param="metronome_level",label="metronome level",big=6},
   {heading="controllers"},
   {param="midi_feedback",label="MIDI feedback"},
 }
