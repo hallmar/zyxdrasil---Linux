@@ -109,10 +109,15 @@ static void layout_sizes(void) {
         expect(fabs(layout_out_value(&l, dx(&l, LAYOUT_OUT_X1)) - 1) < 1e-9, "%dx%d: OUT 1", w, h);
         expect(layout_out_value(&l, 0) == 0 && layout_out_value(&l, w) == 1, "%dx%d: OUT beyond", w, h);
 
-        // the screen alone: as large as the window allows, no controls
+        // the screen alone: as large as fits with a border of 5% on each side, no controls
         layout_t s = layout_fit(w, h, true);
-        expect(s.pixel == (w / 128 < h / 64 ? w / 128 : h / 64) || s.pixel == 1, "%dx%d: screen only %d", w, h,
-               s.pixel);
+        int bx = (int)lround(w * 0.05), by = (int)lround(h * 0.05);
+        int room = (w - 2 * bx) / 128 < (h - 2 * by) / 64 ? (w - 2 * bx) / 128 : (h - 2 * by) / 64;
+        expect(s.pixel == (room < 1 ? 1 : room), "%dx%d: screen only %d", w, h, s.pixel);
+        if (room >= 1) {
+            expect(s.sx >= bx && s.sx + 128 * s.pixel <= w - bx && s.sy >= by && s.sy + 64 * s.pixel <= h - by,
+                   "%dx%d: screen only without its border", w, h);
+        }
         expect(s.column.w == 0, "%dx%d: screen only has a column", w, h);
         expect(layout_hit(&s, dx(&s, LAYOUT_KEY[0].x), dy(&s, LAYOUT_KEY[0].y)) == CONTROL_NONE,
                "%dx%d: screen only has K1", w, h);

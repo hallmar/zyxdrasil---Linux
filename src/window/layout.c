@@ -41,6 +41,9 @@ const rect_t LAYOUT_COLOR = {846, 394, 128, 18};
 #define REACH 6
 #define RECT_REACH 2
 
+// full screen and F10: the border round the screen, a part of the window's width and height
+#define SCREEN_ONLY_MARGIN 0.05
+
 layout_t layout_fit(int w, int h, bool screen_only) {
     layout_t l = {.w = w > 1 ? w : 1, .h = h > 1 ? h : 1, .screen_only = screen_only};
     double ux = (double)l.w / LAYOUT_W, uy = (double)l.h / LAYOUT_H;
@@ -58,8 +61,14 @@ layout_t layout_fit(int w, int h, bool screen_only) {
         int cx = l.glass.x + l.glass.w + 1;
         l.column = (box_t){cx, 0, l.w - cx, l.h};
     }
-    // the screen's pixels: as large as fits in the glass, whole device pixels
-    int fit = l.glass.w / 128 < l.glass.h / 64 ? l.glass.w / 128 : l.glass.h / 64;
+    // the screen's pixels: as large as fits in the glass, whole device pixels. the screen
+    // alone keeps a border round it, SCREEN_ONLY_MARGIN of the window on each side
+    int room_w = l.glass.w, room_h = l.glass.h;
+    if (screen_only) {
+        room_w -= 2 * (int)lround(l.w * SCREEN_ONLY_MARGIN);
+        room_h -= 2 * (int)lround(l.h * SCREEN_ONLY_MARGIN);
+    }
+    int fit = room_w / 128 < room_h / 64 ? room_w / 128 : room_h / 64;
     l.pixel = fit < 1 ? 1 : fit;
     l.sx = l.glass.x + (l.glass.w - 128 * l.pixel) / 2;
     l.sy = l.glass.y + (l.glass.h - 64 * l.pixel) / 2;

@@ -1,6 +1,6 @@
 // where things are in Zyxdrasil's window. the screen on the left, as large as the window
 // allows; on its right a narrow column: K1-K3 and E1-E3, the toggles, OUT, MUTE and the
-// COLOR button. full screen and F10 show the screen alone.
+// COLOR button. full screen and F10 show the screen alone, with a border round it.
 //
 // the layout is drawn in units, LAYOUT_W x LAYOUT_H, scaled evenly into the window and
 // centred. the screen's pixels are whole device pixels, so it stays sharp at any size.
