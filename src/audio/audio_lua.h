@@ -3,6 +3,10 @@
 //                              (input_router.h); the mode it is now
 //   _norns.audio_now()         rate, buffer: what PipeWire runs norns at now (nil, nil
 //                              before the first audio_input)
+//   _norns.audio_device(name, pair)  MIC's device ("" the default input) and its pair (0
+//                              inputs 1-2, 1 inputs 3-4, ...); before the first audio_input too
+//   _norns.audio_devices()     the input devices there are now: {{name, inputs, default}, ...},
+//                              the default input first; nil before the first audio_input
 
 #pragma once
 

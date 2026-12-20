@@ -67,7 +67,7 @@ Under the knobs:
 | Control | Does |
 |---|---|
 | DSP, DROP (above K1) | how the sound keeps up. **DSP** is how much of each audio cycle the sound takes, the peak of the last second, for every program playing through PipeWire (not only Zyxdrasil). **DROP** counts dropouts, cycles that weren't ready in time, which you hear as clicks. Each lights up when it matters: DSP from 80 %, DROP for 5 seconds after a dropout. Click it to set DROP to 0, before a set for example. Each dropout also goes into `~/zyxdrasil/norns.log` with the time. Dropouts: a larger buffer (SYSTEM > AUDIO) gives the sound more time |
-| INPUT | what Zyxdrasil's input hears, in turn: **MIC** your default input (a microphone or an audio interface), **SYS** the sound of every other program (a video in the browser, a synth), **PLUG** the CLAP plugin picked in SYSTEM > PLUGIN (only while one is loaded), **OFF** nothing. A first start is OFF, so a laptop's speakers don't feed back into its microphone; after that your choice is kept. In SYS the other programs still play as before, so norns' input monitor stays silent meanwhile |
+| INPUT | what Zyxdrasil's input hears, in turn: **MIC** your default input (a microphone or an audio interface), or the device picked in SYSTEM > AUDIO, **SYS** the sound of every other program (a video in the browser, a synth), **PLUG** the CLAP plugin picked in SYSTEM > PLUGIN (only while one is loaded), **OFF** nothing. A first start is OFF, so a laptop's speakers don't feed back into its microphone; after that your choice is kept. In SYS the other programs still play as before, so norns' input monitor stays silent meanwhile |
 | PLUGIN | opens and closes the plugin's own window; with no plugin loaded, SYSTEM > PLUGIN to pick one. Lit while a plugin is loaded |
 | OUT, MUTE | the output level (the MIX page's "output"): click or drag along OUT, or turn the wheel over it; double-click for 0 dB. MUTE silences it and gives it back |
 | COLOR | the next colour: white, orange, green, blue |
@@ -92,6 +92,12 @@ the plugin passes the track's sound through. It adds a DAW buffer and 128 frames
 latency, which the DAW is told. One track at a time: a second Zyxdrasil plugin gets no
 answer while one plays, and passes its track through. Zyxdrasil's side is the DAW bridge
 (`daw_bridge`), which matches the DAW's clock and rate to PipeWire's.
+
+**Input device:** SYSTEM > AUDIO, MIC: what INPUT's MIC hears. **default** is your
+desktop's default input; or pick a device by its name, such as a USB audio interface or a
+synth with USB audio. Then **INPUTS** picks which two of its inputs (1-2, 3-4, ...), for a
+device with more than two. Both apply at once and are kept. A device that is unplugged stays
+picked: MIC is silent until it is back, then hears it again by itself.
 
 **Buffer:** SYSTEM > AUDIO. APPLY restarts Zyxdrasil with it; the last line says what
 PipeWire runs it at (another program can ask for a smaller buffer). The sample rate is

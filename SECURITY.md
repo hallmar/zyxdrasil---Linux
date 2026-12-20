@@ -50,6 +50,11 @@ modules of Zyxdrasil's programs.
 | the plugin host | `~/zyxdrasil/.plugin-rack.sock` (UNIX socket) | between norns and `plugin_rack`: load, unload, open the window. Made with umask 077: only you can connect. |
 | norns' sidecar | `$XDG_RUNTIME_DIR/zyxdrasil-sidecar.ipc` (UNIX socket; `/run/user/<uid>`) | matron's way of running shell commands (`os.execute`, `util.os_capture`) without forking itself. Mode 600: only you can connect ([Protection](#protection)). |
 
+The input router in norns (`src/audio/input_router.c`) runs one program itself, not through
+the sidecar and without a shell: WirePlumber's `wpctl inspect @DEFAULT_AUDIO_SOURCE@`, to
+learn the default input's name for SYSTEM > AUDIO. Its arguments are fixed, it only
+reads, and it is stopped after a second.
+
 Zyxdrasil's other programs (`aubiogo`, `osccpu`) listen on nothing; they send
 their results as OSC to 127.0.0.1:10111.
 

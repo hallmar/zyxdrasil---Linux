@@ -108,13 +108,35 @@ static int side_from_name(const char *port) {
     return 0;
 }
 
-static bool counts_for(route_t r, const route_port_t *p) {
+// an input device's input: a sound card's port that records (not a MIDI one)
+static bool is_capture(const route_port_t *p) {
+    return p->output && p->audio && p->physical && strstr(p->name, ":capture_") != NULL;
+}
+
+// the client of the ports MIC takes: "system" for the default input, whether it is asked
+// for as the default or by its own name
+static const char *mic_client(const route_mic_t *mic) {
+    if (mic == NULL || mic->device == NULL || mic->device[0] == '\0') {
+        return "system";
+    }
+    if (mic->default_name != NULL && strcmp(mic->device, mic->default_name) == 0) {
+        return "system";
+    }
+    return mic->device;
+}
+
+static bool of_client(const char *port, const char *client) {
+    size_t n = strlen(client);
+    return strncmp(port, client, n) == 0 && port[n] == ':';
+}
+
+static bool counts_for(route_t r, const route_mic_t *mic, const route_port_t *p) {
     if (!p->output || !p->audio) {
         return false;
     }
     switch (r) {
     case ROUTE_MIC:
-        return p->physical && starts_with(p->name, "system:capture_");
+        return is_capture(p) && of_client(p->name, mic_client(mic));
     case ROUTE_SYS:
         return !p->physical && !not_another_program(p->name);
     case ROUTE_PLUG:
@@ -137,7 +159,7 @@ bool route_daw_plays(const route_port_t *ports, int n) {
     return false;
 }
 
-int route_targets(route_t r, const route_port_t *ports, int n, int port) {
+int route_targets(route_t r, const route_mic_t *mic, const route_port_t *ports, int n, int port) {
     if (port < 0 || port >= n) {
         return 0;
     }
@@ -145,7 +167,7 @@ int route_targets(route_t r, const route_port_t *ports, int n, int port) {
         const char *name = ports[port].name;
         return strcmp(name, DAW_LEFT) == 0 ? 1 : strcmp(name, DAW_RIGHT) == 0 ? 2 : 0;
     }
-    if (!counts_for(r, &ports[port])) {
+    if (!counts_for(r, mic, &ports[port])) {
         return 0;
     }
     const char *name = ports[port].name;
@@ -155,10 +177,10 @@ int route_targets(route_t r, const route_port_t *ports, int n, int port) {
         }
         return strcmp(name, "zyxdrasil-rack:out_2") == 0 ? 2 : 0;
     }
-    // its place among the ones of its kind (MIC: all the captures; SYS: its program's)
+    // its place among the ones of its kind (MIC: the device's inputs; SYS: its program's)
     int place = 0, of = 0;
     for (int i = 0; i < n; i++) {
-        if (!counts_for(r, &ports[i]) || (r == ROUTE_SYS && !same_client(ports[i].name, name))) {
+        if (!counts_for(r, mic, &ports[i]) || (r == ROUTE_SYS && !same_client(ports[i].name, name))) {
             continue;
         }
         if (i < port) {
@@ -167,10 +189,13 @@ int route_targets(route_t r, const route_port_t *ports, int n, int port) {
         of++;
     }
     if (r == ROUTE_MIC) {
-        if (of == 1) {
-            return 3; // a mono microphone into both
+        // the pair's first input left, its second right; a pair with only its first (a mono
+        // microphone, the last of an odd number) into both
+        int first = mic != NULL && mic->pair > 0 ? 2 * mic->pair : 0;
+        if (place == first) {
+            return of == first + 1 ? 3 : 1;
         }
-        return place == 0 ? 1 : place == 1 ? 2 : 0;
+        return place == first + 1 ? 2 : 0;
     }
     int side = side_from_name(name);
     if (of == 1 && side != 2) {
@@ -182,3 +207,44 @@ int route_targets(route_t r, const route_port_t *ports, int n, int port) {
     return place % 2 == 0 ? 1 : 2;
 }
 
+
+//// the input devices
+
+int route_devices(const route_port_t *ports, int n, const char *default_name, route_device_t *out, int max) {
+    int count = 0;
+    // the default input first: its ports are system's
+    for (int i = 0; i < n; i++) {
+        if (!is_capture(&ports[i]) || !of_client(ports[i].name, "system")) {
+            continue;
+        }
+        if (count == 0 && max > 0) {
+            snprintf(out[0].name, sizeof out[0].name, "%s", default_name != NULL ? default_name : "");
+            out[0].inputs = 0;
+            out[0].is_default = true;
+            count = 1;
+        }
+        out[0].inputs++;
+    }
+    for (int i = 0; i < n; i++) {
+        if (!is_capture(&ports[i]) || of_client(ports[i].name, "system")) {
+            continue;
+        }
+        char client[ROUTE_DEVICE_NAME];
+        client_of(ports[i].name, client, sizeof client);
+        int k = 0;
+        while (k < count && (out[k].is_default || strcmp(out[k].name, client) != 0)) {
+            k++;
+        }
+        if (k == count) {
+            if (count >= max) {
+                continue;
+            }
+            snprintf(out[k].name, sizeof out[k].name, "%s", client);
+            out[k].inputs = 0;
+            out[k].is_default = false;
+            count++;
+        }
+        out[k].inputs++;
+    }
+    return count;
+}

@@ -191,6 +191,44 @@ f:close()
 A = start()
 expect("kept system: sys", A.input, "sys")
 
+-- MIC's device (SYSTEM > AUDIO): kept, given to the router before the input at a start
+local devices = {{name = "Headset", inputs = 1, default = true}, {name = "Interface 8", inputs = 5, default = false}}
+local device_routed = {}
+_norns.audio_devices = function() return devices end
+_norns.audio_device = function(name, pair)
+  table.insert(device_routed, name .. "/" .. pair)
+  table.insert(routed, "device")
+end
+A.set_device("Interface 8", 1)
+expect("device: routed", last(device_routed), "Interface 8/1")
+expect("device: kept", read(".norns-input-device"), "Interface 8\n1\n")
+_norns.window_control("input", "0")             -- sys: plug skipped, off
+_norns.window_control("input", "0")             -- mic
+expect("device: mic", A.input, "mic")
+expect("device: said with its pair", last(said), "input: Interface 8, 3-4")
+A.set_device("Interface 8", 2)
+_norns.window_control("input", "0")
+_norns.window_control("input", "0")
+_norns.window_control("input", "0")
+expect("device: the last of five", last(said), "input: Interface 8, 5")
+devices = {{name = "Headset", inputs = 1, default = true}}
+_norns.window_control("input", "0")
+_norns.window_control("input", "0")
+_norns.window_control("input", "0")
+expect("device: unplugged, said (its inputs not known)", last(said), "input: Interface 8, 5-6 (not plugged in)")
+routed, device_routed = {}, {}
+A = start()
+expect("device: kept at a start", A.device.name .. "/" .. A.device.pair, "Interface 8/2")
+expect("device: routed at a start", device_routed[1], "Interface 8/2")
+expect("device: before the input", routed[1], "device")
+A.set_device("", 0)
+expect("device: the default, nothing kept", exists(".norns-input-device"), false)
+expect("device: the default, routed", last(device_routed), "/0")
+_norns.window_control("input", "0")
+_norns.window_control("input", "0")
+_norns.window_control("input", "0")
+expect("device: the default, said", last(said), "input: microphone / interface")
+
 os.execute("rm -rf '" .. home .. "'")
 if fails == 0 then print("audio controls: ok") end
 os.exit(fails == 0 and 0 or 1)

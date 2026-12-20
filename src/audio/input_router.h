@@ -2,8 +2,11 @@
 // ("zyxdrasil-input") owns everything plugged into crone:input_1 and crone:input_2 and
 // keeps it as the mode says, while programs and ports come and go:
 //
-//   ROUTE_MIC    the desktop's default input (system:capture_*): the first two, or a mono
-//                one into both
+//   ROUTE_MIC    an input device: the desktop's default input (system:capture_*), or one
+//                picked in SYSTEM > AUDIO by its name (a USB audio interface, a synth with
+//                USB audio), and two of its inputs (1-2, 3-4, ...), left and right; a mono
+//                one into both. A device that isn't there (unplugged): nothing, and it is
+//                plugged in again when it comes back
 //   ROUTE_SYS    every other program's sound (a browser, a synth): each of their outputs,
 //                left into input_1 and right into input_2. Not norns' own clients, not
 //                the sound card, not a sink's monitor
@@ -31,6 +34,13 @@ extern "C" {
 int input_router_start(route_t r);
 // from any thread
 void input_router_set(route_t r);
+// MIC's device, from any thread, before the start too: its name as PipeWire describes it
+// (route.h; NULL or "" the default input) and its pair (0 inputs 1-2, 1 inputs 3-4, ...)
+void input_router_set_device(const char *device, int pair);
+// the input devices there are now, the default input first (route.h), at most max; -1
+// before the start or without JACK. asks WirePlumber for the default input's name
+// (wpctl): not for a real-time thread
+int input_router_devices(route_device_t *out, int max);
 route_t input_router_mode(void);
 void input_router_stop(void);
 // what the sound runs at, as the client sees it from inside the graph: false without JACK

@@ -1,12 +1,22 @@
 // What norns' input hears: see input_router.h.
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // pipe2
+#endif
 #include "input_router.h"
 
+#include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
+#include <spawn.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <jack/jack.h>
 
@@ -34,7 +44,118 @@ static struct {
     bool gone;    // JACK went away
     atomic_int mode;
     atomic_uint dropouts; // JACK's xruns, since the client started
+    // MIC's device and pair (under lock): "" the default input
+    char device[ROUTE_DEVICE_NAME];
+    int pair;
 } r = {.lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER};
+
+//// the default input's own name
+
+extern char **environ;
+
+// the default input's name as PipeWire describes it (node.description), which norns' JACK
+// client doesn't see (it sees system:capture_N): from WirePlumber, `wpctl inspect
+// @DEFAULT_AUDIO_SOURCE@`. started directly, no shell, its output read for at most a
+// second. false when it can't say (no wpctl, no default input)
+static bool ask_default_name(char *name, size_t size) {
+    int out[2];
+    if (pipe2(out, O_CLOEXEC) != 0) {
+        return false;
+    }
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, out[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    char *argv[] = {(char *)"wpctl", (char *)"inspect", (char *)"@DEFAULT_AUDIO_SOURCE@", NULL};
+    pid_t pid;
+    int failed = posix_spawnp(&pid, "wpctl", &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    close(out[1]);
+    if (failed != 0) {
+        close(out[0]);
+        return false;
+    }
+    char text[16384];
+    size_t len = 0;
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        long left = 1000 - ((now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000);
+        struct pollfd pf = {.fd = out[0], .events = POLLIN};
+        if (left <= 0 || poll(&pf, 1, (int)left) <= 0) {
+            kill(pid, SIGKILL);
+            break;
+        }
+        ssize_t got = read(out[0], text + len, sizeof text - 1 - len);
+        if (got <= 0) {
+            break;
+        }
+        len += (size_t)got;
+        if (len == sizeof text - 1) {
+            break;
+        }
+    }
+    close(out[0]);
+    waitpid(pid, NULL, 0);
+    text[len] = '\0';
+    // a line `  * node.description = "CORSAIR HS70 Pro Wireless Gaming Headset Mono"`
+    const char *key = "node.description = \"";
+    const char *at = strstr(text, key);
+    if (at == NULL) {
+        return false;
+    }
+    at += strlen(key);
+    const char *end = strchr(at, '\n');
+    end = end != NULL ? end : at + strlen(at);
+    while (end > at && end[-1] != '"') {
+        end--;
+    }
+    if (end <= at) {
+        return false;
+    }
+    size_t n = (size_t)(end - 1 - at);
+    if (n >= size) {
+        n = size - 1;
+    }
+    memcpy(name, at, n);
+    name[n] = '\0';
+    return n > 0;
+}
+
+//// the graph
+
+// the graph's outputs as route.h wants them, into ports (max of them); the names stay the
+// caller's to free (jack_free) in *names
+static int read_graph(jack_client_t *c, const char ***names, route_port_t *ports, int max) {
+    *names = jack_get_ports(c, NULL, NULL, JackPortIsOutput);
+    int n = 0;
+    for (; *names != NULL && (*names)[n] != NULL && n < max; n++) {
+        jack_port_t *p = jack_port_by_name(c, (*names)[n]);
+        const char *type = p != NULL ? jack_port_type(p) : "";
+        int flags = p != NULL ? jack_port_flags(p) : 0;
+        ports[n] = (route_port_t){
+            .name = (*names)[n],
+            .physical = (flags & JackPortIsPhysical) != 0,
+            .output = true,
+            .audio = type != NULL && strcmp(type, JACK_DEFAULT_AUDIO_TYPE) == 0,
+        };
+    }
+    return n;
+}
+
+// the graph has a device's inputs, by its name
+static bool has_device(const route_port_t *ports, int n, const char *device) {
+    route_device_t d[64];
+    int nd = route_devices(ports, n, NULL, d, 64);
+    for (int i = 0; i < nd; i++) {
+        if (!d[i].is_default && strcmp(d[i].name, device) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static void poke(void) {
     pthread_mutex_lock(&r.lock);
@@ -146,29 +267,30 @@ static void put_right(route_t mode) {
     if (jack_port_by_name(c, CRONE_IN[0]) == NULL) {
         return; // norns' audio isn't up yet: its ports come later, and wake the thread
     }
+    char device[ROUTE_DEVICE_NAME];
+    pthread_mutex_lock(&r.lock);
+    snprintf(device, sizeof device, "%s", r.device);
+    route_mic_t mic = {device, r.pair, NULL};
+    pthread_mutex_unlock(&r.lock);
 
     // what should be plugged in
     static link_t want[MAX_LINKS];
     int nwant = 0;
     bool daw = false;
-    const char **names = jack_get_ports(c, NULL, NULL, JackPortIsOutput);
+    const char **names = NULL;
+    static route_port_t ports[MAX_PORTS];
+    int n = read_graph(c, &names, ports, MAX_PORTS);
     if (names != NULL) {
-        static route_port_t ports[MAX_PORTS];
-        int n = 0;
-        for (; names[n] != NULL && n < MAX_PORTS; n++) {
-            jack_port_t *p = jack_port_by_name(c, names[n]);
-            const char *type = p != NULL ? jack_port_type(p) : "";
-            int flags = p != NULL ? jack_port_flags(p) : 0;
-            ports[n] = (route_port_t){
-                .name = names[n],
-                .physical = (flags & JackPortIsPhysical) != 0,
-                .output = true,
-                .audio = type != NULL && strcmp(type, JACK_DEFAULT_AUDIO_TYPE) == 0,
-            };
+        // MIC's device not in the graph by its name: it may be the default input, which norns
+        // sees as system's. only then does its name need asking for
+        char default_name[ROUTE_DEVICE_NAME];
+        if (mode == ROUTE_MIC && device[0] != '\0' && !has_device(ports, n, device) &&
+            ask_default_name(default_name, sizeof default_name)) {
+            mic.default_name = default_name;
         }
         daw = route_daw_plays(ports, n);
         for (int i = 0; i < n; i++) {
-            int to = route_targets(mode, ports, n, i);
+            int to = route_targets(mode, &mic, ports, n, i);
             for (int k = 0; k < 2; k++) {
                 if ((to & (1 << k)) != 0 && nwant < MAX_LINKS) {
                     snprintf(want[nwant].from, sizeof want[nwant].from, "%s", names[i]);
@@ -276,6 +398,41 @@ void input_router_set(route_t mode) {
     }
     atomic_store(&r.mode, mode);
     poke();
+}
+
+void input_router_set_device(const char *device, int pair) {
+    pthread_mutex_lock(&r.lock);
+    snprintf(r.device, sizeof r.device, "%s", device != NULL ? device : "");
+    r.pair = pair > 0 ? pair : 0;
+    pthread_mutex_unlock(&r.lock);
+    poke();
+}
+
+int input_router_devices(route_device_t *out, int max) {
+    if (r.client == NULL || r.gone) {
+        return -1;
+    }
+    const char **names = NULL;
+    route_port_t *ports = malloc(MAX_PORTS * sizeof *ports);
+    if (ports == NULL) {
+        return -1;
+    }
+    int n = read_graph(r.client, &names, ports, MAX_PORTS);
+    char default_name[ROUTE_DEVICE_NAME];
+    bool known = false;
+    for (int i = 0; i < n && !known; i++) {
+        // only when there is a default input to name
+        if (ports[i].physical && ports[i].audio && strncmp(ports[i].name, "system:capture_", 15) == 0) {
+            known = ask_default_name(default_name, sizeof default_name);
+            break;
+        }
+    }
+    int count = route_devices(ports, n, known ? default_name : NULL, out, max);
+    if (names != NULL) {
+        jack_free(names);
+    }
+    free(ports);
+    return count;
 }
 
 route_t input_router_mode(void) {

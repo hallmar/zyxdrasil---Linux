@@ -2,7 +2,8 @@
 -- column (src/window), and what the plugin host says (src/rack/rack_link.cc).
 --
 -- INPUT: what norns' input hears (src/audio/input_router.h), in turn
---   mic   the desktop's default input (a microphone, an audio interface)
+--   mic   an input device: the desktop's default input (a microphone, an audio interface),
+--         or the one picked in SYSTEM > AUDIO (A.set_device), and two of its inputs
 --   sys   every other program's sound. Those programs still play as before, so norns'
 --         input monitor is held at nothing meanwhile: they aren't heard twice
 --   plug  the CLAP plugin of SYSTEM > PLUGIN (only while one is loaded)
@@ -10,6 +11,8 @@
 -- The choice is kept for the next start: ~/.mic-on for mic (the launcher has norns plug the
 -- input in at its start only then), ~/.norns-input for sys and plug. Without either norns
 -- starts with the input off, so a laptop's speakers can't howl into its microphone.
+-- MIC's device is kept in ~/.norns-input-device (its name, then its pair), not there for
+-- the default input's first two.
 --
 -- OUT is the "output" level of the MIX page; MUTE takes it to nothing and gives it back.
 -- While muted, the level kept for the next start is the one from before.
@@ -22,11 +25,15 @@ local A = {
   -- the plugin, as the host says: loaded, name, gui (its window is open), has_gui, error
   plugin = {loaded = false, name = "", gui = false, has_gui = false, error = ""},
   muted = false,
+  -- MIC's device: its name as PipeWire describes it ("" the default input), and its pair
+  -- (0 inputs 1-2, 1 inputs 3-4, ...)
+  device = {name = "", pair = 0},
 }
 
 local home = os.getenv("HOME") or "."
 local MIC_ON = home .. "/.mic-on"
 local KEPT = home .. "/.norns-input"
+local DEVICE = home .. "/.norns-input-device"
 
 local NEXT = {mic = "sys", sys = "plug", plug = "off", off = "mic"}
 local SAID = {
@@ -80,6 +87,45 @@ local function monitor_now()
   end
 end
 
+-- the input devices there are now (_norns.audio_devices: {{name, inputs, default}, ...}, the
+-- default input first); nil when that can't be known
+function A.devices()
+  return _norns.audio_devices and _norns.audio_devices() or nil
+end
+
+-- device (A.device's kind) in devices: the entry, or nil when it isn't plugged in
+function A.find_device(devices, device)
+  for _, d in ipairs(devices or {}) do
+    if (device.name == "" and d.default) or (device.name ~= "" and d.name == device.name) then return d end
+  end
+  return nil
+end
+
+-- the inputs of a pair, as shown: "1-2", "3-4"; "5" for the last of five, "1" for a mono one
+function A.pair_name(pair, inputs)
+  local first = 2 * pair + 1
+  if inputs and first + 1 > inputs then return tostring(first) end
+  return first .. "-" .. (first + 1)
+end
+
+-- what MIC hears, said: "input: Digitone", "input: Interface 8, 3-4"
+local function mic_said()
+  local dev = A.device
+  local found = A.find_device(A.devices(), dev)
+  local name = dev.name == "" and "microphone / interface" or dev.name
+  if dev.pair > 0 then name = name .. ", " .. A.pair_name(dev.pair, found and found.inputs) end
+  if dev.name ~= "" and A.devices() and not found then return "input: " .. name .. " (not plugged in)" end
+  return "input: " .. name
+end
+
+-- MIC's device: name ("" the default input) and pair; kept for the next start
+function A.set_device(name, pair)
+  A.device = {name = name or "", pair = math.max(0, math.floor(pair or 0))}
+  if _norns.audio_device then _norns.audio_device(A.device.name, A.device.pair) end
+  local default = A.device.name == "" and A.device.pair == 0
+  put(DEVICE, (not default) and (A.device.name .. "\n" .. A.device.pair .. "\n") or nil)
+end
+
 -- what the input hears: "off", "mic", "sys" or "plug"; quiet: no message
 function A.set_input(mode, quiet)
   if NEXT[mode] == nil then mode = "off" end
@@ -90,6 +136,8 @@ function A.set_input(mode, quiet)
   if not quiet then
     if mode == "plug" then
       say(A.plugin.loaded and ("input: plugin " .. A.plugin.name) or "input: plugin (none loaded yet)")
+    elseif mode == "mic" then
+      say(mic_said())
     else
       say(SAID[mode])
     end
@@ -201,6 +249,13 @@ hook.system_post_startup:register("zyxdrasil audio", function()
     monitor_now()
   end
   watch_out()
+
+  local d = io.open(DEVICE)
+  if d then
+    local name, pair = d:read("l"), d:read("l")
+    d:close()
+    A.set_device(name or "", tonumber(pair) or 0)
+  end
 
   local mode = util.file_exists(MIC_ON) and "mic" or "off"
   local f = io.open(KEPT)
