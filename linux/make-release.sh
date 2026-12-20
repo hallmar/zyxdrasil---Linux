@@ -292,11 +292,12 @@ while read -r f; do
     done
 done < <(elf_files "$ROOT")
 # what the launcher and Zyxdrasil run: SuperCollider with sc3-plugins (Zyxdrasil's engine),
-# PipeWire's JACK library and jack_lsp (jackd2's tools), pgrep and pkill (procps), flock
+# PipeWire's JACK library and jack_lsp (jackd2's tools), wpctl (wireplumber: the input router
+# asks it for the default input's name), pgrep and pkill (procps), flock
 # (util-linux), the window's font (fonts-dejavu-core), aubioonset (aubio-tools, which
 # brings the libavcodec / libavformat Zyxdrasil checks for) and sox
 for p in supercollider-language supercollider-server sc3-plugins-language sc3-plugins-server \
-    pipewire-jack jackd2 procps util-linux fonts-dejavu-core aubio-tools sox; do
+    pipewire-jack wireplumber jackd2 procps util-linux fonts-dejavu-core aubio-tools sox; do
     add_dep "$p"
 done
 DEPENDS="$(IFS=,; echo "${DEPS[*]}" | sed 's/,/, /g')"

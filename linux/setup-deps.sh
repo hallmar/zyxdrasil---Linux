@@ -76,7 +76,7 @@ if [ "$USE_APT" = yes ]; then
         libavahi-compat-libdnssd-dev libsndfile1-dev libjack-jackd2-dev libnng-dev \
         libglib2.0-dev libsdl2-dev libcairo2-dev fonts-dejavu-core libx11-dev libsamplerate0-dev \
         supercollider-language supercollider-server sc3-plugins-language sc3-plugins-server \
-        pipewire-jack jackd2 \
+        pipewire-jack wireplumber jackd2 \
         aubio-tools sox golang-go
 
     step "audiowaveform"

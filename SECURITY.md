@@ -205,6 +205,7 @@ out from the libraries the programs load. Each one, and why:
 | liblo7 | OSC |
 | libnng1 | norns' sidecar |
 | libjack-jackd2-0 \| libjack0, jackd2, pipewire-jack | audio (PipeWire's JACK library; jackd2 for `jack_lsp`) |
+| wireplumber | `wpctl`: the default input's name for SYSTEM > AUDIO (PipeWire's session manager, on every Ubuntu and Mint desktop) |
 | libasound2t64 | MIDI |
 | libudev1, libevdev2 | finding grids, MIDI devices and keyboards |
 | libsndfile1 | reading and writing audio files |
