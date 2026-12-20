@@ -123,7 +123,7 @@ each with a header saying why. The rest is this repository's own code (`src/`, `
 
 The script is a copy of Zyxdrasil (`github.com/hallmar/zyxdrasil`) in `zyxdrasil/`, made by
 `linux/import-zyxdrasil.sh` from one commit; `zyxdrasil/.source` names it (now
-`9b6164182a0614180ec7f42fe4ec1dc942f20de5`). The import:
+`8e9bfd86340710d6e07ad110bbf6d3362499c8a6`). The import:
 - copies only files git tracks at that commit, never local leftovers or uncommitted changes;
 - leaves out what `linux/zyxdrasil-ignore.txt` lists: the norns installer and every
   prebuilt program (ARM builds, `cjson.so`, `audiowaveform`, aubio);
