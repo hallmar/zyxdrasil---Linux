@@ -41,8 +41,9 @@ Contents: [At a glance](#at-a-glance) · [New features](#new-features) ·
   paste from track 1. CTRL+Z undoes cuts, pastes and BACKSPACE, the last first.
 - **Instruments.** Up to 255, created on demand, numbered in hex. An instrument holds every setting of its
   sound engine, like an LSDJ or M8 instrument, and is assigned to a pattern (CTRL+I, then ENTER). Many
-  patterns can share one instrument. Instruments can be named and cloned (CTRL+SHIFT+C). Switching an
-  instrument's type and back restores its settings for that type.
+  patterns can share one instrument. Instruments can be named, cloned (CTRL+SHIFT+C) and made new
+  (CTRL+SHIFT+RIGHT: the next free number). Switching an instrument's type and back restores its settings
+  for that type.
 - **Instrument screen (CTRL+I).** Shows the highlighted pattern's instrument. When it isn't assigned to the
   current pattern, the header says how many patterns use it ("I05 3 pat").
 - **Instrument library.** The Instrument screen's top row saves the shown instrument on its own, or loads a
@@ -56,6 +57,11 @@ Contents: [At a glance](#at-a-glance) · [New features](#new-features) ·
   - **Tempo**: the BPM to switch to when the pattern starts (off by default).
   - **MIDI program change and bank select** (MIDI instruments): program, bank MSB (CC 0) and bank LSB
     (CC 32), sent the first time the pattern plays after being queued.
+- **MIDI import (CTRL+O on the Pattern screen).** Turns a `.mid` file into the pattern's text: pick the
+  file (from `data/zyxdrasil/midi/`), its track, the bars, the grid (1/8, 1/16, 1/16T, 1/32) and whether
+  velocity comes along. One line per beat, notes snapped to the grid, lengths written as holds and rests,
+  notes that ring over the next ones held with `h`. Drum patterns take notes 36–51 as slices 0–f. CTRL+Z
+  undoes it.
 - **Islands.** Neighbouring filled slots in a column form an island. With no follow actions set, a pattern
   moves on to the next one in its island, and the island wraps back to its first pattern. A pattern on its
   own repeats.
@@ -77,6 +83,10 @@ Contents: [At a glance](#at-a-glance) · [New features](#new-features) ·
   Settings don't come along. The song appears as a box on the Project screen to move to empty rows and drop
   (more under Saving, below).
 - **New project (Project settings).** Starts an empty project; settings stay.
+- **Save all instruments (Project settings).** Every instrument of the project into the instrument library
+  at once; unnamed ones are named after the project and their number.
+- **Clean up (Project settings).** Deletes every pattern that isn't in a slot, then every instrument that
+  no pattern left and no track uses.
 - **Row names (CTRL+N).** Each Project screen row can have a name of up to 4 characters, shown on the right.
 
 ### Playing live
@@ -183,7 +193,7 @@ zxcvbn. New or different:
   (`j74!20:80`, `j74!20,40,60`). The instrument's send cc turns them all on or off.
 - `N` is glide on the synths.
 - Drum patterns use one hex digit per slice (0–F, 16 slices); oilcan one digit per timbre (0–6); clip
-  patterns can be empty (one bar).
+  patterns can be empty (as long as the clip's loop).
 - CTRL+H on the Pattern screen lists every code the pattern's instrument understands, with its range.
 
 ## Bug fixes (bugs zxcvbn has)
@@ -263,11 +273,12 @@ Hold CTRL+H on any screen for the same keys on the norns itself.
 | Sample view | TAB on the Instrument or Pattern screen | cursors, slices, loop markers |
 | Record | CTRL+R on the Instrument screen or sample view | record a sample |
 | File picker | CTRL+O on the Instrument screen | load a sample (oilcan: its kits) |
+| MIDI import | CTRL+O on the Pattern screen | a .mid file into the pattern's text |
 | Track | CTRL+J | the selected track's settings |
 | Mixer | CTRL+L | levels, knobs, mute, solo |
 | MASTER FX | CTRL+L on the Mixer | DJ filter |
 | AUDIO IN, AUDIO OUT | ENTER on the Mixer's in or out strip | input and output settings |
-| Project settings | CTRL+U | save, load, bundles, merge, new project, tempo, launch quantize, swing, MIDI feedback |
+| Project settings | CTRL+U | save, load, bundles, merge, new project, save all instruments, clean up, tempo, launch quantize, swing, MIDI feedback |
 | Help | hold CTRL+H | the screen's keys; on the Pattern screen, the instrument's codes and the editor keys. The Project help starts with the list of screens |
 
 On every screen:
@@ -300,6 +311,10 @@ On every screen:
 - CTRL+S saves the project (the first time, it asks for a name).
 - What it shows: track numbers lit while the track plays and dim while muted, a pixel under each that flashes
   when the track triggers, queued slots blinking on the beat, marked slots, and SuperCollider's CPU load.
+- The launch line: one pixel along the bottom, under the slot columns. It fills from the left through the
+  launch quantize length and starts again at each launch point (its right end), like NerdSeq's clock bar.
+  While a launch is queued the fill is bright and the end blinks on the beat; it flashes as the launch
+  happens. "pattern end" follows the highlighted track's pattern; "none" has no line.
 - norns: hold K2 for a delay throw and K3 for a reverb throw on the selected track; K1+K2 mutes it; K1+K3
   plays and stops. E1 is the track's volume, E2 and E3 its knobs 1 and 2.
 
@@ -318,6 +333,7 @@ pattern number and how far through the pattern play is.
   a digit already at the end leaves the line as it is. CTRL+S applies it, as with typing.
 - CTRL+S reads the text in, so the pattern plays what is written *(zxcvbn)*.
 - TAB shows the instrument's sample, when it has one.
+- CTRL+O imports a MIDI file into the pattern (below).
 - norns: K2 and K3 go to the previous and next track; K1+K2 mutes; K1+K3 plays and stops. E1 is the track's
   volume, E2 and E3 its knobs 1 and 2.
 
@@ -364,8 +380,34 @@ Per instrument type:
 
 - Drum: one hex digit per slice, `0`–`F`; `03` plays slices together.
 - Oilcan: one digit per timbre, `0`–`6`; `03` plays timbres together.
-- Clip: `0` (or any note) restarts the loop; an empty pattern is one bar.
+- Clip: `0` (or any note) restarts the loop. An empty pattern is as long as the clip's loop (at the clip's
+  BPM, as the bpm knob moves it), so the progress, follow actions and launches go round with the sound;
+  with no clip loaded it is one bar.
 - Everything else: notes and chords.
+
+### MIDI import
+
+CTRL+O on the Pattern screen; CTRL+O, ESC or TAB go back to the text.
+
+- The files: `.mid` files and folders, starting in `data/zyxdrasil/midi/` (copy them there); it can go
+  anywhere in dust. UP/DOWN choose, ENTER or RIGHT open, LEFT or BACKSPACE go up.
+- Then the options (UP/DOWN pick, LEFT/RIGHT change, SHIFT for 4 bars at a time):
+  - track: each track of the file with notes, split by channel when it has several, or all tracks;
+  - from bar and bars: the whole track by default, up to 64 bars;
+  - grid: 1/8, 1/16 (default), 1/16 triplets or 1/32;
+  - velocity: off (default), or a `v` code on each note, in dB from the loudest.
+- ENTER replaces the pattern's text and plays it; the bottom line says how many notes go in. CTRL+Z gets
+  the old text back (then CTRL+S). BACKSPACE goes back to the files.
+- What's written: a `#` line naming the file, then one line per beat (`p24`; `p12` in bars like 7/8), a
+  blank line between bars. Notes snap to the nearest step; lengths are `-` holds and `.` rests. Notes that
+  start together are one element (`c4e4g4`), as long as the longest of them; a note still ringing when the
+  next starts gets `h` so it isn't cut.
+- Drum patterns: notes 36–51 (C1–D#2 in most DAWs: a 16-pad layout) are slices `0`–`f`; oilcan: notes 36–42
+  are timbres `0`–`6`; each hit is followed by rests. Other notes are left out, and counted. Clip patterns
+  take no notes.
+- Left out: tempo changes (the pattern plays at the project's tempo), pitch bend, CCs.
+- norns: E2 picks, E3 changes, K3 opens and imports, K2 goes back (out, from the start folder). E1 and K1
+  combinations stay the track's.
 
 ### Pattern settings
 
@@ -382,6 +424,9 @@ Per instrument type:
 - Up to 255 instruments, numbered 01–FF, shared by any number of patterns.
 - CTRL+LEFT/RIGHT browse; ENTER assigns the shown one to the pattern; CTRL+SHIFT+C clones to the next free
   number; on the name row, typing names it.
+- CTRL+SHIFT+RIGHT shows a new instrument: the lowest free number (never edited and used by no pattern).
+  Pressed again on that new one it takes the next free number above, CTRL+SHIFT+LEFT the next below. Like
+  a clone it isn't assigned until ENTER.
 - The header shows how many patterns use the instrument when it isn't the current pattern's.
 - Changing the type and back restores that type's settings (until a restart).
 - Changes reach notes already sounding.
@@ -449,8 +494,11 @@ Sample view (TAB):
   sets a kick under the slice; the kick's sound is in PARAMETERS > KICK *(zxcvbn)*.
 - Loading a drum sample by hand asks for automatic or manual slicing.
 - Melodic: start, ping (loop start), pong (loop end) and end markers *(zxcvbn)*.
-- Clip: start and end markers; the header shows the loop's length in beats at the clip's BPM; moves are heard
-  at once.
+- Clip: start and end markers, moving on a 1/16 grid at the clip's BPM (SHIFT: a beat); the end can also sit
+  on the file's end. The header shows the loop's length in beats at the clip's BPM, with `~` when it isn't
+  whole 1/16s (markers from before, or a BPM changed since: moving a marker snaps it). Moves are heard at
+  once. An empty pattern's loop on the grid runs free; off the grid it restarts each time the pattern
+  starts again, so the two can't drift apart.
 
 Recording (CTRL+R):
 
@@ -553,6 +601,15 @@ steps), `+` and `_` one step, BACKSPACE back to the default.
   project loads as `name-2`.
 - PARAMETERS > META > load default on startup: opens the last project when the script starts.
 - New project (ENTER twice): no patterns, instruments, slots or row names, and no name yet; the settings stay.
+- Save all instruments (ENTER twice; the row shows how many): every instrument the project keeps (edited,
+  named or assigned) goes into the instrument library (`data/zyxdrasil/instruments`), as the Instrument
+  screen's save does one. One without a name is named `<project>-NN` (`zyx-NN` before the first save), on
+  the instrument too; two with the same name: the later is saved as `<name>-NN`. Library entries with the
+  same name are replaced (the first ENTER says how many).
+- Clean up (ENTER twice; the row shows what goes, "5 pat 3 inst"): deletes every pattern in no slot, then
+  every instrument that no remaining pattern uses and no track has loaded (a track's loaded instrument
+  plays its patterns without one, so it stays). No undo, and the Project screen's undo list and clipboard
+  are emptied; the saved project still has them until the next save, so loading it brings them back.
 - Merge: pick a saved project, or a zxcvbn PSET from `data/zxcvbn`, to bring into the open project.
   - Comes along: the block of rows from the source's first filled slot to its last (all 8 tracks), its
     patterns, the instruments they use and its row names. Patterns and instruments get the lowest free

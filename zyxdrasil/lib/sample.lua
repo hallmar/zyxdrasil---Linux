@@ -1,7 +1,8 @@
 local Sample={}
 
 -- keys (the same on the record page's trim): CTRL+LEFT/RIGHT which cursor, LEFT/RIGHT move it
--- one pixel of the current zoom, SHIFT+LEFT/RIGHT ten; UP/DOWN zoom.
+-- one pixel of the current zoom, SHIFT+LEFT/RIGHT ten; UP/DOWN zoom. A clip's markers move on a
+-- 1/16 grid at its bpm instead (SHIFT: a beat).
 
 -- drum samples: cursors are slice starts, kept in time order, 1 to CURSOR_MAX of them.
 -- Note 01 plays the first slice from the left. Melodic samples have 4 fixed points instead.
@@ -14,6 +15,7 @@ local MARKER_LETTERS={"s","p","P","e"}
 local CLIP_NAMES={"start","end"}
 local CLIP_LETTERS={"s","e"}
 local CLIP_MIN=0.01 -- the shortest loop, in seconds
+local CLIP_GRID_EPS=0.00002 -- seconds (about a sample): a loop this close to whole 1/16s is on the grid
 
 function Sample:new(o)
   o=o or {}
@@ -176,11 +178,62 @@ function Sample:clip_loop()
   return s,e
 end
 
--- clip: the loop's length in beats at its bpm
-function Sample:clip_beats()
+-- clip: its bpm (the instrument's), or the one given (a track's live value)
+function Sample:clip_bpm_now(bpm)
+  bpm=bpm or (self.inst~=nil and instrument_.value(self.inst,"bpm")) or clock.get_tempo()
+  return bpm>0 and bpm or clock.get_tempo()
+end
+
+-- clip: the loop's length in beats at its bpm (or at bpm)
+function Sample:clip_beats(bpm)
   local s,e=self:clip_loop()
-  local bpm=self.inst~=nil and instrument_.value(self.inst,"bpm") or clock.get_tempo()
-  return (e-s)*bpm/60
+  return (e-s)*self:clip_bpm_now(bpm)/60
+end
+
+-- clip: a 1/16 in seconds of the file at its bpm (or at bpm)
+function Sample:clip_step(bpm)
+  return 15/self:clip_bpm_now(bpm)
+end
+
+-- clip: is the loop whole 1/16s long at its bpm (or at bpm)? Then an empty pattern is exactly as
+-- long and the loop runs free with it (track:clip_resync).
+function Sample:clip_on_grid(bpm)
+  local g=self:clip_step(bpm)
+  local s,e=self:clip_loop()
+  local n=(e-s)/g
+  return n>=0.5 and math.abs(n-math.floor(n+0.5))*g<=CLIP_GRID_EPS
+end
+
+-- clip: move the selected marker d 1/16s (|d| 10, SHIFT: a beat) on the grid from the file's start,
+-- at the clip's bpm. The end can also sit on the file's end when that isn't on the grid. The loop
+-- stays at least a 1/16 long. An off-grid marker (an older save, a bpm change) snaps as it moves.
+function Sample:clip_move(d)
+  local steps=math.abs(d)>=10 and (d>0 and 4 or -4) or d
+  local g=self:clip_step()
+  local s,e=self:clip_loop()
+  local dur=self.duration
+  local last=math.floor(dur/g+1e-6) -- the last grid point in the file
+  local tail=dur-last*g>CLIP_GRID_EPS -- the file's end is a point of its own
+  local top=tail and last+1 or last
+  local function at(k)
+    return k>last and dur or k*g
+  end
+  if self.ci==1 then
+    local kmax=math.floor((e-g)/g+1e-6)
+    if kmax<0 then
+      return
+    end
+    local k=util.clamp(math.floor(s/g+0.5)+steps,0,kmax)
+    self.cursors[1]=at(k)
+  else
+    local kmin=math.ceil((s+g)/g-1e-6)
+    if kmin>top then
+      return
+    end
+    local k=(e>=dur-CLIP_GRID_EPS) and top or math.floor(e/g+0.5)
+    k=util.clamp(k+steps,kmin,top)
+    self.cursors[2]=at(k)
+  end
 end
 
 -- clip: the markers moved. Tracks playing the clip and the listen loop jump to the new loop.
@@ -606,18 +659,16 @@ function Sample:do_move(d)
   if d~=0 then
     self:edited()
   end
-  self.cursors[self.ci]=util.clamp(self.cursors[self.ci]+d*((self.view[2]-self.view[1])/128),0,self.duration)
   if self.is_clip then
-    -- the start stays before the end
-    if self.ci==1 then
-      self.cursors[1]=util.clamp(self.cursors[1],0,math.max(self.cursors[2]-CLIP_MIN,0))
-    else
-      self.cursors[2]=util.clamp(self.cursors[2],math.min(self.cursors[1]+CLIP_MIN,self.duration),self.duration)
-    end
+    -- on the 1/16 grid; the start stays before the end
     if d~=0 then
+      self:clip_move(d)
       self:clip_moved()
     end
-  elseif not self.is_melodic then
+  else
+    self.cursors[self.ci]=util.clamp(self.cursors[self.ci]+d*((self.view[2]-self.view[1])/128),0,self.duration)
+  end
+  if not self.is_clip and not self.is_melodic then
     local moved=self.cursors[self.ci]
     local pairs_={}
     for i,c in ipairs(self.cursors) do
@@ -1030,7 +1081,7 @@ function Sample:redraw()
   -- header: (drum) the digit that plays the selected slice in a pattern (0 = first, F = 16th),
   -- the file name, and (drum) how many cursors there are or (melodic) the selected marker's name
   local title=(self.norm_db~=nil and "n" or "").."/"..self.filename -- n: normalized
-  local max=self.is_clip and 13 or 18 -- a clip's header also shows the loop's length in beats
+  local max=self.is_clip and 12 or 18 -- a clip's header also shows the loop's length in beats
   if #title>max then
     title=title:sub(1,max-1).."~"
   end
@@ -1041,9 +1092,11 @@ function Sample:redraw()
   screen.move(8+x,6)
   screen.text(title)
   if self.is_clip then
-    -- the selected marker's name, and the loop's length in beats at the clip's bpm
+    -- the selected marker's name, and the loop's length in beats at the clip's bpm; ~ when it isn't
+    -- whole 1/16s (the loop then restarts with its pattern)
     screen.move(127,6)
-    screen.text_right(string.format("%s %.2fb",CLIP_NAMES[self.ci] or "",self:clip_beats()))
+    screen.text_right(string.format("%s %.2fb%s",CLIP_NAMES[self.ci] or "",self:clip_beats(),
+      self:clip_on_grid() and "" or "~"))
   elseif self.is_melodic then
     -- the selected marker's name
     screen.move(127,6)

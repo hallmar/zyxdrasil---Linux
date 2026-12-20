@@ -1,4 +1,5 @@
--- the Pattern screen: the selected slot's pattern text, or (TAB) the sample of its instrument
+-- the Pattern screen: the selected slot's pattern text, or (TAB) the sample of its instrument, or
+-- (CTRL+O) the MIDI import page (lib/midiimport.lua)
 local Tracker={}
 
 function Tracker:new(o)
@@ -10,7 +11,8 @@ function Tracker:new(o)
 end
 
 function Tracker:init()
-  self.mode="vterm" -- "vterm" or "sample"
+  self.mode="vterm" -- "vterm", "sample" or "midi"
+  self.midi=midiimport_:new()
 end
 
 -- the help page (hold CTRL+H): the shortcodes of this pattern's instrument
@@ -37,6 +39,23 @@ function Tracker:sample()
 end
 
 function Tracker:keyboard(k,v)
+  if k=="CTRL+O" then
+    if v==1 then
+      if self.mode=="midi" then
+        self.mode="vterm"
+      elseif self:pattern()~=nil then
+        self.midi:open()
+        self.mode="midi"
+      end
+    end
+    return
+  end
+  if self.mode=="midi" then
+    if k=="TAB" or self.midi:keyboard(k,v,self:pattern()) then
+      self.mode="vterm"
+    end
+    return
+  end
   if k=="TAB" then
     if v==1 then
       if self.mode=="sample" then
@@ -62,6 +81,10 @@ function Tracker:keyboard(k,v)
 end
 
 function Tracker:enc(k,d)
+  if self.mode=="midi" and k~=1 then -- E1 stays the track's volume
+    self.midi:enc(k,d,self:pattern())
+    return
+  end
   if self.mode=="sample" and self:sample()~=nil then
     self:sample():enc(k,d)
     return
@@ -70,6 +93,15 @@ function Tracker:enc(k,d)
 end
 
 function Tracker:key(k,z)
+  if k==1 then
+    self.k1=z==1
+  end
+  if self.mode=="midi" and k~=1 and not self.k1 then -- K1 and K1+K2/K3 stay the track's (mute, play)
+    if self.midi:key(k,z,self:pattern()) then
+      self.mode="vterm"
+    end
+    return
+  end
   if self.mode=="sample" and self:sample()~=nil then
     self:sample():key(k,z)
     return
@@ -79,7 +111,9 @@ end
 
 function Tracker:redraw()
   local smp=self.mode=="sample" and self:sample() or nil
-  if smp~=nil then
+  if self.mode=="midi" and self:pattern()~=nil then
+    self.midi:redraw(self:pattern())
+  elseif smp~=nil then
     shown_sample=smp
     smp:redraw()
   else

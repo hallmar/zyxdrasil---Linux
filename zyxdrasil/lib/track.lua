@@ -1275,6 +1275,37 @@ function track:clip_launch()
   end
 end
 
+-- the clip's loaded sample, or nil when the track isn't playing a clip
+function track:clip_sample()
+  local smp=self.v_type==TYPE_CLIP and self:sample() or nil
+  if smp~=nil and smp.loaded and smp.is_clip then
+    return smp
+  end
+end
+
+-- the clip's loop in pulses at the track's clip bpm (the knob may have moved it), at least one; nil
+-- without a clip. An empty pattern is this long (pattern:pulses).
+function track:clip_pulses()
+  local smp=self:clip_sample()
+  if smp==nil then
+    return nil
+  end
+  return math.max(1,math.floor(smp:clip_beats(self:val("bpm"))*24+0.5))
+end
+
+-- an empty pattern starting again on a clip whose loop isn't whole 1/16s (markers set before they
+-- snapped, or the bpm knob moved): the pattern's length is rounded, so the free-running loop would
+-- drift from it. Restart the loop with the pattern instead. A loop on the grid runs on untouched.
+function track:clip_resync(ptn)
+  if not (ptn.tli~=nil and ptn.tli.empty) or not self.clip_on then
+    return
+  end
+  local smp=self:clip_sample()
+  if smp~=nil and not smp:clip_on_grid(self:val("bpm")) then
+    self.clip_pending=true
+  end
+end
+
 -- Instrument screen "preview timbre": play one oilcan timbre of an instrument on this track,
 -- without changing what the track has loaded
 function track:play_fn_preview_oilcan(inst,timbre)
@@ -1698,9 +1729,9 @@ BEAT_REPEAT_LOOKBACK=96
 -- beat repeat decay: at this many dB down a repeated note isn't played
 BEAT_REPEAT_SILENT=-60
 
--- does pulses a..b of the pattern start a note?
-local function has_note(ptn,a,b)
-  for p=math.max(a,1),math.min(b,ptn.tli.pulses) do
+-- does pulses a..b of the pattern start a note? n: the pattern's length
+local function has_note(ptn,a,b,n)
+  for p=math.max(a,1),math.min(b,n) do
     for _,d in ipairs(ptn.track[p] or {}) do
       if d.m~=nil then
         return true
@@ -1731,17 +1762,18 @@ function track:beat_repeat(len)
     return
   end
   local ptn=self.CurrentPtn~=nil and patterns[track_patterns[self.id][self.CurrentPtn]] or nil
-  if params:get("play")==0 or ptn==nil or ptn.tli==nil or ptn.track==nil or ptn.tli.pulses<=0 then
+  if params:get("play")==0 or ptn==nil or ptn.tli==nil or ptn.track==nil or ptn:pulses(self)<=0 then
     return -- nothing playing: nothing to repeat
   end
-  local nxt=self.PlayIndex%ptn.tli.pulses+1 -- the pulse it plays next
+  local n=ptn:pulses(self)
+  local nxt=self.PlayIndex%n+1 -- the pulse it plays next
   local here=math.floor((nxt-1)/len)*len+1 -- the slice it's in
   local start=here
-  if not has_note(ptn,here,here+len-1) then
+  if not has_note(ptn,here,here+len-1,n) then
     -- the last slice before it that starts a note, up to a bar back
     local s=here-len
     while s>=1 and nxt-s<math.max(len,BEAT_REPEAT_LOOKBACK)+len do
-      if has_note(ptn,s,math.min(s+len-1,nxt-1)) then
+      if has_note(ptn,s,math.min(s+len-1,nxt-1),n) then
         start=s
         break
       end
@@ -1749,7 +1781,7 @@ function track:beat_repeat(len)
     end
   end
   local missed=self.br~=nil and self.br.missed_start or false
-  self.br={len=len,start=start,phase=nxt-here,ptn=ptn,missed_start=missed}
+  self.br={len=len,start=start,phase=nxt-here,ptn=ptn,n=n,missed_start=missed}
 end
 
 -- swing: how many pulses the notes on pulse i of a pattern (from 1) wait
@@ -1810,19 +1842,22 @@ function track:emit()
   end
   self.PlayIndex=self.PlayIndex+1
   local ptn=patterns[track_patterns[self.id][self.CurrentPtn]]
-  if ptn.tli~=nil and ptn.track~=nil and ptn.tli.pulses>0 then
-    local i=(self.PlayIndex-1)%ptn.tli.pulses+1
+  local n=ptn:pulses(self)
+  if ptn.tli~=nil and ptn.track~=nil and n>0 then
+    local i=(self.PlayIndex-1)%n+1
     if i==1 then
       if self.br~=nil then
         self.br.missed_start=true -- beat repeat: the repeat keeps its sound; applied when it ends
       else
         -- pattern start: apply its instrument before its first notes
         self:pattern_start(ptn)
+        n=ptn:pulses(self) -- the instrument may have just changed: a clip's loop sets the length
+        self:clip_resync(ptn)
       end
     end
     local t=ptn.track[i]
 
-    if(self.PlayIndex>=ptn.tli.pulses) then
+    if(self.PlayIndex>=n) then
       self.PlayIndex=0
       ptn.play_percent=0
       if self.queuedRow~=nil and params:get("launch_quant")==1 then
@@ -1844,7 +1879,7 @@ function track:emit()
         end
       end
     else
-      ptn.play_percent=self.PlayIndex/ptn.tli.pulses
+      ptn.play_percent=self.PlayIndex/n
     end
     -- beat repeat: the slice plays instead of the pattern, which goes on silently
     local at=i
@@ -1854,7 +1889,7 @@ function track:emit()
       at=br.start+br.phase%br.len
       rep=math.floor(br.phase/br.len) -- 0 the first time through, then 1, 2, ...
       br.phase=br.phase+1
-      t=(br.ptn.track~=nil and br.ptn.tli~=nil and at<=br.ptn.tli.pulses) and br.ptn.track[at] or nil
+      t=(br.ptn.track~=nil and br.ptn.tli~=nil and at<=br.n) and br.ptn.track[at] or nil
     end
     if t==nil then
       self:clip_launch()

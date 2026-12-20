@@ -2,6 +2,8 @@
 --   UP/DOWN, E2          select a row (PAGE UP/DOWN: PAGE_ROWS at a time)
 --   LEFT/RIGHT, E3       change the value by one step (SHIFT: coarse)
 --   CTRL+LEFT/RIGHT      previous / next instrument number
+--   CTRL+SHIFT+RIGHT     a new instrument: the lowest free number; again, the next free above
+--                        (CTRL+SHIFT+LEFT: below). Not assigned: ENTER does that
 --   ENTER                assign the shown instrument to the pattern you came from
 --   letters, BACKSPACE   type the name (on the name row)
 --   TAB                  sample view (drum, melodic)
@@ -439,6 +441,32 @@ function clade:help_rows()
   return help_.instrument_rows(inst),"HELP instrument"
 end
 
+-- CTRL+SHIFT+RIGHT: show a new instrument, the lowest free number (never edited, no pattern uses
+-- it: mx.synths with defaults). When the shown one is already free, RIGHT takes the next free number
+-- above it and LEFT the next below, so presses count up or down (as new patterns do on the Project
+-- screen). Not assigned: ENTER does that.
+function clade:new_instrument(d)
+  local n
+  if instrument_.is_free(self.inst_n) then
+    n=self.inst_n+d
+    while n>=1 and n<=INSTRUMENT_MAX and not instrument_.is_free(n) do
+      n=n+d
+    end
+    if n<1 or n>INSTRUMENT_MAX then
+      show_message(d>0 and "no free instrument above" or "no free instrument below")
+      return
+    end
+  else
+    n=instrument_.free_number()
+    if n==nil then
+      show_message("no free instrument")
+      return
+    end
+  end
+  self:browse(n-self.inst_n)
+  show_message(string.format("new I%s: ENTER assigns",instrument_.hex(n)))
+end
+
 -- CTRL+SHIFT+C: copy the shown instrument to the lowest free number and show the copy (not
 -- assigned: ENTER does that)
 function clade:clone()
@@ -554,6 +582,10 @@ function clade:keyboard(k,v)
   elseif k=="ENTER" then
     if v==1 then
       self:assign()
+    end
+  elseif k=="CTRL+SHIFT+RIGHT" or k=="CTRL+SHIFT+LEFT" then
+    if v==1 then
+      self:new_instrument(k=="CTRL+SHIFT+RIGHT" and 1 or -1)
     end
   elseif k=="CTRL+LEFT" then
     self:browse(-1)

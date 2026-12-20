@@ -7,7 +7,10 @@
 --   ESC, K2          back from the name or the list
 -- Rows: quick save (the current project; the first time it asks for a name), save as, load,
 -- make bundle (saves, then zips the project with its samples) and load bundle, merge (another
--- project or a zxcvbn PSET, placed on the Project screen: lib/merge.lua) and new project; then the
+-- project or a zxcvbn PSET, placed on the Project screen: lib/merge.lua) and new project; save all
+-- instruments (to the instrument library: lib/instlib.lua) and clean up (deletes the patterns in no
+-- slot and the instruments nothing uses: Project.cleanup), each ENTER twice, with what they'd do
+-- shown as the row's value; then the
 -- playback settings, the record page's metronome (lib/recorder.lua) and MIDI feedback (lib/midifb.lua):
 -- params saved with the project. Launch quantize, swing, the metronome and MIDI feedback are kept out
 -- of the PARAMS menu; tempo is the norns clock's
@@ -25,6 +28,8 @@ local ROWS={
   {id="load_bundle",label="load bundle"},
   {id="merge",label="merge"},
   {id="new",label="new project"},
+  {id="save_insts",label="save all instruments"},
+  {id="cleanup",label="clean up"},
   {heading="playback"},
   {param="clock_tempo",label="tempo",big=10,unit=" bpm"},
   {param="launch_quant",label="launch quantize"},
@@ -240,7 +245,65 @@ function projectmenu:do_row()
       show_message("new project")
       back_to_project()
     end
+  elseif r.id=="save_insts" then
+    local plan=instlib_.save_all_plan()
+    if #plan==0 then
+      show_message("no instruments to save")
+      return
+    end
+    local replaces=0
+    for _,e in ipairs(plan) do
+      if e.replaces then
+        replaces=replaces+1
+      end
+    end
+    local msg=replaces>0 and string.format("ENTER again: replaces %d",replaces)
+      or string.format("ENTER again: save %d",#plan)
+    if self:confirmed("save_insts","",msg) then
+      local saved,failed=instlib_.save_all(plan)
+      show_message(failed>0 and string.format("saved %d, %d failed",saved,failed)
+        or string.format("saved %d to the library",saved))
+    end
+  elseif r.id=="cleanup" then
+    local plan=project_.cleanup_plan()
+    if #plan.patterns==0 and plan.counted==0 then
+      project_.cleanup(plan) -- untouched instruments only, if any
+      show_message("nothing to clean up")
+      return
+    end
+    if self:confirmed("cleanup","","ENTER again: delete them") then
+      project_.cleanup(plan)
+      self.cleanup_cache=nil
+      show_message(string.format("deleted %d pat, %d inst",#plan.patterns,plan.counted),3)
+    end
   end
+end
+
+-- the clean up row's value: what it would delete (worked out at most twice a second)
+function projectmenu:cleanup_value()
+  local now=util.time()
+  local c=self.cleanup_cache
+  if c==nil or now-c.time>0.5 then
+    local plan=project_.cleanup_plan()
+    local v="none"
+    if #plan.patterns>0 or plan.counted>0 then
+      v=string.format("%d pat %d inst",#plan.patterns,plan.counted)
+    end
+    c={time=now,value=v}
+    self.cleanup_cache=c
+  end
+  return c.value
+end
+
+-- the save all row's value: how many instruments it would write
+local function save_all_count()
+  local n=0
+  for _,inst in pairs(instruments) do
+    if instrument_.should_save(inst) then
+      n=n+1
+    end
+  end
+  return n
 end
 
 -- a project or zxcvbn PSET from the merge list: read it, check there are numbers for it, then
@@ -457,6 +520,10 @@ function projectmenu:redraw()
           value=projectfile_.current or "asks a name"
         elseif r.id=="make_bundle" and bundle_.busy() then
           value=bundle_.status()
+        elseif r.id=="save_insts" and self.row==i then
+          value=""..save_all_count()
+        elseif r.id=="cleanup" and self.row==i then
+          value=self:cleanup_value()
         elseif r.param~=nil then
           value=params:string(r.param)..(r.unit or "")
         end

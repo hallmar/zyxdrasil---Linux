@@ -333,6 +333,63 @@ local function placed(n)
   return false
 end
 
+-- Project settings > clean up: the patterns in no slot, then the instruments that no pattern left
+-- uses and no track has loaded (a track's loaded one plays its patterns without an instrument).
+-- counted: the instruments among them that are real (edited, named or assigned): untouched ones,
+-- made by browsing on the Instrument screen, go too without being counted.
+function Project.cleanup_plan()
+  local in_slot={}
+  for t=1,8 do
+    for _,m in pairs(track_patterns[t] or {}) do
+      if (m or 0)>0 then
+        in_slot[m]=true
+      end
+    end
+  end
+  local plan={patterns={},instruments={},counted=0}
+  local used={}
+  local assigned={}
+  for n,ptn in pairs(patterns) do
+    local i=ptn.instrument or 0
+    if i>0 then
+      assigned[i]=true
+    end
+    if not in_slot[n] then
+      table.insert(plan.patterns,n)
+    elseif i>0 then
+      used[i]=true
+    end
+  end
+  for _,t in ipairs(tracks or {}) do
+    if (t.loaded_inst or 0)>0 then
+      used[t.loaded_inst]=true
+    end
+  end
+  for n,inst in pairs(instruments) do
+    if not used[n] then
+      table.insert(plan.instruments,n)
+      if inst.dirty or assigned[n] then
+        plan.counted=plan.counted+1
+      end
+    end
+  end
+  table.sort(plan.patterns)
+  table.sort(plan.instruments)
+  return plan
+end
+
+-- delete what the plan lists. No undo: the saved project keeps them until the next save. The
+-- Project screen's undo list and clipboard go (they could put a deleted number back in a slot).
+function Project.cleanup(plan)
+  for _,n in ipairs(plan.patterns) do
+    patterns[n]=nil
+  end
+  for _,n in ipairs(plan.instruments) do
+    instruments[n]=nil
+  end
+  Project.forget_edits(true)
+end
+
 -- CTRL+Z: the last cut, paste or clear is taken back. A slot or row name changed since keeps the
 -- change. Copies a paste made go again when no slot holds them any more.
 function Project.undo()
@@ -555,7 +612,7 @@ function Project:init()
   end
   for j=1,6 do
       if j == 1 then
-        gridmatrix_y[j] = 11
+        gridmatrix_y[j] = 10 -- the last row ends at 61 (its cursor at 62): 63 is the launch line
       else
         gridmatrix_y[j] = gridmatrix_y[j-1] + y_resolution
       end
@@ -923,11 +980,11 @@ function Project:redraw() --TODO: make a sick UI
       screen.level(look.text)
     else
       screen.level(look.header)
-      screen.rect(gridmatrix_x[i],1,11,7)
+      screen.rect(gridmatrix_x[i],0,11,7)
       screen.fill()
       screen.level(look.bar_text)
     end
-    screen.move(gridmatrix_x[i]+5,7)
+    screen.move(gridmatrix_x[i]+5,6)
     screen.text_center(i)
     screen.stroke()
     for j=1,6 do
@@ -1008,13 +1065,13 @@ function Project:redraw() --TODO: make a sick UI
   -- play state in the top-left corner, above the row numbers
   screen.level(15)
   if params:get("play")==1 then
-    screen.move(1,1)
-    screen.line(1,7)
-    screen.line(5,4)
+    screen.move(1,0)
+    screen.line(1,6)
+    screen.line(5,3)
     screen.close()
     screen.fill()
   else
-    screen.rect(1,2,4,4)
+    screen.rect(1,1,4,4)
     screen.fill()
   end
 
@@ -1024,10 +1081,12 @@ function Project:redraw() --TODO: make a sick UI
   for i=1,track_count do
     local t=tracks[i]
     if t.trig_time~=nil and now-t.trig_time<TRIG_SHOW_TIME and params:get(i.."mute")==0 then
-      screen.rect(gridmatrix_x[i]+5,9,1,1)
+      screen.rect(gridmatrix_x[i]+5,8,1,1)
     end
   end
   screen.fill()
+
+  self:draw_launch_line()
 
   -- right edge: the row names (CTRL+N), in the small font. The row being named shows a blinking _
   -- while there's room.
@@ -1054,6 +1113,75 @@ function Project:redraw() --TODO: make a sick UI
   screen.font_size(8)
   if self.placing~=nil then
     self:draw_placing()
+  end
+end
+
+-- the launch line: one pixel along the bottom, under the slot columns, showing where play is in the
+-- launch quantize length (like NerdSeq's clock bar). A dim line; while playing it fills from the left,
+-- its head lit, and starts again at each launch point (the right end). While a launch is queued the
+-- fill is bright and the end blinks on the beat; it flashes when the launch happens. "pattern end":
+-- the highlighted track's pattern instead. "none": no line.
+function Project:draw_launch_line()
+  local mode=params:get("launch_quant")
+  if LAUNCH_QUANT_PULSES[mode]==nil or LAUNCH_QUANT_PULSES[mode]<=1 then
+    return
+  end
+  local x0=gridmatrix_x[1]
+  local w=gridmatrix_x[8]+11-x0
+  local y=63
+  local playing=params:get("play")==1
+  local queued=0
+  for i=1,track_count do
+    if tracks[i].queuedRow~=nil then
+      queued=queued+1
+    end
+  end
+  -- a launch: a queue went (play went on, or a slot started) since the last frame
+  local now=util.time()
+  if playing and queued<(self.line_queued or 0) then
+    self.line_flash=now+0.15
+  end
+  self.line_queued=queued
+  -- where play is in the length (0-1)
+  local frac=nil
+  if playing then
+    if mode==1 then
+      local t=tracks[TP_x]
+      local ptn=t~=nil and t.CurrentPtn~=nil and patterns[track_patterns[TP_x][t.CurrentPtn]] or nil
+      local n=ptn~=nil and ptn:pulses(t) or 0
+      if n>0 then
+        frac=(t.PlayIndex%n)/n
+      end
+    else
+      local n=LAUNCH_QUANT_PULSES[mode]
+      frac=(transport_pulse%n)/n
+    end
+  end
+  if self.line_flash~=nil and now<self.line_flash then
+    screen.level(15)
+    screen.rect(x0,y,w,1)
+    screen.fill()
+    return
+  end
+  screen.level(look.off)
+  screen.rect(x0,y,w,1)
+  screen.fill()
+  if frac~=nil then
+    local fill=math.floor(frac*w+0.5)
+    if fill>0 then
+      screen.level(queued>0 and look.header or look.text)
+      screen.rect(x0,y,fill,1)
+      screen.fill()
+    end
+    screen.level(15)
+    screen.rect(x0+math.min(fill,w-1),y,1,1)
+    screen.fill()
+  end
+  if queued>0 and playing and clock.get_beats()%1<0.5 then
+    -- the launch point blinks
+    screen.level(15)
+    screen.rect(x0+w-2,y,2,1)
+    screen.fill()
   end
 end
 

@@ -1,5 +1,5 @@
 # what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
 # linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
-commit 9b6164182a0614180ec7f42fe4ec1dc942f20de5
-date 2026-12-19T14:00:26+00:00
-subject Docs: grid page diagrams (LibreOffice Draw + PDF)
+commit 8e9bfd86340710d6e07ad110bbf6d3362499c8a6
+date 2026-12-19T22:03:20+00:00
+subject Project screen: launch line along the bottom

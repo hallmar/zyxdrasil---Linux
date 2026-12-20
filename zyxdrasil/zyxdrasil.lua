@@ -55,6 +55,8 @@ garc_=include("lib/garc") -- the arc: rings 1-4 are the selected track's knobs 1
 midifb_=include("lib/midifb") -- MIDI feedback: mapped knob 1-4 params send their live value back
 help_=include("lib/help") -- the help page (hold CTRL+H) of the Pattern, Project and Mixer screens
 help_page=help_:new()
+midifile_=include("lib/midifile") -- .mid files read, and turned into pattern text
+midiimport_=include("lib/midiimport") -- the MIDI import page (CTRL+O on the Pattern screen)
 tracker_=include("lib/tracker")
 mixer_=include("lib/mixer")
 lseq_=include("lib/lseq")
@@ -154,6 +156,7 @@ function init2()
   os.execute("mkdir -p ".._path.data.."zyxdrasil/meta")
   os.execute("mkdir -p "..projectfile_.folder())
   os.execute("mkdir -p "..bundle_.folder())
+  os.execute("mkdir -p "..midiimport_.start_dir()) -- .mid files to import (CTRL+O on the Pattern screen)
   -- waveform data and pictures, and the slices: the file browser makes waveforms before any
   -- sample is loaded (which made these too)
   for _,d in ipairs({"dats","cursors","pngs"}) do

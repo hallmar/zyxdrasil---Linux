@@ -5,6 +5,8 @@
 --   load   this list: UP/DOWN (E2) pick, ENTER (K3) loads into the shown instrument's number, ESC (K2)
 --          back. The number stays, so every pattern using it plays the loaded sound; one in use or
 --          edited needs ENTER again.
+-- Project settings > save all instruments writes every instrument the project keeps at once
+-- (Instlib.save_all_plan, Instlib.save_all); unnamed ones are named after the project and number.
 -- A saved instrument is what a project keeps of it (Instrument.dumps): type, settings, knobs, LFOs,
 -- the sample's path and its cursors, oilcan timbres. A sample that isn't there is looked for as after a
 -- project load (Instrument.find_missing).
@@ -74,6 +76,65 @@ function Instlib:save(inst)
   else
     show_message("could not save "..inst.name)
   end
+end
+
+-- Project settings > save all instruments: what it would write, in number order. Every instrument
+-- the project keeps (edited, named or assigned). One without a name gets <project>-<NN> (zyx-<NN>
+-- before the project is saved); two with the same name in one go: the later is written as
+-- <name>-<NN>. {inst=, name=, path=, auto= (the name is made up), replaces= (a file is there)}
+function Instlib.save_all_plan()
+  local base=projectfile_.clean_name(projectfile_.current or ""):lower()
+  if base=="" then
+    base="zyx"
+  end
+  base=base:sub(1,13) -- with -NN: 16 characters, the Instrument screen's longest name
+  local ids={}
+  for n,inst in pairs(instruments) do
+    if instrument_.should_save(inst) then
+      table.insert(ids,n)
+    end
+  end
+  table.sort(ids)
+  local plan={}
+  local taken={}
+  for _,n in ipairs(ids) do
+    local inst=instruments[n]
+    local name=inst.name or ""
+    local auto=false
+    if Instlib.file_for(name)==nil then
+      name=base.."-"..instrument_.hex(n)
+      auto=true
+    end
+    local path=Instlib.file_for(name)
+    if taken[path] then
+      name=name.."-"..instrument_.hex(n)
+      path=Instlib.file_for(name)
+    end
+    taken[path]=true
+    table.insert(plan,{inst=inst,name=name,path=path,auto=auto,replaces=util.file_exists(path)})
+  end
+  return plan
+end
+
+-- write the plan; made-up names are given to the instruments too. Returns saved, failed.
+function Instlib.save_all(plan)
+  util.make_dir(Instlib.dir())
+  local saved,failed=0,0
+  for _,e in ipairs(plan) do
+    if e.auto then
+      e.inst.name=e.name
+      e.inst.dirty=true
+    end
+    local data=instrument_.dumps(e.inst)
+    data.id=nil -- it takes the number it is loaded into
+    data.name=e.name
+    if projectfile_.write_json(e.path,data) then
+      saved=saved+1
+    else
+      failed=failed+1
+    end
+  end
+  return saved,failed
 end
 
 -- read the folder again

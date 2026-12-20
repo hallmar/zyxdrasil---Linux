@@ -71,6 +71,22 @@ function pattern:track_id()
   return 1
 end
 
+-- the pattern's length in pulses as it plays on track t. An empty pattern on a track playing a clip
+-- is as long as the clip's loop (track:clip_pulses), so the loop and the slot's progress, follow
+-- actions and launches go round together; with no clip loaded it is its parsed length (a bar).
+function pattern:pulses(t)
+  if self.tli==nil then
+    return 0
+  end
+  if self.tli.empty and t~=nil then
+    local n=t:clip_pulses()
+    if n~=nil then
+      return n
+    end
+  end
+  return self.tli.pulses or 0
+end
+
 -- the instrument type this pattern plays: its own instrument's, or its track's loaded one
 function pattern:instrument_type()
   if self.instrument~=nil and self.instrument>0 and instruments[self.instrument]~=nil then
@@ -180,8 +196,9 @@ function pattern:parse_tli()
     show_message(foo[#foo])
     do return end
   end
-  -- a clip needs no notes: an empty pattern is one bar (p96) long, so the slot plays and its
-  -- follow action comes round
+  -- a clip needs no notes: an empty pattern is as long as the clip's loop (pattern:pulses), or one
+  -- bar (p96) without a clip, so the slot plays and its follow action comes round
+  tli_parsed.empty=#(tli_parsed.track or {})==0
   if itype==TYPE_CLIP and (tli_parsed.pulses or 0)<=0 then
     tli_parsed.pulses=96
   end
