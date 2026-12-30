@@ -8,9 +8,15 @@
 --   trim:   CTRL+LEFT/RIGHT start or end marker, LEFT/RIGHT move it (SHIFT: ten steps), like the
 --           sample view; SPACE plays the selection,
 --           ENTER saves it to the instrument, BACKSPACE throws the take away
--- Sources: the norns inputs, or resample: what the norns plays (the engine's output).
+-- Sources: the norns inputs, or resample: what the norns plays (the engine's output), or one track
+-- alone ("track stereo", "track mono", and a row for which): at its volume, without the reverb, delay
+-- and flanger it sends to and before the sidechain. Softcut can't hear one track, so that take is
+-- made in the engine (rec_track_start / rec_track_stop: the track's bus into a buffer, written to a
+-- file) and then read into softcut for the trim page (state "loading").
 -- Start "next launch": while the transport plays, recording starts and stops on the launch
 -- quantize grid (the one queued patterns launch on), so loops come out in time.
+-- Start "pattern end": it starts and stops where the pattern of the recorded track (a track source)
+-- or of the selected track starts again; a track that plays nothing: on the next bar.
 -- Metronome (Project settings: metronome, metronome level): a click on each beat of the norns clock
 -- while armed and recording, the bar's first beat higher. Count-in: a take that starts now waits 4
 -- clicks first (state "counting"); one on the launch grid already waits. None with resample sources,
@@ -20,11 +26,11 @@ local Recorder={}
 local MAX_SECONDS=60
 local WAVE_POINTS=120
 Recorder.MAX_SECONDS=MAX_SECONDS
-Recorder.SOURCES={"in stereo","in mono L","in mono R","in mono L+R","resample stereo","resample mono"}
-Recorder.STARTS={"next launch","now"}
+Recorder.SOURCES={"in stereo","in mono L","in mono R","in mono L+R","resample stereo","resample mono","track stereo","track mono"}
+Recorder.STARTS={"next launch","now","pattern end"}
+local START_LAUNCH,START_NOW,START_PATTERN=1,2,3
 Recorder.LEVEL_MIN=-24
 Recorder.LEVEL_MAX=12
-local ROWS=3 -- setup: source, start, level
 -- for each source: stereo?, resample?, input level per {input channel, voice}
 local SOURCE_SETUP={
   {stereo=true,resample=false,route={{1,1,1},{2,2,1}}},
@@ -33,7 +39,15 @@ local SOURCE_SETUP={
   {stereo=false,resample=false,route={{1,1,0.5},{2,1,0.5}}},
   {stereo=true,resample=true,route={{1,1,1},{2,2,1}}},
   {stereo=false,resample=true,route={{1,1,0.5},{2,1,0.5}}},
+  -- one track alone: recorded in the engine, nothing goes into softcut while it runs
+  {stereo=true,resample=false,track=true,route={}},
+  {stereo=false,resample=false,track=true,route={}},
 }
+-- sample players write to their track's bus 20 dB down (the Mixer's meters allow for it)
+local function bus_gain(t)
+  local ty=tracks[t]~=nil and tracks[t].v_type or nil
+  return (ty==TYPE_DRUM or ty==TYPE_MELODIC or ty==TYPE_CLIP) and 10 or 1
+end
 
 function Recorder:new(o)
   o=o or {}
@@ -47,7 +61,8 @@ function Recorder:init()
   self.state="setup" -- setup, armed, recording, stopping, trim, saving
   self.source=1
   self.start=1
-  self.row=1 -- setup: 1 source, 2 start, 3 level
+  self.row=1 -- setup: the row picked, of setup_rows()
+  self.track=1 -- the track a track source records
   self.level_db=0 -- gain into softcut
   self.inst_id=nil -- the instrument the take is for
   self.length=0 -- seconds recorded
@@ -108,6 +123,19 @@ end
 
 local ARMED={armed=true,counting=true,recording=true,stopping=true}
 
+-- the setup page's rows: "track" only with a track source
+function Recorder:setup_rows()
+  if self:setup().track then
+    return {"source","track","start","level"}
+  end
+  return {"source","start","level"}
+end
+
+-- the file an engine take is written to before softcut reads it
+local function take_file()
+  return Recorder.folder()..".take.wav"
+end
+
 function Recorder:setup()
   return SOURCE_SETUP[self.source]
 end
@@ -119,6 +147,9 @@ end
 -- the inputs (or the engine) into the softcut voices, at the record level
 function Recorder:route()
   local g=self:gain()
+  if self:setup().track then
+    engine.rec_track_gain(g*bus_gain(self.track))
+  end
   for _,r in ipairs(self:setup().route) do
     softcut.level_input_cut(r[1],r[2],r[3]*g)
   end
@@ -138,11 +169,12 @@ end
 
 -- open the page for an instrument
 function Recorder:open(inst)
-  if ARMED[self.state] or self.state=="saving" then
+  if ARMED[self.state] or self.state=="saving" or self.state=="loading" then
     return
   end
   self.inst_id=inst.id
   self.state="setup"
+  self.track=TP_x or 1 -- a track source: the selected track, until the row says another
 end
 
 -- softcut voices 1 and 2: recording into buffers 1 and 2 from 0, nothing heard
@@ -185,7 +217,9 @@ function Recorder:arm()
   audio.level_adc_cut(st.resample and 0 or 1)
   audio.level_eng_cut(st.resample and 1 or 0)
   audio.level_tape_cut(0)
-  self.synced=self.start==1 and params:get("play")==1
+  self.synced=self.start~=START_NOW and params:get("play")==1
+  -- "pattern end": the track whose pattern's start the take starts and stops on
+  self.sync_track=self.start==START_PATTERN and (st.track and self.track or TP_x or 1) or nil
   local metro=self:metro_on()
   local count_in=metro and metro_mode()==3 and not self.synced
   if self.synced then
@@ -202,10 +236,14 @@ end
 
 function Recorder:begin()
   local st=self:setup()
-  for v=1,(st.stereo and 2 or 1) do
-    softcut.position(v,0)
-    softcut.play(v,1)
-    softcut.rec(v,1)
+  if st.track then
+    engine.rec_track_start(tostring(self.track),self:gain()*bus_gain(self.track),st.stereo and 0 or 1)
+  else
+    for v=1,(st.stereo and 2 or 1) do
+      softcut.position(v,0)
+      softcut.play(v,1)
+      softcut.rec(v,1)
+    end
   end
   self.started=util.time()
   self.started_pulse=transport_pulse
@@ -230,11 +268,29 @@ function Recorder:finish()
     self.length=util.time()-(self.started or util.time())
   end
   self.length=util.clamp(self.length,0,MAX_SECONDS)
+  local st=self:setup()
   if self.length<0.02 then
+    if st.track then
+      engine.rec_track_stop("",0)
+    end
     show_message("too short")
     self.state="setup"
     return
   end
+  if st.track then
+    -- the engine writes its take to a file; tick() reads it into softcut and opens the trim page
+    os.execute("mkdir -p "..Recorder.folder())
+    os.remove(take_file())
+    engine.rec_track_stop(take_file(),self.length)
+    self.written_size=nil
+    self.save_started=util.time()
+    self.state="loading"
+    return
+  end
+  self:to_trim()
+end
+
+function Recorder:to_trim()
   self.trim={0,self.length}
   self.marker=1
   self.wave={}
@@ -245,6 +301,9 @@ end
 -- everything stops, nothing kept (leaving the page, or BACKSPACE on the trim page)
 function Recorder:discard()
   self:metro_stop()
+  if self:setup().track and (self.state=="recording" or self.state=="stopping") then
+    engine.rec_track_stop("",0)
+  end
   for v=1,2 do
     softcut.rec(v,0)
     softcut.play(v,0)
@@ -276,6 +335,21 @@ function Recorder:pulse()
   if not (self.state=="armed" or self.state=="stopping") then
     return
   end
+  if self.sync_track~=nil and params:get("play")==1 then
+    -- "pattern end": pattern_edge() does it, while that track plays a pattern; else the next bar
+    local t=tracks[self.sync_track]
+    if t.CurrentPtn~=nil and patterns[track_patterns[t.id][t.CurrentPtn]]~=nil then
+      return
+    end
+    if transport_pulse%96==0 then
+      if self.state=="armed" then
+        self:begin()
+      else
+        self:finish()
+      end
+    end
+    return
+  end
   if params:get("play")==0 then
     -- the transport stopped: start or stop right away
     if self.state=="armed" then
@@ -294,6 +368,51 @@ function Recorder:pulse()
   end
 end
 
+-- a track's pattern starts (again): a take set to "pattern end" on that track starts or stops
+function Recorder:pattern_edge(t)
+  if t~=self.sync_track or params:get("play")==0 then
+    return
+  end
+  if self.state=="armed" then
+    self:begin()
+  elseif self.state=="stopping" then
+    self:finish()
+  end
+end
+
+-- an engine take's file is there: into softcut, then the trim page
+function Recorder:check_loaded()
+  local size=nil
+  local f=io.open(take_file(),"rb")
+  if f~=nil then
+    size=f:seek("end")
+    f:close()
+  end
+  if size~=nil and size>44 and size==self.written_size then
+    self.state="reading"
+    softcut.buffer_clear()
+    if self:setup().stereo then
+      softcut.buffer_read_stereo(take_file(),0,0,-1)
+    else
+      softcut.buffer_read_mono(take_file(),0,0,-1,1,1)
+    end
+    -- softcut reads in the background and doesn't say when it is done
+    clock.run(function()
+      clock.sleep(0.4+self.length*0.03)
+      os.remove(take_file())
+      if self.state=="reading" then
+        self:to_trim()
+      end
+    end)
+    return
+  end
+  self.written_size=size
+  if util.time()-self.save_started>10 then
+    show_message("could not read the take")
+    self.state="setup"
+  end
+end
+
 -- 15 times a second: the time limit, the end of a preview, and waiting for a written file
 function Recorder:tick()
   if self.state=="recording" or self.state=="stopping" then
@@ -305,6 +424,8 @@ function Recorder:tick()
     self:stop_preview()
   elseif self.state=="saving" then
     self:check_written()
+  elseif self.state=="loading" then
+    self:check_loaded()
   end
 end
 
@@ -413,7 +534,7 @@ function Recorder:check_written()
 end
 
 function Recorder:busy()
-  return ARMED[self.state] or self.state=="saving"
+  return ARMED[self.state] or self.state=="saving" or self.state=="loading" or self.state=="reading"
 end
 
 -- keys; returns true when the page should close
@@ -422,18 +543,22 @@ function Recorder:keyboard(k,v)
     return false
   end
   if self.state=="setup" then
+    local rows=self:setup_rows()
+    local name=rows[self.row] or rows[1]
     if k=="UP" or k=="DOWN" then
-      self.row=(self.row-1+(k=="UP" and -1 or 1))%ROWS+1
+      self.row=(self.row-1+(k=="UP" and -1 or 1))%#rows+1
     elseif k=="LEFT" or k=="RIGHT" or k=="SHIFT+LEFT" or k=="SHIFT+RIGHT" then
       local d=(k=="LEFT" or k=="SHIFT+LEFT") and -1 or 1
-      if self.row==1 then
+      if name=="source" then
         self.source=util.clamp(self.source+d,1,#Recorder.SOURCES)
-      elseif self.row==2 then
+      elseif name=="track" then
+        self.track=util.clamp(self.track+d,1,8)
+      elseif name=="start" then
         self.start=util.clamp(self.start+d,1,#Recorder.STARTS)
       else
         self:change_level(k:find("SHIFT") and d*6 or d)
       end
-    elseif k=="BACKSPACE" and v==1 and self.row==3 then
+    elseif k=="BACKSPACE" and v==1 and name=="level" then
       self.level_db=0
     elseif k=="ENTER" and v==1 then
       self:arm()
@@ -474,7 +599,7 @@ end
 function Recorder:enc(k,d)
   if self.state=="setup" then
     if k==2 then
-      self.row=util.clamp(self.row+(d>0 and 1 or -1),1,ROWS)
+      self.row=util.clamp(self.row+(d>0 and 1 or -1),1,#self:setup_rows())
     elseif k==3 then
       self:keyboard(d>0 and "RIGHT" or "LEFT",1)
     end
@@ -538,6 +663,13 @@ end
 -- what goes into the recording: two bars, the inputs (or, resampling, the output) after the level
 function Recorder:draw_meters(y)
   local st=self:setup()
+  if st.track then
+    -- the norns' meters don't hear one track: the Mixer shows its level
+    screen.level(look.label)
+    screen.move(64,y+5)
+    screen.text_center("track "..self.track.." alone, at its volume")
+    return
+  end
   local base=st.resample and 2 or 0
   for c=1,2 do
     local frac,over=self:meter(self.vu[base+c])
@@ -576,17 +708,24 @@ function Recorder:redraw(inst)
   screen.fill()
   screen.level(look.bar_text)
   screen.move(1,6)
-  screen.text("REC I"..instrument_.hex(self.inst_id or inst.id)..((inst.name or "")~="" and " "..inst.name or ""))
-  screen.move(127,6)
   local status={setup="ready",armed="waiting",counting="count-in",recording="recording",stopping="stopping",
-    trim="trim",saving="saving"}
-  screen.text_right(self.playing and "playing" or status[self.state])
+    trim="trim",saving="saving",loading="reading",reading="reading"}
+  local state=self.playing and "playing" or status[self.state]
+  screen.text(look.left(1,"REC I"..instrument_.hex(self.inst_id or inst.id)..((inst.name or "")~="" and " "..inst.name or ""),state))
+  screen.move(127,6)
+  screen.text_right(state)
 
   if self.state=="setup" then
-    local rows={{"source",Recorder.SOURCES[self.source]},{"start",Recorder.STARTS[self.start]},
-      {"level",self:level_text()}}
+    local values={source=Recorder.SOURCES[self.source],track=tostring(self.track),
+      start=Recorder.STARTS[self.start],level=self:level_text()}
+    local rows={}
+    for _,name in ipairs(self:setup_rows()) do
+      table.insert(rows,{name,values[name]})
+    end
+    self.row=util.clamp(self.row,1,#rows)
+    local track_row=#rows>3
     for i,r in ipairs(rows) do
-      local y=8*i+9
+      local y=8*i+(track_row and 5 or 9)
       if i==self.row then
         screen.level(look.row_bg)
         screen.rect(0,y-6,128,8)
@@ -596,9 +735,9 @@ function Recorder:redraw(inst)
       screen.move(4,y)
       screen.text(r[1])
       screen.move(127,y)
-      screen.text_right(r[2])
+      screen.text_right(look.value(4,r[1],r[2]))
     end
-    self:draw_meters(36)
+    self:draw_meters(track_row and 40 or 36)
     screen.level(look.text)
     screen.move(64,60)
     local click=""
@@ -627,14 +766,18 @@ function Recorder:redraw(inst)
     screen.level(look.text)
     screen.move(64,60)
     if self.state=="armed" then
-      screen.text_center("starts on the next launch")
+      screen.text_center(self.sync_track~=nil and "starts at the pattern's end" or "starts on the next launch")
     elseif self.state=="counting" then
       screen.text_center("count-in, ENTER: cancel")
     elseif self.state=="stopping" then
-      screen.text_center("stops on the next launch")
+      screen.text_center(self.sync_track~=nil and "stops at the pattern's end" or "stops on the next launch")
     else
       screen.text_center("ENTER: stop")
     end
+  elseif self.state=="loading" or self.state=="reading" then
+    screen.level(look.text)
+    screen.move(64,34)
+    screen.text_center("reading the take...")
   else
     -- trim: the waveform, kept part bright, the two markers
     local x0,top,h=4,10,36

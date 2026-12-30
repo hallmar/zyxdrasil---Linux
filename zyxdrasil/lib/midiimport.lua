@@ -369,7 +369,7 @@ function MidiImport:redraw(ptn)
       screen.move(9,23)
       screen.text("no .mid files here: copy")
       screen.move(9,31)
-      screen.text("them to data/zyxdrasil/midi")
+      screen.text("to data/zyxdrasil/midi")
     end
     return
   end
@@ -395,7 +395,7 @@ function MidiImport:redraw(ptn)
   screen.move(9,62)
   local kind=hex_kind(ptn)
   if kind=="clip" then
-    screen.text("clip patterns take no notes")
+    screen.text("clip patterns: no notes")
   elseif self.info~=nil then
     local s="ENTER: "..notes(self.info.notes)
     if self.info.dropped>0 then

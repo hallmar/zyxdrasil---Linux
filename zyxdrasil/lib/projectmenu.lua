@@ -7,7 +7,8 @@
 --   ESC, K2          back from the name or the list
 -- Rows: quick save (the current project; the first time it asks for a name), save as, load,
 -- make bundle (saves, then zips the project with its samples) and load bundle, merge (another
--- project or a zxcvbn PSET, placed on the Project screen: lib/merge.lua) and new project; save all
+-- project or a zxcvbn PSET, placed on the Project screen: lib/merge.lua), new project and template
+-- (the saved project a new one starts as; BACKSPACE on the row: none); save all
 -- instruments (to the instrument library: lib/instlib.lua) and clean up (deletes the patterns in no
 -- slot and the instruments nothing uses: Project.cleanup), each ENTER twice, with what they'd do
 -- shown as the row's value; then the
@@ -28,17 +29,29 @@ local ROWS={
   {id="load_bundle",label="load bundle"},
   {id="merge",label="merge"},
   {id="new",label="new project"},
+  {id="template",label="template"},
   {id="save_insts",label="save all instruments"},
   {id="cleanup",label="clean up"},
+  {id="recover",label="recover unsaved work"},
+  {param="autosave",label="autosave"},
+  {param="load_default",label="load last at start"},
+  {id="update",label="update zyxdrasil"},
   {heading="playback"},
   {param="clock_tempo",label="tempo",big=10,unit=" bpm"},
   {param="launch_quant",label="launch quantize"},
   {param="swing",label="swing"},
+  {param="lap_timer",label="lap timer"},
   {heading="recording"},
   {param="metronome",label="metronome"},
   {param="metronome_level",label="metronome level",big=6},
   {heading="controllers"},
   {param="midi_feedback",label="MIDI feedback"},
+  {param="midi_program_base",label="MIDI programs from"},
+  -- a Launchpad Pro (lib/launchpad.lua): this norns', not saved with the project
+  {param="launchpad_velocity",label="LP note velocity"},
+  {param="launchpad_throw_velocity",label="LP throw velocity"},
+  {param="launchpad_dj",label="LP dj filter"},
+  {param="launchpad_port",label="launchpad port"},
 }
 projectmenu.ROWS=ROWS
 local VISIBLE=6
@@ -55,7 +68,7 @@ end
 function projectmenu:init()
   self.top=1 -- first row shown
   self.mode="menu" -- menu, name (typing a name for save as) or list (picking a project or bundle)
-  self.list_kind="projects" -- what the list shows: "projects", "bundles" or "merge" (projects, then zxcvbn PSETs)
+  self.list_kind="projects" -- what the list shows: "projects", "bundles", "merge" (projects, then zxcvbn PSETs) or "template"
   self.after_save=nil -- "bundle": the name typed is saved, then bundled
   self.row=1
   self.text=""
@@ -186,7 +199,7 @@ function projectmenu:open_list(kind)
       self.names[i]=item.label
     end
   else
-    self.names=kind=="bundles" and bundle_.list() or projectfile_.list()
+    self.names=kind=="bundles" and bundle_.list() or projectfile_.list(kind=="projects") -- to load: the newest first
   end
   if #self.names==0 then
     show_message(kind=="bundles" and "no bundles in data/zyxdrasil/bundles"
@@ -195,8 +208,9 @@ function projectmenu:open_list(kind)
   end
   self.mode="list"
   self.pick=1
+  local template=kind=="template" and projectfile_.template() or nil
   for i,n in ipairs(self.names) do
-    if kind=="projects" and n==projectfile_.current then
+    if (kind=="projects" and n==projectfile_.current) or (template~=nil and n==template) then
       self.pick=i
     end
   end
@@ -235,16 +249,40 @@ function projectmenu:do_row()
     self.text=projectfile_.current or ""
     self.confirm=nil
     self.after_save=nil
+  elseif r.id=="recover" then
+    -- the recovery copy the autosave keeps (zyxdrasil.lua autosave_tick)
+    local info=projectfile_.recovery_info()
+    if info==nil then
+      show_message("nothing to recover")
+    elseif self:confirmed("recover","",string.format("ENTER again: %s, %s",info.of~="" and info.of or "no name",info.saved:sub(6,16))) then
+      local ok,why=projectfile_.recovery_load()
+      if ok then
+        show_message(why~=nil and ("recovered: "..why) or "recovered: save to keep it",4)
+        back_to_project()
+      else
+        show_message(why)
+      end
+    end
+  elseif r.id=="update" then
+    script_update() -- Maiden's update of the script (zyxdrasil.lua)
   elseif r.id=="load" then
     self:open_list("projects")
   elseif r.id=="merge" then
     self:open_list("merge")
   elseif r.id=="new" then
-    if self:confirmed("new","","ENTER again: new project") then
-      projectfile_.new_project()
-      show_message("new project")
+    if self:confirmed("new","",project_unsaved() and "unsaved work! ENTER: new project" or "ENTER again: new project") then
+      projectfile_.recovery_clear()
+      local template,why=projectfile_.new_project()
+      autosave_saved() -- what it starts as counts as saved
+      if template~=nil then
+        show_message("new from "..template..(why~=nil and (": "..why) or ""),why~=nil and 4 or nil)
+      else
+        show_message("new project")
+      end
       back_to_project()
     end
+  elseif r.id=="template" then
+    self:open_list("template")
   elseif r.id=="save_insts" then
     local plan=instlib_.save_all_plan()
     if #plan==0 then
@@ -378,9 +416,16 @@ function projectmenu:keyboard(k,v)
       if item~=nil then
         self:merge(item)
       end
+    elseif (k=="ENTER" or k=="RIGHT") and v==1 and self.list_kind=="template" then
+      local name=self.names[self.pick]
+      if name~=nil then
+        projectfile_.set_template(name)
+        show_message("new project: a copy of "..name)
+        self.mode="menu"
+      end
     elseif (k=="ENTER" or k=="RIGHT") and v==1 then
       local name=self.names[self.pick]
-      if name~=nil and self:confirmed("load",name,"ENTER again: load "..name) then
+      if name~=nil and self:confirmed("load",name,(project_unsaved() and "unsaved work! ENTER: load " or "ENTER again: load ")..name) then
         if self.list_kind=="bundles" then
           local ok,why=bundle_.open(name)
           if ok then
@@ -392,6 +437,8 @@ function projectmenu:keyboard(k,v)
         else
           local ok,why=projectfile_.load(name)
           if ok then
+            projectfile_.recovery_clear() -- the work before it was left behind
+            autosave_saved()
             -- or the name and a note (unreadable files, missing samples): one line has room for that
             show_message(why~=nil and (name..": "..why) or ("loaded "..name),why~=nil and 4 or nil)
             back_to_project()
@@ -417,6 +464,9 @@ function projectmenu:keyboard(k,v)
       self:change(r,k=="RIGHT" and 1 or -1)
     elseif r.param~=nil and (k=="SHIFT+LEFT" or k=="SHIFT+RIGHT") then
       self:change(r,(k=="SHIFT+RIGHT" and 1 or -1)*(r.big or 1))
+    elseif r.id=="template" and k=="BACKSPACE" and v==1 then
+      projectfile_.set_template(nil)
+      show_message("no template: new is empty")
     elseif r.id~=nil and (k=="ENTER" or k=="RIGHT") and v==1 then
       self:do_row()
     end
@@ -459,7 +509,7 @@ local function draw_row(i,y,label,value,selected,dim)
   screen.text(label)
   if value~=nil then
     screen.move(127,y)
-    screen.text_right(value)
+    screen.text_right(look.value(4,label,value))
   end
 end
 
@@ -473,7 +523,8 @@ function projectmenu:redraw()
   if self.mode=="name" then
     title=self.after_save=="bundle" and "BUNDLE: NAME" or "SAVE AS"
   elseif self.mode=="list" then
-    title=self.list_kind=="bundles" and "LOAD BUNDLE" or self.list_kind=="merge" and "MERGE" or "LOAD"
+    title=self.list_kind=="bundles" and "LOAD BUNDLE" or self.list_kind=="merge" and "MERGE"
+      or self.list_kind=="template" and "TEMPLATE" or "LOAD"
   end
   screen.text(title)
   screen.move(127,6)
@@ -498,6 +549,9 @@ function projectmenu:redraw()
       local name=self.names[i]
       local label=self.list_kind=="bundles" and name:gsub("%.zip$","") or name
       local value=self.list_kind=="projects" and name==projectfile_.current and "current" or nil
+      if self.list_kind=="template" and name==projectfile_.template() then
+        value="template"
+      end
       if self.list_kind=="merge" then
         value=self.items[i].value
       end
@@ -518,12 +572,19 @@ function projectmenu:redraw()
         local value=nil
         if r.id=="quick" then
           value=projectfile_.current or "asks a name"
+          if projectfile_.current~=nil and project_unsaved() then
+            value=value.."*" -- there is work it does not have
+          end
         elseif r.id=="make_bundle" and bundle_.busy() then
           value=bundle_.status()
         elseif r.id=="save_insts" and self.row==i then
           value=""..save_all_count()
         elseif r.id=="cleanup" and self.row==i then
           value=self:cleanup_value()
+        elseif r.id=="template" then
+          value=projectfile_.template() or "none"
+        elseif r.param=="lap_timer" and lap_.on() then
+          value="total "..lap_.text(lap_.total) -- (only stop all, CTRL+SHIFT+ENTER, sets it to zero)
         elseif r.param~=nil then
           value=params:string(r.param)..(r.unit or "")
         end

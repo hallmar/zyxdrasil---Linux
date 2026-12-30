@@ -383,6 +383,10 @@ function Bundle.install()
   if not ok then
     return false,why
   end
+  projectfile_.recovery_clear() -- the work before it was left behind
+  if autosave_saved~=nil then
+    autosave_saved()
+  end
   local msg=fresh and ("loaded "..target.." from bundle") or ("opened "..target..", already here")
   return true,why~=nil and (target..": "..why) or msg
 end

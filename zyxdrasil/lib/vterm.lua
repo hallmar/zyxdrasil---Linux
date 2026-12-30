@@ -1,5 +1,42 @@
 local VTerm={}
 
+-- CTRL+B: the list of ways to write a line again (lib/patternops.lua, from Zyxi). op: what ENTER does;
+-- value: a setting of the op above it, changed with LEFT/RIGHT. The settings are kept from pattern to
+-- pattern. steps, turn: euclid's circle and how far it is turned; root, mode: what "to scale" brings the
+-- notes to (mode: its place in scales.names); ramp: the code, and its value on the line's first and
+-- last note.
+local MENU={
+  {op="invert",label="invert"},
+  {op="reverse",label="reverse"},
+  {op="rotl",label="rotate left"},
+  {op="rotr",label="rotate right"},
+  {op="shuffle",label="shuffle"},
+  {op="strip",label="strip codes"},
+  {op="mirror",label="mirror"},
+  {op="fold",label="octave fold"},
+  {op="scatter",label="octave scatter"},
+  {op="chords",label="chords to notes"},
+  {op="arp",label="arp to notes"},
+  {op="euclid",label="euclid"},
+  {op="euclid",value="steps",label="  steps"},
+  {op="euclid",value="turn",label="  rotation"},
+  {op="scale",label="to scale"},
+  {op="scale",value="root",label="  root"},
+  {op="scale",value="mode",label="  scale"},
+  {op="ramp",label="ramp a code"},
+  {op="ramp",value="code",label="  code"},
+  {op="ramp",value="from",label="  first"},
+  {op="ramp",value="to",label="  last"},
+}
+local MENU_VISIBLE=6
+local MENU_X=38 -- the list's left edge: the start of the lines stays in view beside it
+local ROOTS={"c","c#","d","d#","e","f","f#","g","g#","a","a#","b"}
+local RAMP_CODES={"v","q","w","z","Z","n","i","j","k","l","h","u","T","N","x"}
+local RAMP_NAMES={v="volume",q="chance",w="pan",z="reverb",Z="delay",n="note",h="hold",u="rate",T="tune",N="glide",x="retrig"}
+local euclid_steps,euclid_turn=16,0
+local scale_root,scale_mode=0,2
+local ramp_code,ramp_from,ramp_to=1,-12,0
+
 function VTerm:new(o)
   o=o or {}
   setmetatable(o,self)
@@ -15,6 +52,9 @@ function VTerm:init()
   self.cursor={row=4,col=8,x=0,blink=0}
   self.text=""
   self.lines={""}
+  self.mark=nil -- SHIFT+UP/DOWN: the line the marking started on; the marked lines run from it to the cursor's
+  self.menu=nil -- CTRL+B: the row its list is on while it is open
+  self.menu_top=1
   self.tosave={"history","history_pos","view","cursor","text"}
   self:move_cursor(0,0)
 
@@ -154,10 +194,37 @@ function VTerm:redo()
   end
 end
 
-function VTerm:copy()
-  -- copy the current line
-  vterm_clipboard = ""..self.lines[self.cursor.row]
-  show_message("copied")
+-- the marked lines, first and last: from where SHIFT+UP/DOWN started to the cursor's line (no marks:
+-- the cursor's line)
+function VTerm:marked()
+  local m=util.clamp(self.mark or self.cursor.row,1,#self.lines)
+  return math.min(m,self.cursor.row),math.max(m,self.cursor.row)
+end
+
+-- the lines were changed by a key other than typing: CTRL+S applies them, CTRL+Z takes them back
+function VTerm:edited()
+  if #self.lines==0 then
+    self.lines={""}
+  end
+  self:update_text()
+  self.history_dirty=true
+  self:move_cursor(0,0)
+end
+
+-- CTRL+C, CTRL+X: the line, or the marked lines; CTRL+X takes them out as well
+function VTerm:copy(cut)
+  local m1,m2=self:marked()
+  vterm_clipboard={table.unpack(self.lines,m1,m2)}
+  if cut then
+    for _=m1,m2 do
+      table.remove(self.lines,m1)
+    end
+    self.cursor.row=m1
+    self.mark=nil
+    self:edited()
+  end
+  local k=m2-m1+1
+  show_message((cut and "cut" or "copied")..(k>1 and string.format(" %d lines",k) or ""))
 end
 
 function VTerm:copy_all()
@@ -171,39 +238,269 @@ function VTerm:copy_all()
 end
 
 function VTerm:paste_all()
-  if vterm_clipboard_all==nil then
+  if vterm_clipboard_all==nil or #vterm_clipboard_all==0 then
     do return end
   end
-  self.lines = vterm_clipboard_all
-  self.history_dirty=true
+  self.lines={table.unpack(vterm_clipboard_all)}
+  self:edited()
   show_message("pasted all")
 end
+
+-- CTRL+V: what was copied goes in above the cursor's line
 function VTerm:paste()
-  -- paste the line after the current
-  if vterm_clipboard==nil then
+  if type(vterm_clipboard)~="table" or #vterm_clipboard==0 then
     do return end
   end
-  local lines={}
-  for i,v in ipairs(self.lines) do
-    if i==self.cursor.row then
-      table.insert(lines,vterm_clipboard)
-    end
-    table.insert(lines,v)
+  for i,line in ipairs(vterm_clipboard) do
+    table.insert(self.lines,self.cursor.row+i-1,line)
   end
-  self:load_text(table.concat(lines,"\n"))
-  self.history_dirty=true
-  show_message("pasted")
+  self:edited()
+  show_message("pasted"..(#vterm_clipboard>1 and string.format(" %d lines",#vterm_clipboard) or ""))
+end
+
+-- CTRL+D: the line (the marked lines) again, below; the cursor and the marks go to the copy
+function VTerm:duplicate()
+  local m1,m2=self:marked()
+  local k=m2-m1+1
+  for i=m1,m2 do
+    table.insert(self.lines,i+k,self.lines[i])
+  end
+  self.cursor.row=self.cursor.row+k
+  self.mark=self.mark~=nil and self.mark+k or nil
+  self:edited()
+end
+
+-- ALT+UP/DOWN: the line (the marked lines) changes places with the line above, below
+function VTerm:shift_lines(d)
+  local m1,m2=self:marked()
+  if (d<0 and m1<=1) or (d>0 and m2>=#self.lines) then
+    return
+  end
+  if d<0 then
+    table.insert(self.lines,m2,table.remove(self.lines,m1-1))
+  else
+    table.insert(self.lines,m1,table.remove(self.lines,m2+1))
+  end
+  self.cursor.row=self.cursor.row+d
+  self.mark=self.mark~=nil and self.mark+d or nil
+  self:edited()
+end
+
+-- CTRL+UP/DOWN: every octave number that follows a note name (c4, c#4, Cmaj;4, c-1) on the line (the
+-- marked lines) moves by d, each number once
+function VTerm:octave(d)
+  local m1,m2=self:marked()
+  local any=false
+  for i=m1,m2 do
+    local new=self.lines[i]:gsub("([a-g#;])(%-?%d)",function(name,oct)
+      return name..math.floor(tonumber(oct)+d)
+    end)
+    if new~=self.lines[i] then
+      self.lines[i]=new
+      any=true
+    end
+  end
+  if any then
+    self:edited()
+  end
+end
+
+-- CTRL+SHIFT+UP/DOWN: the notes of the line (the marked lines) a semitone up or down; hex (drum,
+-- oilcan): each digit one up or down, and nothing moves when one of them is at the end
+function VTerm:semitone(d,hex,hex_max)
+  local m1,m2=self:marked()
+  local out,edge={},false
+  for i=m1,m2 do
+    local e
+    out[i],e=VTerm.transpose_line(self.lines[i],d,hex,hex_max)
+    edge=edge or e
+  end
+  if edge then
+    show_message(d>0 and "a digit is at the top" or "a digit is at 0")
+    return
+  end
+  local any=false
+  for i=m1,m2 do
+    if out[i]~=self.lines[i] then
+      self.lines[i]=out[i]
+      any=true
+    end
+  end
+  if any then
+    self:edited()
+  end
+end
+
+-- CTRL+B ---------------------------------------------------------------------
+
+function VTerm:open_menu()
+  self.menu=self.menu or 1
+  -- the scale the track has, if it has one
+  local mode=params:get(TP_x.."scale_mode")
+  if mode>1 and scales_.names[mode]~=nil then
+    scale_mode=mode
+    scale_root=params:get(TP_x.."root_note")%12
+  end
+  self:menu_select(0)
+end
+
+function VTerm:menu_select(d)
+  self.menu=util.clamp(self.menu+d,1,#MENU)
+  if self.menu<self.menu_top then
+    self.menu_top=self.menu
+  elseif self.menu>self.menu_top+MENU_VISIBLE-1 then
+    self.menu_top=self.menu-MENU_VISIBLE+1
+  end
+end
+
+-- LEFT/RIGHT on a setting's row (big: SHIFT)
+function VTerm:menu_change(d,big)
+  local r=MENU[self.menu]
+  if r.value=="code" then
+    ramp_code=util.clamp(ramp_code+d,1,#RAMP_CODES)
+  elseif r.value=="from" then
+    ramp_from=util.clamp(ramp_from+d*(big and 10 or 1),-999,999)
+  elseif r.value=="to" then
+    ramp_to=util.clamp(ramp_to+d*(big and 10 or 1),-999,999)
+  elseif r.value=="steps" then
+    euclid_steps=util.clamp(euclid_steps+d*(big and 4 or 1),2,64)
+  elseif r.value=="turn" then
+    euclid_turn=util.clamp(euclid_turn+d*(big and 4 or 1),-63,63)
+  elseif r.value=="root" then
+    scale_root=(scale_root+d)%12
+  elseif r.value=="mode" then
+    scale_mode=util.clamp(scale_mode+d*(big and 4 or 1),2,#scales_.names)
+  end
+end
+
+local function menu_value(r)
+  if r.value=="code" then
+    local c=RAMP_CODES[ramp_code]
+    return c..(RAMP_NAMES[c]~=nil and (" "..RAMP_NAMES[c]) or "")
+  elseif r.value=="from" then
+    return tostring(ramp_from)
+  elseif r.value=="to" then
+    return tostring(ramp_to)
+  elseif r.value=="steps" then
+    return string.format("%d (%dp)",euclid_steps,euclid_steps*6)
+  elseif r.value=="turn" then
+    return tostring(euclid_turn)
+  elseif r.value=="root" then
+    return ROOTS[scale_root+1]
+  elseif r.value=="mode" then
+    return scales_.names[scale_mode] or ""
+  end
+end
+
+-- one of the list's operations, on the cursor's line (the marked lines) or on every line. The text
+-- changes as an edit does: nothing is heard until CTRL+S, and CTRL+Z takes it back.
+function VTerm:rewrite(op,all)
+  local lines=self.lines
+  local m1,m2=self:marked()
+  local many=all or m2>m1
+  if all then
+    m1,m2=1,#lines
+  end
+  local ptn=patterns[self.id]
+  local hex=ptn~=nil and ptn:hex() or false
+  if ptn~=nil and ptn:instrument_type()==TYPE_CLIP then
+    show_message("clip: no notes to rewrite")
+    return
+  elseif hex and (op=="scale" or op=="arp" or op=="mirror" or op=="fold" or op=="scatter" or op=="chords") then
+    show_message(op=="arp" and "no arp for this instrument" or "digits here, not notes")
+    return
+  end
+  local changed,why=0,nil
+  local function take(out,err)
+    if out==nil then
+      why=why or err
+      return
+    end
+    local any=false
+    for i,new in pairs(out) do
+      if lines[i]~=new then
+        lines[i]=new
+        any=true
+      end
+    end
+    changed=changed+(any and 1 or 0)
+  end
+  local ops=patternops_
+  if op=="scale" then
+    take(ops.quantize(lines,m1,m2,scale_mode,scale_root))
+    if changed==0 then
+      why=why or "the notes are in the scale"
+    end
+  else
+    for i=m1,m2 do
+      if ops.plain(lines[i]) then
+        if op=="euclid" then
+          take(ops.euclid(lines,i,euclid_steps,euclid_turn))
+        elseif op=="arp" or op=="mirror" or op=="fold" or op=="scatter" or op=="chords" then
+          take(ops[op](lines,i))
+        else
+          local new,err
+          if op=="invert" then
+            new,err=ops.invert(lines[i])
+          elseif op=="reverse" then
+            new,err=ops.reverse(lines[i])
+          elseif op=="rotl" or op=="rotr" then
+            new,err=ops.rotate(lines[i],op=="rotr" and 1 or -1)
+          elseif op=="shuffle" then
+            new,err=ops.shuffle(lines[i])
+          elseif op=="strip" then
+            new,err=ops.strip(lines[i])
+          elseif op=="ramp" then
+            new,err=ops.ramp(lines[i],RAMP_CODES[ramp_code],ramp_from,ramp_to)
+          end
+          take(new~=nil and {[i]=new} or nil,err)
+        end
+      elseif not many then
+        why="not a line of notes"
+      end
+    end
+  end
+  if changed>0 then
+    self:edited()
+    show_message(many and string.format("%d line%s rewritten: CTRL+S",changed,changed==1 and "" or "s")
+      or "rewritten: CTRL+S applies")
+  else
+    show_message(why or "nothing to change")
+  end
+end
+
+-- a key while the list is open; false: the editor takes it (CTRL+S, CTRL+Z and CTRL+Y work with the
+-- list open, so a rewrite can be heard and taken back without closing it)
+function VTerm:menu_key(k,v)
+  if k=="CTRL+S" or k=="CTRL+Z" or k=="CTRL+Y" or k=="CTRL+SHIFT+Z" then
+    return false
+  end
+  if v==0 then
+    return true
+  end
+  local r=MENU[self.menu]
+  if (k=="ESC" or k=="CTRL+B") and v==1 then
+    self.menu=nil
+  elseif k=="UP" then
+    self:menu_select(-1)
+  elseif k=="DOWN" then
+    self:menu_select(1)
+  elseif k=="PAGEUP" or k=="PAGEDOWN" then
+    if v==1 then
+      self:menu_select(k=="PAGEUP" and -PAGE_ROWS or PAGE_ROWS)
+    end
+  elseif k=="HOME" or k=="END" then
+    self:menu_select(k=="HOME" and -#MENU or #MENU)
+  elseif (k=="LEFT" or k=="RIGHT" or k=="SHIFT+LEFT" or k=="SHIFT+RIGHT") and r.value~=nil then
+    self:menu_change(k:sub(-4)=="LEFT" and -1 or 1,k:sub(1,6)=="SHIFT+")
+  elseif (k=="ENTER" or k=="SHIFT+ENTER") and v==1 then
+    self:rewrite(r.op,k=="SHIFT+ENTER")
+  end
+  return true
 end
 
 function VTerm:remove()
-  local lines={}
-  for i,v in ipairs(self.lines) do
-    if i~=self.cursor.row then
-      table.insert(lines,v)
-    end
-  end
-  self:load_text(table.concat(lines,"\n"))
-  self.history_dirty=true
+  self:copy(true)
 end
 
 function VTerm:blank()
@@ -223,21 +520,6 @@ function VTerm:load_text(text)
     self.history={text}
     self.history_pos=1
   end
-end
-
-function VTerm:change_octave_in_line(str,octave_change)
-  for i=2,#str do
-    local c1=str:sub(i,i)
-    local c0=str:sub(i-1,i-1)
-    local c1neg=str:sub(i-2,i-2)
-    if tonumber(c1)~=nil and 
-      (c0==";" or  (string.byte(c0)>=string.byte("a") and string.byte(c0)<=string.byte("g")) or c0=="#") then
-      str=str:sub(1,i-1)..math.floor(tonumber(c1)+octave_change)..str:sub(i+1)
-    elseif tonumber(c1)~=nil and c0=="-" and (c1neg==";" or  (string.byte(c1neg)>=string.byte("a") and string.byte(c1neg)<=string.byte("g")) or c1neg=="#")  then 
-        str=str:sub(1,i-2)..math.floor(tonumber(c0..c1)+octave_change)..str:sub(i+1)
-    end
-  end
-  return str
 end
 
 -- CTRL+SHIFT+UP/DOWN: the line's notes a semitone up or down (d=+-1). Notes are written with
@@ -411,9 +693,46 @@ function VTerm:move_cursor(row,col)
   end
 end
 
+-- the keys that leave the marks (SHIFT+UP/DOWN) where they are; any other key that is pressed drops them
+local KEEPS_MARK={["SHIFT+UP"]=true,["SHIFT+DOWN"]=true,["ALT+UP"]=true,["ALT+DOWN"]=true,["CTRL+D"]=true,
+  ["CTRL+UP"]=true,["CTRL+DOWN"]=true,["CTRL+C"]=true,["CTRL+S"]=true,["CTRL+B"]=true,["CTRL+X"]=true}
+
 function VTerm:keyboard(k,v)
+  if self.menu~=nil and self:menu_key(k,v) then
+    do return end
+  end
+  if k=="ESC" then
+    if v==1 then
+      self.mark=nil -- (nothing else: the screens are left with their own keys)
+    end
+    do return end
+  end
+  self:keyboard_inner(k,v)
+  if v>0 and not KEEPS_MARK[k] then
+    self.mark=nil
+  end
+end
+
+function VTerm:keyboard_inner(k,v)
   local upper=false
-  if k=="BACKSPACE" then
+  if k=="CTRL+B" then
+    if v==1 then
+      self:open_menu()
+    end
+  elseif k=="SHIFT+UP" or k=="SHIFT+DOWN" then
+    if v>0 then
+      self.mark=self.mark or self.cursor.row
+      self:move_cursor(k=="SHIFT+UP" and -1 or 1,0)
+    end
+  elseif k=="ALT+UP" or k=="ALT+DOWN" then
+    if v>0 then
+      self:shift_lines(k=="ALT+UP" and -1 or 1)
+    end
+  elseif k=="CTRL+D" then
+    if v==1 then
+      self:duplicate()
+    end
+  elseif k=="BACKSPACE" then
     if v>0 then
       self:cursor_delete()
     end
@@ -447,10 +766,10 @@ function VTerm:keyboard(k,v)
       -- TP_x = params:get("track")
       do return end
     end
-  elseif k=="CTRL+UP" then
-    self.lines[self.cursor.row]=self:change_octave_in_line(self.lines[self.cursor.row],v)
-  elseif k=="CTRL+DOWN" then
-    self.lines[self.cursor.row]=self:change_octave_in_line(self.lines[self.cursor.row],-1*v)
+  elseif k=="CTRL+UP" or k=="CTRL+DOWN" then
+    if v>0 then
+      self:octave(k=="CTRL+UP" and 1 or -1)
+    end
   elseif k=="RIGHT" then
     if v>0 then
       self:move_cursor(0,1)
@@ -471,7 +790,7 @@ function VTerm:keyboard(k,v)
     if v==1 then
       self:undo()
     end
-  elseif k=="CTRL+Y" then
+  elseif k=="CTRL+Y" or k=="CTRL+SHIFT+Z" then
     if v==1 then
       self:redo()
     end
@@ -493,7 +812,7 @@ function VTerm:keyboard(k,v)
     end
   elseif k=="CTRL+X" then
     if v==1 then
-      self:remove()
+      self:copy(true)
     end
   elseif k=="CTRL+S" then
     if v==1 then
@@ -574,7 +893,7 @@ function VTerm:keyboard(k,v)
       k=k:sub(7)
       upper=true
     elseif #k>1 then
-      unknown=true
+      unknown=true -- (CTRL+ and ALT+ combinations with no use end here too)
       dprint("vterm: unknown character: "..k)
     end
     if not unknown then
@@ -585,6 +904,15 @@ end
 
 function VTerm:enc(k,d)
   local t=TP_x
+  if self.menu~=nil and k~=1 then
+    -- the list of CTRL+B: E2 picks a row, E3 changes a setting
+    if k==2 then
+      self:menu_select(d>0 and 1 or -1)
+    else
+      self:menu_change(d>0 and 1 or -1,false)
+    end
+    return
+  end
   if k==1 then
     params:delta(t.."db",d)
     debounce_fn["1"]={15,function() return "vol: "..params:string(t.."db") end}
@@ -598,6 +926,13 @@ end
 function VTerm:key(k,z)
   if k==1 then
     self.k1=z==1
+  elseif self.menu~=nil and not self.k1 then
+    -- the list of CTRL+B: K3 does the row to the line, K2 closes it
+    if z==1 and k==3 then
+      self:rewrite(MENU[self.menu].op,false)
+    elseif z==1 and k==2 then
+      self.menu=nil
+    end
   elseif k==2 and z==1 then
     if self.k1 then
       params:set(TP_x.."mute",1-params:get(TP_x.."mute"))
@@ -640,7 +975,7 @@ function VTerm:element_span(line,idx)
       while j<#line and not line:sub(j+1,j+1):match("[%s%(%)]") do
         j=j+1
       end
-      if boundary or (after_space and c:match("[a-gA-G0-9%.%-]")) then
+      if boundary or (after_space and c:match("[a-gA-G0-9%.%-\"]")) then
         n=n+1
         if n==idx then
           return i,j
@@ -692,8 +1027,18 @@ function VTerm:redraw()
   local y_offset=6
   local last_row=self:summary_shown() and self.view.row+5 or math.huge
   local playing=self:playing_elements()
+  local mk1,mk2=nil,nil
+  if self.mark~=nil then
+    mk1,mk2=self:marked()
+  end
   for i,line in ipairs(self.lines) do
     if i>=self.view.row and i<=last_row then
+      if mk1~=nil and i>=mk1 and i<=mk2 then
+        -- a marked line (SHIFT+UP/DOWN)
+        screen.level(look.row_bg)
+        screen.rect(x_offset,8*(i-self.view.row+1)+y_offset-6,128-x_offset,8)
+        screen.fill()
+      end
       screen.level(look.content)
       screen.move(1+x_offset,8*(i-self.view.row+1)+y_offset)
       -- if i==4 then
@@ -733,12 +1078,21 @@ function VTerm:redraw()
   screen.fill()
   screen.level(params:get(TP_x.."mute")==1 and look.bar_text_muted or look.bar_text)
   screen.move(8,6)
-  screen.text(self:header())
+  if self.menu~=nil then
+    screen.text(mk1~=nil and mk2>mk1 and string.format("REWRITE lines %d-%d",mk1,mk2) or "REWRITE line "..self.cursor.row)
+  else
+    screen.text(self:header())
+  end
 
   if self:summary_shown() then
     screen.level(look.label)
     screen.move(1+x_offset,62)
     screen.text(patterns[self.id]:follow_summary())
+  end
+
+  if self.menu~=nil then
+    self:draw_menu()
+    return
   end
 
   for i=1,3 do
@@ -750,6 +1104,39 @@ function VTerm:redraw()
     end
   end
 
+end
+
+-- the list of CTRL+B, over the right of the screen: the start of the line it works on stays in view
+function VTerm:draw_menu()
+  screen.level(0)
+  screen.rect(MENU_X,8,128-MENU_X,56)
+  screen.fill()
+  screen.level(look.label)
+  screen.rect(MENU_X,8,1,56)
+  screen.fill()
+  for i=self.menu_top,math.min(#MENU,self.menu_top+MENU_VISIBLE-1) do
+    local r=MENU[i]
+    local y=8*(i-self.menu_top+1)+7
+    local selected=i==self.menu
+    if selected then
+      screen.level(look.row_bg)
+      screen.rect(MENU_X+2,y-6,126-MENU_X,8)
+      screen.fill()
+    end
+    screen.level(selected and look.selected or (r.value~=nil and look.label or look.text))
+    screen.move(MENU_X+4,y)
+    screen.text(r.label)
+    local value=menu_value(r)
+    if value~=nil then
+      -- as much of the value as there is room for after the label (the long scale names)
+      local room=127-(MENU_X+4)-screen.text_extents(r.label)-4
+      while #value>1 and screen.text_extents(value)>room do
+        value=value:sub(1,-2)
+      end
+      screen.move(127,y)
+      screen.text_right(value)
+    end
+  end
 end
 
 return VTerm

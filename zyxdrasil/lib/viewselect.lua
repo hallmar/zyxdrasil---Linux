@@ -56,7 +56,93 @@ function ViewSelect:init()
   self.k3_hold_min=5
   self.debounce_regen=0
   self.path_to_pngs=_path.data.."zyxdrasil/pngs/"
+  self.marks={} -- the files marked for a chain (M), in the order marked
   self:regen(_path.audio)
+end
+
+function ViewSelect.chain_folder()
+  return _path.audio.."zyxdrasil/chains/"
+end
+
+-- which mark a file has (1: the chain's first), nil without one
+function ViewSelect:mark_of(path)
+  for i,p in ipairs(self.marks) do
+    if p==path then
+      return i
+    end
+  end
+  return nil
+end
+
+-- M: mark the selected file for a chain, or take its mark away
+function ViewSelect:toggle_mark()
+  local e=self:entry()
+  if e==nil or string.sub(e[1],-1)=="/" then
+    return
+  end
+  local i=self:mark_of(e[1])
+  if i~=nil then
+    table.remove(self.marks,i)
+  else
+    table.insert(self.marks,e[1])
+  end
+  show_message(#self.marks==0 and "no files marked" or (#self.marks.." marked"))
+end
+
+-- CTRL+A: mark every file in the folder shown that has no mark yet, in the list's order
+function ViewSelect:mark_all()
+  for _,e in ipairs(self.ls or {}) do
+    if string.sub(e[1],-1)~="/" and self:mark_of(e[1])==nil then
+      table.insert(self.marks,e[1])
+    end
+  end
+  show_message(#self.marks.." marked")
+end
+
+-- the marked files one after the other as one file in the audio folder's zyxdrasil/chains, at 48 kHz
+-- (the norns' own rate), in stereo when one of them is. done(path, starts): the file and where each
+-- part starts in it, in seconds; not called when it could not be made (a message says why).
+function ViewSelect:make_chain(done)
+  local q=sample_.quote
+  local paths={}
+  for i,p in ipairs(self.marks) do
+    paths[i]=p
+  end
+  local starts,seconds,channels={},0,1
+  for i,p in ipairs(paths) do
+    local ch,samples,rate=audio.file_info(p)
+    if samples==nil or rate==nil or samples<10 or rate<=0 then
+      show_message((p:match("([^/]+)$") or p)..": can't read")
+      return
+    end
+    starts[i]=seconds
+    seconds=seconds+samples/rate
+    if ch>1 then
+      channels=2
+    end
+  end
+  if seconds>60*30 then
+    show_message("longer than 30 minutes")
+    return
+  end
+  local inputs={}
+  for i,p in ipairs(paths) do
+    -- each part through a sox of its own, which brings it to the chain's rate and channels
+    inputs[i]=q(string.format("|sox %s -r 48000 -c %d -p",q(p),channels))
+  end
+  local first=(paths[1]:match("([^/]+)$") or "chain"):gsub("%.[^%.]*$","")
+  local out=ViewSelect.chain_folder()..string.format("%s+%d-%s.wav",first,#paths-1,os.date("%H%M%S"))
+  os.execute("mkdir -p "..q(ViewSelect.chain_folder()))
+  show_message("writing a chain of "..#paths,4)
+  sample_.sox(table.concat(inputs," ").." -b 24",out,"",function(ok)
+    if not ok then
+      show_message("could not write the chain")
+      return
+    end
+    self.marks={}
+    self.cache[self.normalize_path(ViewSelect.chain_folder())]=nil -- its list is one file longer now
+    done(out,starts)
+  end)
 end
 
 -- the picker never leaves the dust folder: its top
@@ -233,6 +319,15 @@ function ViewSelect:keyboard(code,value)
     end
   elseif code=="BACKSPACE" and value==1 then
     self:key(2,1)
+  elseif code=="M" and value==1 then
+    self:toggle_mark()
+  elseif code=="CTRL+A" and value==1 then
+    self:mark_all()
+  elseif code=="ESC" and value==1 then
+    if #self.marks>0 then
+      self.marks={}
+      show_message("no files marked")
+    end
   end
 end
 
@@ -373,12 +468,21 @@ function ViewSelect:redraw()
   if self.k3_held>0 then
     self.k3_held=self.k3_held+1
     if self.k3_held==self.k3_hold_min then
-      show_message("loading",2)
+      show_message(#self.marks>=2 and ("chain of "..#self.marks) or "loading",2)
     elseif self.k3_held>self.k3_hold_min then
       show_progress((self.k3_held-self.k3_hold_min)/(self.k3_hold_time-self.k3_hold_min)*100)
     end
     local e=self:entry()
-    if self.k3_held==self.k3_hold_time then
+    if self.k3_held==self.k3_hold_time and #self.marks>=2 then
+      -- two or more files marked: they become one file, a chain, and that is loaded
+      self.k3_held=0
+      self.doing_load=true
+      self:make_chain(function(path,starts)
+        if self.on_load~=nil then
+          self.on_load(path,starts)
+        end
+      end)
+    elseif self.k3_held==self.k3_hold_time then
       if e~=nil and not is_folder(e) then
         dprint(e[1])
         self.k3_held=0
@@ -423,6 +527,17 @@ function ViewSelect:redraw()
     screen.move(1+7,j*7+7)
     if self.ls[i]~=nil and self.ls[i][2]~=nil then
       screen.text(self.ls[i][2])
+      -- a file marked for a chain: its place in the chain, on the right
+      local mark=self:mark_of(self.ls[i][1])
+      if mark~=nil then
+        local w=screen.text_extents(tostring(mark))
+        screen.level(0)
+        screen.rect(125-w,j*7+1,w+3,7)
+        screen.fill()
+        screen.level(15)
+        screen.move(127,j*7+7)
+        screen.text_right(tostring(mark))
+      end
     end
   end
   if #self.ls==0 then

@@ -37,7 +37,164 @@ function Sample:init()
   self.debounce_fn={}
   self.blink=0
 
-  self.tosave={"ci","cursors","view","kick","norm_db"}
+  self.tosave={"ci","cursors","view","kick","norm_db","stereo_file"}
+end
+
+-- undo (CTRL+Z, CTRL+Y or CTRL+SHIFT+Z on the Sample screen): the cursors, the kick under each and
+-- the normalize gain, as they were before a key, an encoder, a row of CTRL+B's list or a detection
+-- changed them. A held key, or a run of one key within a second, is one step. Picking another
+-- cursor, the zoom, and mono (which makes another file) are no steps. Not kept with the project.
+local UNDO_MAX=32
+local UNDO_RUN=1.0
+
+function Sample:undo_state()
+  local c,k={},{}
+  for i,x in ipairs(self.cursors or {}) do
+    c[i]=x
+  end
+  for i,x in ipairs(self.kick or {}) do
+    k[i]=x
+  end
+  return {cursors=c,kick=k,norm_db=self.norm_db}
+end
+
+local function state_text(st)
+  return table.concat(st.cursors,",").."|"..table.concat(st.kick,",").."|"..tostring(st.norm_db)
+end
+
+-- before: the state before something that may have changed it; key: what did it, for the run
+function Sample:undo_note(before,key)
+  if self.cursors==nil or state_text(before)==state_text(self:undo_state()) then
+    return
+  end
+  self.undo_past=self.undo_past or {}
+  local t=util.time()
+  if not (key~=nil and self.undo_key==key and t-(self.undo_time or 0)<UNDO_RUN) then
+    table.insert(self.undo_past,before)
+    if #self.undo_past>UNDO_MAX then
+      table.remove(self.undo_past,1)
+    end
+  end
+  self.undo_future={}
+  self.undo_key,self.undo_time=key,t
+end
+
+-- d -1: undo, 1: redo
+function Sample:undo_step(d)
+  local from=(d<0 and self.undo_past or self.undo_future) or {}
+  if #from==0 or self.cursors==nil then
+    show_message(d<0 and "nothing to undo" or "nothing to redo")
+    return false
+  end
+  local st=table.remove(from)
+  local to=d<0 and "undo_future" or "undo_past"
+  self[to]=self[to] or {}
+  table.insert(self[to],self:undo_state())
+  self:edited() -- a detection still on its way must not replace it
+  self.cursors,self.kick,self.norm_db=st.cursors,st.kick,st.norm_db
+  self.ci=util.clamp(self.ci or 1,1,math.max(#self.cursors,1))
+  self:update_durations()
+  if self.is_clip then
+    self:clip_moved()
+  end
+  self.undo_key=nil
+  show_message(string.format("%s: %d to undo, %d to redo",d<0 and "undo" or "redo",#(self.undo_past or {}),#(self.undo_future or {})))
+  return true
+end
+
+-- a path or any other text as one word for the shell
+function Sample.quote(s)
+  return "'"..tostring(s):gsub("'","'\\''").."'"
+end
+
+-- run sox in the background, so the song keeps its time: "sox <inputs> <out> <effects>". It writes to
+-- a file beside out and moves it there when it is whole. done(true) when out is there, done(false)
+-- when sox failed or two minutes went by.
+function Sample.sox(inputs,out,effects,done)
+  local q=Sample.quote
+  local part=out:gsub("%.wav$","")..".part.wav"
+  local fail=out..".fail"
+  os.remove(fail)
+  os.execute(string.format("(sox %s %s %s && mv %s %s || touch %s) >/dev/null 2>&1 &",inputs,q(part),effects or "",q(part),q(out),q(fail)))
+  clock.run(function()
+    for _=1,1200 do
+      clock.sleep(0.1)
+      if util.file_exists(fail) then
+        os.remove(fail)
+        os.remove(part)
+        done(false)
+        return
+      end
+      if util.file_exists(out) then
+        done(true)
+        return
+      end
+    end
+    done(false)
+  end)
+end
+
+function Sample.mono_folder()
+  return _path.audio.."zyxdrasil/mono/"
+end
+
+-- where this file's mono copy is: its name and a number made of its whole path, so two files of one
+-- name in different folders do not share a copy
+function Sample:mono_path()
+  local sum=0
+  for i=1,#self.path do
+    sum=(sum*31+self.path:byte(i))%0x1000000
+  end
+  local name=self.filename:gsub("%.[^%.]*$","")
+  return Sample.mono_folder()..name.."-"..string.format("%06x",sum)..".wav"
+end
+
+-- "mono" in the list of CTRL+B: a stereo sample becomes mono (a mono voice takes about half the CPU of a stereo one). The
+-- copy is the left and right sides' average, in the audio folder's zyxdrasil/mono; the file itself is
+-- not changed. The cursors and the rest stay. Done on the copy: back to the stereo file.
+function Sample:toggle_mono()
+  if not self.loaded or self.inst==nil or self.converting then
+    return
+  end
+  local inst=self.inst
+  local swap=function(path,stereo,text)
+    local renorm=self.norm_db~=nil
+    self.stereo_file=stereo
+    local state=self:dumps()
+    instrument_.load_sample(inst,path,state)
+    if renorm then
+      -- the average has another peak than the two sides: measured again
+      self.norm_db=nil
+      engine.sample_peak(self.id or 0,path)
+    end
+    show_message(text)
+  end
+  if (self.ch or 1)<2 then
+    if self.stereo_file==nil then
+      show_message("already mono")
+    elseif not util.file_exists(self.stereo_file) then
+      show_message("stereo file not found")
+    else
+      swap(self.stereo_file,nil,"stereo")
+    end
+    return
+  end
+  local from,out=self.path,self:mono_path()
+  if util.file_exists(out) then
+    swap(out,from,"mono")
+    return
+  end
+  os.execute("mkdir -p "..Sample.quote(Sample.mono_folder()))
+  self.converting=true
+  show_message("making mono")
+  Sample.sox(Sample.quote(from),out,"remix -",function(ok)
+    self.converting=false
+    if not ok then
+      show_message("could not make mono")
+    elseif self.path==from then -- still the sample it was asked for
+      swap(out,from,"mono")
+    end
+  end)
 end
 
 -- kind: "drum", "melodic" or "clip" (Schema.sample_kind). ask: a sample loaded by hand (file picker,
@@ -50,6 +207,9 @@ function Sample:load_sample(path,kind,slices,ask,restoring)
   local is_melodic=kind=="melodic"
   self.path=path
   self.norm_db=nil -- a new file starts at its own level (a saved one comes back with Sample:loads)
+  self.stereo_file=nil -- a mono copy's stereo file (Sample:toggle_mono), also back with Sample:loads
+  self.menu=nil -- the list of CTRL+B closes
+  self.undo_past,self.undo_future,self.undo_key={},{},nil -- the steps were of the file before
   -- load sample
   dprint("sample: init "..self.path)
   self.pathname,self.filename,self.ext=string.match(self.path,"(.-)([^\\/]-%.?([^%.\\/]*))$")
@@ -414,12 +574,14 @@ function Sample:got_onsets(data_s,request)
     print("no onsets found")
     return
   end
+  local before=self:undo_state()
   self:set_cursors(data.result)
+  self:undo_note(before)
   show_message(string.format("[%d] %d cursors",self.id,#self.cursors),2)
 end
 
 -- the values to play with: the track's live values (d.v) when a track plays it, otherwise the
--- normalize (CTRL+N): a gain that brings the sample's peak to 0 dB. The engine measures the peak
+-- normalize (the list of CTRL+B): a gain that brings the sample's peak to 0 dB. The engine measures the peak
 -- (Sample:got_peak); the file isn't changed. Pressed again: back to the sample's own level.
 function Sample:normalize()
   if not self.loaded then
@@ -439,7 +601,9 @@ function Sample:got_peak(peak)
     show_message("silent: not normalized")
     return
   end
+  local before=self:undo_state()
   self.norm_db=util.clamp(-20*math.log(peak,10),-24,60)
+  self:undo_note(before)
   show_message(string.format("normalized %+.1f dB",self.norm_db))
 end
 
@@ -463,7 +627,7 @@ function Sample:play(d)
   end
   d.on=d.on or false
   d.id=d.id or "audition"
-  d.db=(d.db or 0)+(self.norm_db or 0) -- normalize (CTRL+N)
+  d.db=(d.db or 0)+(self.norm_db or 0) -- normalize
   d.main_db=d.main_db or V("volume")
   d.pan=d.pan or V("pan")
   d.pitch=d.pitch or 0
@@ -524,18 +688,26 @@ function Sample:play(d)
         d.compressible,
         d.compressing,
         d.reverb,
-      d.watch,d.attack,d.release,d.monophonic_release,d.drive,d.flanger,d.delay,d.vol,d.locked)
+      d.watch,d.attack,d.release,d.monophonic_release,d.drive,d.flanger,d.delay,d.vol,d.locked,
+      -- mode (wavetable, granular) and its rows: position, cycle length in frames, grain size in
+      -- seconds, grains a second, spray, pitch spread in semitones
+      V("mel_mode"),V("mel_position"),256<<(util.clamp(math.floor(V("mel_cycle")),1,4)-1),
+      V("grain_size")/1000,V("grain_density"),V("grain_spray"),V("grain_pitch"))
     end
   else
     if d.on and self.cursors~=nil and #self.cursors>0 then
       d.ci=(d.ci-1)%#self.cursors+1
+      -- a rate below 0 (u-100) plays the slice backwards: from its end, which is the next slice's
+      -- start, or for the last slice its own end (before: the sample's first slice). Its length
+      -- and its kick stay the slice's own (before: the next slice's)
+      local pos=self.cursors[d.ci]
       if d.rate<0 then
-        d.ci=d.ci+1
-        if d.ci>#self.cursors then
-          d.ci=1
+        if d.ci<#self.cursors then
+          pos=self.cursors[d.ci+1]
+        else
+          pos=math.max(pos+(self.cursor_durations[d.ci] or 0)-0.001,0)
         end
       end
-      local pos=self.cursors[d.ci]
       d.duration_slice=d.duration or self.cursor_durations[d.ci]
       d.duration_total=d.duration_slice
       if play_through==2 and d.duration_slice>self.cursor_durations[d.ci] then
@@ -776,7 +948,7 @@ function Sample:delete_cursor()
   self:sel_cursor(self.ci)
 end
 
--- CTRL+G: replace the cursors with n equal slices (the instrument's "slices", 2-16)
+-- "grid of slices" in the list of CTRL+B: replace the cursors with n equal slices (the instrument's "slices", 2-16)
 function Sample:grid()
   if self:fixed() or self.duration==nil then
     return
@@ -817,7 +989,99 @@ function Sample:adjust_kick(i,d)
   self.kick_change=16
 end
 
+-- CTRL+B: the list of what can be done to the sample. value: what a row shows on the right;
+-- op: what ENTER does (the list then closes)
+function Sample:menu_rows()
+  local rows={
+    {label="normalize",op=function() self:normalize() end,
+      value=function() return self.norm_db~=nil and string.format("%+.1f dB",self.norm_db) or "off" end},
+    {label="mono",op=function() self:toggle_mono() end,
+      value=function()
+        if (self.ch or 1)>1 then
+          return "off"
+        end
+        return self.stereo_file~=nil and "on" or "mono file"
+      end},
+  }
+  if not self:fixed() then
+    table.insert(rows,{label="detect onsets",op=function() self:get_onsets() end})
+    table.insert(rows,{label="grid of slices",op=function() self:grid() end})
+    table.insert(rows,{label="save cursors",op=function() self:save_cursors() end})
+  end
+  return rows
+end
+
+function Sample:menu_select(d)
+  self.menu=util.clamp(self.menu+d,1,#self:menu_rows())
+end
+
+function Sample:menu_do()
+  local r=self:menu_rows()[self.menu]
+  self.menu=nil
+  if r~=nil then
+    r.op()
+  end
+end
+
+-- the list, over the right of the screen
+function Sample:draw_menu()
+  local left=52
+  local rows=self:menu_rows()
+  screen.level(0)
+  screen.rect(left,8,128-left,56)
+  screen.fill()
+  screen.level(look.label)
+  screen.rect(left,8,1,56)
+  screen.fill()
+  for i,r in ipairs(rows) do
+    local y=8*i+7
+    local selected=i==self.menu
+    if selected then
+      screen.level(look.row_bg)
+      screen.rect(left+2,y-6,126-left,8)
+      screen.fill()
+    end
+    screen.level(selected and look.selected or look.text)
+    screen.move(left+4,y)
+    screen.text(r.label)
+    if r.value~=nil then
+      screen.level(selected and look.selected or look.label)
+      screen.move(127,y)
+      screen.text_right(look.value(left+4,r.label,r.value()))
+    end
+  end
+end
+
 function Sample:keyboard(k,v)
+  if k=="CTRL+Z" or k=="CTRL+Y" or k=="CTRL+SHIFT+Z" then
+    if v>0 and self.menu==nil and self.choosing==nil then
+      self:undo_step(k=="CTRL+Z" and -1 or 1)
+    end
+    return
+  end
+  local before=self.cursors~=nil and self:undo_state() or nil
+  self:keyboard_inner(k,v)
+  if before~=nil then
+    self:undo_note(before,k)
+  end
+end
+
+function Sample:keyboard_inner(k,v)
+  if self.menu~=nil then
+    if v==0 then
+      return
+    end
+    if (k=="ESC" or k=="CTRL+B") and v==1 then
+      self.menu=nil
+    elseif k=="UP" then
+      self:menu_select(-1)
+    elseif k=="DOWN" then
+      self:menu_select(1)
+    elseif k=="ENTER" and v==1 then
+      self:menu_do()
+    end
+    return
+  end
   if self.choosing~=nil then
     -- the auto / manual question after loading
     if v==1 then
@@ -849,14 +1113,8 @@ function Sample:keyboard(k,v)
     self:do_move(-10) -- big steps: ten pixels
   elseif k=="SHIFT+RIGHT" and v>0 then
     self:do_move(10)
-  elseif k=="CTRL+D" and v==1 then
-    self:get_onsets()
-  elseif k=="CTRL+G" and v==1 then
-    self:grid()
-  elseif k=="CTRL+N" and v==1 then
-    self:normalize()
-  elseif k=="CTRL+S" and v==1 then
-    self:save_cursors()
+  elseif k=="CTRL+B" and v==1 then
+    self.menu=1
   elseif k=="LEFT" and v>0 then
     self:do_move(-1)
   elseif k=="RIGHT" and v>0 then
@@ -881,6 +1139,21 @@ function Sample:keyboard(k,v)
 end
 
 function Sample:enc(k,d)
+  local before=self.cursors~=nil and self:undo_state() or nil
+  self:enc_inner(k,d)
+  if before~=nil then
+    self:undo_note(before,"E"..k)
+  end
+end
+
+function Sample:enc_inner(k,d)
+  if self.menu~=nil then
+    -- the list of CTRL+B: E2 picks a row
+    if k==2 and d~=0 then
+      self:menu_select(d>0 and 1 or -1)
+    end
+    return
+  end
   if self.choosing~=nil then
     if (k==2 or k==3) and d~=0 then
       self.choosing=self.choosing=="auto" and "manual" or "auto"
@@ -897,6 +1170,23 @@ function Sample:enc(k,d)
 end
 
 function Sample:key(k,z)
+  local before=self.cursors~=nil and self:undo_state() or nil
+  self:key_inner(k,z)
+  if before~=nil then
+    self:undo_note(before)
+  end
+end
+
+function Sample:key_inner(k,z)
+  if self.menu~=nil then
+    -- the list of CTRL+B: K3 does the row, K2 closes it
+    if z==1 and k==3 then
+      self:menu_do()
+    elseif z==1 and k==2 then
+      self.menu=nil
+    end
+    return
+  end
   if self.choosing~=nil then
     if k==3 and z==1 then
       self:choose(self.choosing)
@@ -984,7 +1274,7 @@ function Sample:get_render()
   return rendered
 end
 
--- CTRL+S: keep these cursors as the ones "auto" finds for this file from now on
+-- "save cursors" in the list of CTRL+B: keep these cursors as the ones "auto" finds for this file from now on
 function Sample:save_cursors()
   if self:fixed() then
     return
@@ -997,6 +1287,32 @@ function Sample:save_cursors()
     file:close()
     show_message("cursors saved!")
   end
+end
+
+-- a wavetable's cycle length in seconds, and how many whole cycles the file holds
+function Sample:cycles()
+  local idx=self.inst~=nil and instrument_.value(self.inst,"mel_cycle") or 4
+  local len=(256<<(util.clamp(math.floor(idx or 4),1,4)-1))/self.sample_rate
+  return len,math.max(1,math.floor(self.duration/len))
+end
+
+-- melodic in wavetable (2) or granular (3) mode: the mode and where its position is in the file, in
+-- seconds (the middle of the wavetable's cycle; in grains between the start and end markers). nil in
+-- sample mode and for the other kinds.
+function Sample:melodic_position()
+  if not self.is_melodic or self.inst==nil then
+    return nil
+  end
+  local mode=math.floor(instrument_.value(self.inst,"mel_mode") or 1)
+  local at=util.clamp(instrument_.value(self.inst,"mel_position") or 0,0,1)
+  if mode==2 then
+    local len,cycles=self:cycles()
+    return mode,(at*(cycles-1)+0.5)*len
+  elseif mode==3 then
+    local s,e=self.cursors[1] or 0,self.cursors[4] or self.duration
+    return mode,s+at*(e-s)
+  end
+  return nil
 end
 
 function Sample:redraw()
@@ -1033,6 +1349,31 @@ function Sample:redraw()
   end
   -- melodic and clip: each marker's letter at the foot of its line, on black so the waveform doesn't
   -- hide it (left of the line near the right edge). The selected one last, on top.
+  -- melodic as a wavetable or in grains: a dotted line where the position is, and a wavetable's cycles
+  -- as marks along the top once they are wide enough
+  local mode,at_pos=self:melodic_position()
+  if mode~=nil then
+    local to_x=function(t) return util.linlin(self.view[1],self.view[2],1,self.width,t)+x end
+    if mode==2 then
+      local len,cycles=self:cycles()
+      if len*self.width/(self.view[2]-self.view[1])>=4 then
+        screen.level(look.text)
+        for k=math.max(0,math.ceil(self.view[1]/len)),math.min(cycles,math.floor(self.view[2]/len)) do
+          screen.rect(math.floor(to_x(k*len)),64-self.height,1,2)
+          screen.fill()
+        end
+      end
+    end
+    if at_pos>=self.view[1] and at_pos<=self.view[2] then
+      screen.level(15)
+      local px=math.floor(to_x(at_pos))
+      for py=64-self.height,63,2 do
+        screen.pixel(px,py)
+      end
+      screen.fill()
+    end
+  end
+
   if self:fixed() then
     local letters=self.is_clip and CLIP_LETTERS or MARKER_LETTERS
     local order={}
@@ -1138,6 +1479,8 @@ function Sample:redraw()
       screen.move(cx,43)
       screen.text_center(a)
     end
+  elseif self.menu~=nil then
+    self:draw_menu()
   end
 end
 

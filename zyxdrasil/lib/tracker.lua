@@ -15,7 +15,7 @@ function Tracker:init()
   self.midi=midiimport_:new()
 end
 
--- the help page (hold CTRL+H): the shortcodes of this pattern's instrument
+-- the help page (CTRL+H): the shortcodes of this pattern's instrument
 function Tracker:help_rows()
   return help_.pattern_rows(self:instrument()),"HELP pattern"
 end
@@ -60,6 +60,9 @@ function Tracker:keyboard(k,v)
     if v==1 then
       if self.mode=="sample" then
         self.mode="vterm"
+        if self.sample_from~=nil then
+          goto_screen(self.sample_from) -- it was opened from the Project screen (TAB on a slot)
+        end
       elseif self:sample()~=nil then
         self.mode="sample"
       else

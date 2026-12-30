@@ -249,7 +249,7 @@ function Instlib:redraw(inst)
     end
     screen.level(selected and look.selected or look.text)
     screen.move(2,y)
-    screen.text(e.name)
+    screen.text(look.left(2,e.name,schema.type_name(e.type)))
     screen.move(127,y)
     screen.level(selected and look.selected or look.label)
     screen.text_right(schema.type_name(e.type))

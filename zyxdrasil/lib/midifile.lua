@@ -155,6 +155,93 @@ function MidiFile.parse(data)
   return res
 end
 
+-- writing ---------------------------------------------------------------------
+
+local function be(n,bytes)
+  local out={}
+  for i=bytes,1,-1 do
+    out[i]=string.char(n%256)
+    n=math.floor(n/256)
+  end
+  return table.concat(out)
+end
+
+-- a variable-length quantity, as MIDI files write times
+local function vlq(n)
+  local out=string.char(n%128)
+  n=math.floor(n/128)
+  while n>0 do
+    out=string.char(128+n%128)..out
+    n=math.floor(n/128)
+  end
+  return out
+end
+
+-- at one time: notes end, then programs and controllers, then notes start
+local ORDER={note_off=1,cc=2,pc=3,bend=3,pressure=3,note_on=4}
+
+-- a song as the bytes of a format 0 MIDI file. song: ppq (ticks a quarter note), tempo (bpm),
+-- length (ticks: where the track ends), events {t (ticks), kind, a, b, ch (1-16)}. kind: "note_on"
+-- (a note, b velocity), "note_off" (a note), "cc" (a number, b value), "pc" (a program, from 0),
+-- "bend" (a 0-16383, 8192 none), "pressure" (a 0-127)
+function MidiFile.encode(song)
+  local evs={}
+  for i,e in ipairs(song.events or {}) do
+    evs[i]={t=math.max(0,math.floor(e.t+0.5)),kind=e.kind,a=e.a,b=e.b,ch=e.ch,i=i}
+  end
+  table.sort(evs,function(x,y)
+    if x.t~=y.t then
+      return x.t<y.t
+    end
+    if ORDER[x.kind]~=ORDER[y.kind] then
+      return ORDER[x.kind]<ORDER[y.kind]
+    end
+    return x.i<y.i
+  end)
+  local function b7(x)
+    return string.char(math.max(0,math.min(127,math.floor((x or 0)+0.5))))
+  end
+  local out={vlq(0),"\255\81\3",be(math.floor(60000000/math.max(song.tempo or 120,1)+0.5),3)}
+  local now=0
+  for _,e in ipairs(evs) do
+    local ch=math.max(1,math.min(16,math.floor(e.ch or 1)))-1
+    local body
+    if e.kind=="note_on" then
+      body=string.char(0x90+ch)..b7(e.a)..b7(math.max(1,e.b or 100))
+    elseif e.kind=="note_off" then
+      body=string.char(0x80+ch)..b7(e.a)..b7(0)
+    elseif e.kind=="cc" then
+      body=string.char(0xB0+ch)..b7(e.a)..b7(e.b)
+    elseif e.kind=="pc" then
+      body=string.char(0xC0+ch)..b7(e.a)
+    elseif e.kind=="pressure" then
+      body=string.char(0xD0+ch)..b7(e.a)
+    elseif e.kind=="bend" then
+      local x=math.max(0,math.min(16383,math.floor((e.a or 8192)+0.5)))
+      body=string.char(0xE0+ch)..string.char(x%128)..string.char(math.floor(x/128))
+    end
+    if body~=nil then
+      table.insert(out,vlq(e.t-now)..body)
+      now=e.t
+    end
+  end
+  local last=math.max(now,math.floor((song.length or now)+0.5))
+  table.insert(out,vlq(last-now).."\255\47\0")
+  local track=table.concat(out)
+  return "MThd"..be(6,4)..be(0,2)..be(1,2)..be(song.ppq or 96,2).."MTrk"..be(#track,4)..track
+end
+
+-- true, or false and why not
+function MidiFile.write(path,song)
+  local f=io.open(path,"wb")
+  if f==nil then
+    return false,"can't write the file"
+  end
+  f:write(MidiFile.encode(song))
+  f:close()
+  return true
+end
+
 -- the song from a file, or nil and why not
 function MidiFile.read(path)
   local f=io.open(path,"rb")

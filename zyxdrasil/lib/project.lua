@@ -26,7 +26,7 @@ function Project.clone_slot(t,row)
     return
   end
   local c=ptn:clone(n)
-  track_patterns[t][row]=n
+  Project.note_clone(t,row,n) -- the slot takes the copy, as a step for CTRL+Z
   last_pattern_no=n
   c:parse_tli()
   if c.tli~=nil or c:is_empty() then
@@ -149,7 +149,10 @@ end
 -- paste from track 1. CTRL+Z undoes a cut, a paste or a BACKSPACE, the last first.
 local clipboard=nil -- {w=tracks,h=rows,cells[dx][dy]=pattern number,names[dy]=row name (whole rows)}
 local edits={} -- the undo list: {what=,cells={{t,row,old,new}},names={{row,old,new}},created={numbers}}
+-- (rows moved: {what=,map=,fill=,follow=}, see permute)
+local redos={} -- what CTRL+Z took back, for CTRL+Y; any new edit empties it
 local EDITS_MAX=32
+local ROWS=255
 
 local function area_name(t1,t2,r1,r2)
   local tr=t1==t2 and ("T"..t1) or ("T"..t1.."-"..t2)
@@ -188,11 +191,268 @@ local function apply(what,cells,names,created)
   end
   if #e.cells>0 or #e.names>0 or #e.created>0 then
     table.insert(edits,e)
+    redos={}
     if #edits>EDITS_MAX then
       table.remove(edits,1)
     end
   end
   return e
+end
+
+-- CTRL+SHIFT+C (Project.clone_slot): the copy n takes the slot
+function Project.note_clone(t,row,n)
+  apply("clone",{{t,row,n}},nil,{n})
+end
+
+-- whole rows moved -------------------------------------------------------------
+-- INSERT, CTRL+DELETE, ALT+UP/DOWN and CTRL+D work on whole rows, all 8 tracks (from Zyxi's
+-- lua/edits.lua). The row's name goes along, and so does what points at a row: a slot that plays or
+-- waits keeps doing so in its new place, a mark stays on its slot, and a follow action's "jump to row"
+-- follows the row it meant.
+
+local function row_content(r)
+  local c={cells={},name=row_names[r]}
+  for t=1,8 do
+    c.cells[t]=track_patterns[t][r] or 0
+  end
+  return c
+end
+
+-- every row r goes to map[r] (nil: it goes away); a row nothing comes to takes fill[r], or is empty.
+-- follow: the cursor and the box go along too. It gives back the map and the fill that take it all back.
+local function permute(self,map,fill,follow)
+  local rows,inv,lost={},{},{}
+  for r=1,ROWS do
+    local c=row_content(r)
+    if map[r]~=nil then
+      rows[map[r]]=c
+      inv[map[r]]=r
+    else
+      lost[r]=c
+    end
+  end
+  -- a row that goes away: a track that plays it or waits for it lets go of it first
+  for r,_ in pairs(lost) do
+    for t=1,8 do
+      if tracks[t]~=nil then
+        tracks[t]:slot_cleared(r)
+      end
+      if queue_marks[t]==r then
+        queue_marks[t]=nil
+      end
+    end
+  end
+  for r=1,ROWS do
+    local c=rows[r] or (fill~=nil and fill[r]) or {cells={}}
+    for t=1,8 do
+      track_patterns[t][r]=c.cells[t] or 0
+    end
+    row_names[r]=c.name
+  end
+  local function to(r)
+    if r==nil then
+      return nil
+    end
+    return map[r] or r
+  end
+  for t=1,8 do
+    local tr=tracks[t]
+    if queue_marks[t]~=nil then
+      queue_marks[t]=to(queue_marks[t])
+    end
+    if tr~=nil then
+      for _,k in ipairs({"CurrentPtn","PtnStart","queuedRow","pc_row","tempo_row","clip_row","round_row"}) do
+        if tr[k]~=nil and tr[k]>=1 then -- (queuedRow 0 is a queued stop)
+          if lost[tr[k]]~=nil then
+            tr[k]=nil -- its row went away
+          else
+            tr[k]=to(tr[k])
+          end
+        end
+      end
+    end
+  end
+  for _,p in pairs(patterns) do
+    if type(p.follow)=="table" then
+      for _,k in ipairs({"a_row","b_row"}) do
+        local r=tonumber(p.follow[k])
+        if r~=nil and map[r]~=nil then
+          p.follow[k]=map[r]
+        end
+      end
+    end
+  end
+  lap_.rows_moved(map)
+  if follow then
+    self:goto_row(to(TP_y))
+    if self.sel~=nil then
+      self.sel.row=to(self.sel.row)
+    end
+  end
+  return inv,lost
+end
+
+local function move_rows(self,what,map,follow,ends)
+  local inv,lost=permute(self,map,nil,follow)
+  local last=edits[#edits]
+  if ends~=nil and last~=nil and last.ends~=nil and last.ends[3]==ends[1] and last.ends[4]==ends[2] then
+    -- the same rows carried one further: one step to undo, back to where they started
+    local m={}
+    for r=1,ROWS do
+      m[r]=last.map[inv[r]]
+    end
+    last.map=m
+    last.ends={last.ends[1],last.ends[2],ends[3],ends[4]}
+    if last.ends[1]==last.ends[3] then
+      table.remove(edits) -- and back where they were: nothing to undo
+    end
+  else
+    table.insert(edits,{what=what,map=inv,fill=lost,follow=follow,ends=ends})
+    if #edits>EDITS_MAX then
+      table.remove(edits,1)
+    end
+  end
+  redos={}
+end
+
+local function row_empty_at(r)
+  for t=1,8 do
+    if (track_patterns[t][r] or 0)~=0 then
+      return false
+    end
+  end
+  return row_names[r]==nil
+end
+
+local function rows_word(r1,r2)
+  return r1==r2 and ("row "..hex2(r1)) or ("rows "..hex2(r1).."-"..hex2(r2))
+end
+
+-- INSERT: empty rows at the cursor (as many as the box has rows); the rows from there down move down
+function Project:insert_rows()
+  local _,_,r1,r2=self:area()
+  local k=r2-r1+1
+  self.sel=nil
+  for r=ROWS-k+1,ROWS do
+    if not row_empty_at(r) then
+      show_message("no room: row "..hex2(r).." is in use")
+      return
+    end
+  end
+  local map={}
+  for r=1,ROWS-k do
+    map[r]=r<r1 and r or r+k
+  end
+  move_rows(self,"insert",map,false)
+  self:goto_row(r1)
+  show_message(k==1 and ("new row "..hex2(r1)) or (k.." new "..rows_word(r1,r2)))
+end
+
+-- CTRL+DELETE: the cursor's row (the box's rows) goes; the rows below move up
+function Project:delete_rows()
+  local _,_,r1,r2=self:area()
+  local k=r2-r1+1
+  self.sel=nil
+  local map={}
+  for r=1,ROWS do
+    if r<r1 then
+      map[r]=r
+    elseif r>r2 then
+      map[r]=r-k
+    end
+  end
+  move_rows(self,"delete",map,false)
+  self:goto_row(r1)
+  show_message("deleted "..rows_word(r1,r2))
+end
+
+-- ALT+UP/DOWN: the cursor's row (the box's rows) changes places with the row above, below
+function Project:shift_rows(d)
+  local _,_,r1,r2=self:area()
+  if (d<0 and r1==1) or (d>0 and r2==ROWS) then
+    return
+  end
+  local map={}
+  for r=1,ROWS do
+    map[r]=r
+  end
+  for r=r1,r2 do
+    map[r]=r+d
+  end
+  if d<0 then
+    map[r1-1]=r2
+  else
+    map[r2+1]=r1
+  end
+  move_rows(self,"move",map,true,{r1,r2,r1+d,r2+d})
+end
+
+-- CTRL+D: the cursor's row (the box's rows) again in the rows right below, over what is there;
+-- copies (CTRL+SHIFT+D): as new patterns
+function Project:duplicate_rows(copies)
+  local _,_,r1,r2=self:area()
+  local k=r2-r1+1
+  self.sel=nil
+  if r2+k>ROWS then
+    show_message("no rows left below")
+    return
+  end
+  local new,created={},{}
+  if copies then
+    local taken={}
+    for r=r1,r2+k do
+      for t=1,8 do
+        taken[track_patterns[t][r]]=true -- (the numbers under the copy may look free)
+      end
+    end
+    for r=r1,r2 do
+      for t=1,8 do
+        local n=track_patterns[t][r]
+        if n~=0 and patterns[n]~=nil and new[n]==nil then
+          local m=Project.free_number_but(taken)
+          if m==nil then
+            show_message("no free pattern")
+            return
+          end
+          taken[m]=true
+          new[n]=m
+          table.insert(created,m)
+        end
+      end
+    end
+    for n,m in pairs(new) do
+      patterns[n]:clone(m)
+    end
+  end
+  local cells,names={},{}
+  for r=r1,r2 do
+    for t=1,8 do
+      local n=track_patterns[t][r]
+      table.insert(cells,{t,r+k,new[n] or n})
+    end
+    table.insert(names,{r+k,row_names[r]})
+  end
+  apply(copies and "duplicate as copies" or "duplicate",cells,names,created)
+  for _,m in ipairs(created) do
+    patterns[m]:parse_tli() -- placed now: its track and instrument are known
+  end
+  self:goto_row(r1+k)
+  show_message("duplicated "..rows_word(r1,r2)..(#created>0 and string.format(": %d new",#created) or ""))
+end
+
+-- HOME, END: the first and the last row with a pattern in it (nil: there is none)
+function Project.used_rows()
+  local first,last=nil,nil
+  for r=1,ROWS do
+    for t=1,8 do
+      if (track_patterns[t][r] or 0)~=0 then
+        first=first or r
+        last=r
+        break
+      end
+    end
+  end
+  return first,last
 end
 
 -- the box: tracks t1-t2, rows r1-r2 (the cursor's slot when nothing is selected)
@@ -235,6 +495,8 @@ local function free_number_but(taken)
     end
   end
 end
+
+Project.free_number_but=free_number_but
 
 function Project:paste(copies)
   self.sel=nil
@@ -390,38 +652,80 @@ function Project.cleanup(plan)
   Project.forget_edits(true)
 end
 
--- CTRL+Z: the last cut, paste or clear is taken back. A slot or row name changed since keeps the
--- change. Copies a paste made go again when no slot holds them any more.
-function Project.undo()
+-- CTRL+Z: the last cut, paste, clear, clone or move of rows is taken back. A slot or row name changed
+-- since keeps the change. Copies a paste made go again when no slot holds them any more (kept, for a
+-- redo). CTRL+Y (back=false): what was taken back is done again.
+local function step(self,e,back)
+  if e.map~=nil then
+    e.map,e.fill=permute(self,e.map,e.fill,e.follow)
+    return
+  end
+  local from,to=back and 4 or 3,back and 3 or 4
+  for i=back and #e.cells or 1,back and 1 or #e.cells,back and -1 or 1 do
+    local c=e.cells[i]
+    if track_patterns[c[1]][c[2]]==c[from] then
+      set_slot(c[1],c[2],c[to])
+    end
+  end
+  from,to=back and 3 or 2,back and 2 or 3
+  for _,c in ipairs(e.names) do
+    if row_names[c[1]]==c[from] then
+      row_names[c[1]]=c[to]
+    end
+  end
+  if back then
+    e.kept=e.kept or {}
+    for _,n in ipairs(e.created) do
+      if patterns[n]~=nil and not placed(n) then
+        e.kept[n]=patterns[n]
+        patterns[n]=nil
+      end
+    end
+  end
+end
+
+-- a slot gets another pattern, as one step CTRL+Z takes back (a bounce: lib/bounce.lua). created: the
+-- pattern numbers made for it, which go with the undo and come back with the redo
+function Project.slot_step(what,t,row,n,created)
+  apply(what,{{t,row,n}},nil,created)
+end
+
+function Project:undo()
   local e=table.remove(edits)
   if e==nil then
     show_message("nothing to undo")
     return
   end
-  for i=#e.cells,1,-1 do
-    local t,row,old,new=table.unpack(e.cells[i])
-    if track_patterns[t][row]==new then
-      set_slot(t,row,old)
-    end
-  end
-  for _,c in ipairs(e.names) do
-    local row,old,new=table.unpack(c)
-    if row_names[row]==new then
-      row_names[row]=old
-    end
-  end
-  for _,n in ipairs(e.created) do
-    if patterns[n]~=nil and not placed(n) then
-      patterns[n]=nil
-    end
-  end
+  self.sel=nil
+  step(self,e,true)
+  table.insert(redos,e)
   show_message("undid "..e.what)
+end
+
+function Project:redo()
+  local e=table.remove(redos)
+  if e==nil then
+    show_message("nothing to redo")
+    return
+  end
+  self.sel=nil
+  -- the patterns the edit made come back first, if their numbers are still free
+  for n,ptn in pairs(e.kept or {}) do
+    if patterns[n]==nil then
+      patterns[n]=ptn
+    end
+  end
+  e.kept=nil
+  step(self,e,false)
+  table.insert(edits,e)
+  show_message("redid "..e.what)
 end
 
 -- a project loaded, new or merged into: the undo list refers to the old slots. The clipboard holds
 -- pattern numbers, which mean other patterns in another project.
 function Project.forget_edits(clip_too)
   edits={}
+  redos={}
   if clip_too then
     clipboard=nil
   end
@@ -434,6 +738,38 @@ SMALL_FONT={25,6} -- font face and size of the row numbers and names: tom-thumb,
 track_patterns = {}          -- create the matrix that maps patterns to tracks. Just a 2D array with ID numbers. 
 queue_marks = {}             -- SPACE on the Project screen: track -> marked row. CTRL+SPACE queues them all.
 row_names = {}               -- CTRL+N on the Project screen: row -> name (up to ROW_NAME_MAX characters). Saved in project.json.
+
+-- track names (CTRL+SHIFT+N): track -> name, shown in place of the track's number. Saved in project.json
+-- as track_names, keyed by the track's number as text, as Zyxi saves them. Zyxi's are up to 4 letters;
+-- the header box has room for TRACK_NAME_MAX of them in the small font, so that many are typed and shown
+-- (a longer name from a Zyxi project is kept as it is).
+TRACK_NAME_MAX=3
+track_names={}
+
+function Project.track_label(t)
+  local n=track_names[t]
+  return (n~=nil and n~="") and n or ("T"..t)
+end
+
+function Project.track_names_dump()
+  local out={}
+  for t,name in pairs(track_names) do
+    if name~="" then
+      out[tostring(t)]=name
+    end
+  end
+  return out
+end
+
+function Project.track_names_load(data)
+  track_names={}
+  for k,name in pairs(type(data)=="table" and data or {}) do
+    local t=tonumber(k)
+    if t~=nil and t>=1 and t<=8 and type(name)=="string" and name~="" then
+      track_names[t]=name:sub(1,4)
+    end
+  end
+end
 
 -- the row names for project.json: a JSON object keyed by row number (the table is sparse)
 function Project.row_names_dump()
@@ -527,7 +863,13 @@ end
 
 -- queue/unqueue one slot (CTRL+SPACE with nothing marked, a grid slot). An empty slot queues a stop.
 -- quiet: no message (CTRL+SPACE: the screen shows the queued slot blinking)
+-- On the slot whose launch (or stop) waits: the launch is taken back.
 function queue_slot(t,row,quiet)
+  if params:get("play")==1 and tracks[t].queuedRow==row then
+    tracks[t]:unqueue()
+    show_message("track "..t..": launch taken back")
+    return
+  end
   tracks[t]:playPtn(row)
   if quiet then
     return
@@ -624,7 +966,7 @@ function Project:init()
 
 end
 
--- the help page (hold CTRL+H): this screen's keys
+-- the help page (CTRL+H): this screen's keys
 function Project:help_rows()
   return help_.project_rows(),"HELP project"
 end
@@ -714,14 +1056,18 @@ function Project:stop_naming()
   self.naming=nil
 end
 
--- true when the key was used for the name
+-- true when the key was used for the name. self.naming: the row being named, or "track" (the
+-- selected track, CTRL+SHIFT+N)
 function Project:naming_key(k,v)
   if self.naming==nil then
     return false
   end
-  local row=self.naming
-  local name=row_names[row] or ""
-  if k=="ENTER" or k=="ESC" or k=="CTRL+N" then
+  local track=self.naming=="track"
+  local names=track and track_names or row_names
+  local key=track and TP_x or self.naming
+  local max=track and TRACK_NAME_MAX or ROW_NAME_MAX
+  local name=names[key] or ""
+  if k=="ENTER" or k=="ESC" or k=="CTRL+N" or k=="CTRL+SHIFT+N" then
     if v==1 then
       self:stop_naming()
     end
@@ -729,14 +1075,14 @@ function Project:naming_key(k,v)
   elseif k=="BACKSPACE" then
     if v>0 then
       name=name:sub(1,-2)
-      row_names[row]=name~="" and name or nil
+      names[key]=name~="" and name or nil
     end
     return true
   end
   local c=name_char(k)
   if c~=nil then
-    if v==1 and #name<ROW_NAME_MAX then
-      row_names[row]=name..c
+    if v==1 and #name<max then
+      names[key]=name..c
     end
     return true
   end
@@ -769,6 +1115,22 @@ function Project:move_row(d)
   end
 end
 
+-- the cursor to a row: the view moves only as far as it has to
+function Project:goto_row(row)
+  TP_y=util.clamp(row,1,255)
+  project_view_shift=util.clamp(project_view_shift,math.max(TP_y-6,0),math.min(TP_y-1,255-6))
+  TP_y_rect=TP_y-project_view_shift
+end
+
+-- the cursor to a slot (the list of CTRL+F)
+function Project:goto_slot(t,row)
+  self.sel=nil
+  self:goto_row(row)
+  if TP_x~=t then
+    params:set("track",t)
+  end
+end
+
 function Project:move_track(d)
   if TP_x+d>=1 and TP_x+d<=8 then
     TP_x=TP_x+d
@@ -780,12 +1142,35 @@ function Project:keyboard_inner(k,v)
   if self:naming_key(k,v) then
     do return end
   end
+  if k=="CTRL+B" then -- bounce the slot (lib/bounce.lua): its audio as a clip in the slot, or a .mid file
+    if v==1 then
+      bounce_.key(TP_x,TP_y)
+    end
+    do return end
+  end
     if k=="TAB" then
-
+      -- the sample of the slot's instrument (the Pattern screen's sample view); TAB there comes back
+      if v==1 then
+        if patterns[track_patterns[TP_x][TP_y]]==nil then
+          show_message("no pattern here")
+        elseif screens[3]:sample()==nil then
+          show_message("no sample for this instrument")
+        else
+          screens[3].mode="sample"
+          goto_screen(3)
+          screens[3].sample_from=2
+        end
+      end
     do return end
   elseif k=="CTRL+N" then -- name the cursor's row
     if v==1 then
       self.naming=TP_y
+    end
+    do return end
+  elseif k=="CTRL+SHIFT+N" then -- name the selected track
+    if v==1 then
+      self.naming="track"
+      show_message("track "..TP_x..": name, ENTER")
     end
     do return end
   elseif k=="CTRL+M" then
@@ -799,14 +1184,18 @@ function Project:keyboard_inner(k,v)
       toggle_solo(TP_x)
     end
     do return end
-  elseif k=="CTRL+UP" then
-    if v==1 then
-    -- change clade for the slot/pattern?
+  elseif k=="CTRL+UP" or k=="CTRL+DOWN" or k=="CTRL+SHIFT+UP" or k=="CTRL+SHIFT+DOWN" then
+    -- the tempo, as in Zyxi: a bpm a press (held: it goes on), with SHIFT ten
+    if v>0 then
+      local d=(k:find("UP") and 1 or -1)*(k:find("SHIFT") and 10 or 1)
+      params:set("clock_tempo",util.clamp(math.floor(params:get("clock_tempo")+0.5)+d,20,300))
+      show_message("tempo: "..math.floor(params:get("clock_tempo")+0.5).." bpm",1)
     end
     do return end
-  elseif k=="CTRL+DOWN" then
+  elseif k=="CTRL+Q" or k=="CTRL+SHIFT+Q" then -- the launch quantize: the next one, with SHIFT the one before
     if v==1 then
-    -- change clade? 
+      params:delta("launch_quant",k=="CTRL+Q" and 1 or -1)
+      show_message("launch quantize: "..params:string("launch_quant"))
     end
     do return end
   elseif k=="CTRL+LEFT" then
@@ -868,7 +1257,61 @@ function Project:keyboard_inner(k,v)
     do return end
   elseif k=="CTRL+Z" then
     if v==1 then
-      Project.undo()
+      self:undo()
+    end
+    do return end
+  elseif k=="CTRL+Y" or k=="CTRL+SHIFT+Z" then
+    if v==1 then
+      self:redo()
+    end
+    do return end
+  elseif k=="INSERT" then
+    if v==1 then
+      self:insert_rows()
+    end
+    do return end
+  elseif k=="CTRL+DELETE" then
+    if v==1 then
+      self:delete_rows()
+    end
+    do return end
+  elseif k=="ALT+UP" or k=="ALT+DOWN" then
+    if v>0 then -- held, the rows are carried along
+      self:shift_rows(k=="ALT+UP" and -1 or 1)
+    end
+    do return end
+  elseif k=="CTRL+D" or k=="CTRL+SHIFT+D" then
+    if v==1 then
+      self:duplicate_rows(k=="CTRL+SHIFT+D")
+    end
+    do return end
+  elseif k=="HOME" or k=="END" then
+    -- the first, the last row with a pattern
+    if v==1 then
+      self.sel=nil
+      local first,last=Project.used_rows()
+      if first~=nil then
+        self:goto_row(k=="HOME" and first or last)
+      end
+    end
+    do return end
+  elseif k=="CTRL+HOME" then
+    -- the row that plays on the cursor's track (or waits to)
+    if v==1 then
+      self.sel=nil
+      local t=tracks[TP_x]
+      local row=t.CurrentPtn or ((t.queuedRow or 0)>0 and t.queuedRow or nil)
+      if row~=nil then
+        self:goto_row(row)
+      else
+        show_message(Project.track_label(TP_x).." plays nothing")
+      end
+    end
+    do return end
+  elseif k=="PAGEUP" or k=="PAGEDOWN" then
+    if v>0 then
+      self.sel=nil
+      self:goto_row(util.clamp(TP_y+(k=="PAGEUP" and -6 or 6),1,ROWS))
     end
     do return end
   elseif k=="CTRL+SHIFT+C" then
@@ -984,8 +1427,25 @@ function Project:redraw() --TODO: make a sick UI
       screen.fill()
       screen.level(look.bar_text)
     end
-    screen.move(gridmatrix_x[i]+5,6)
-    screen.text_center(i)
+    -- its name (CTRL+SHIFT+N) in the small font, else its number; a blinking _ while it is typed
+    local tname=track_names[i]
+    if self.naming=="track" and i==TP_x then
+      tname=(tname or "")
+      if #tname<TRACK_NAME_MAX and math.floor(clock.get_beats()*2)%2==0 then
+        tname=tname.."_"
+      end
+    end
+    if tname~=nil then
+      screen.font_face(SMALL_FONT[1])
+      screen.font_size(SMALL_FONT[2])
+      screen.move(gridmatrix_x[i]+6,6)
+      screen.text_center(tname:sub(1,TRACK_NAME_MAX))
+      screen.font_face(1)
+      screen.font_size(8)
+    else
+      screen.move(gridmatrix_x[i]+5,6)
+      screen.text_center(i)
+    end
     screen.stroke()
     for j=1,6 do
       screen.level(look.content)
@@ -1072,6 +1532,12 @@ function Project:redraw() --TODO: make a sick UI
     screen.fill()
   else
     screen.rect(1,1,4,4)
+    screen.fill()
+  end
+  -- a small dot at its lower right while there is work the saved project does not have
+  -- (project_unsaved, zyxdrasil.lua): clear of both shapes, a pixel short of track 1's box
+  if project_unsaved~=nil and project_unsaved() then
+    screen.rect(5,5,2,2)
     screen.fill()
   end
 

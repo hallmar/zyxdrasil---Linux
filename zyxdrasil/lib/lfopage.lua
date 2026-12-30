@@ -19,6 +19,8 @@ local function rows_of(l)
 end
 -- the drawing: x, top, width, height
 local SX,SY,SW,SH=88,10,39,38
+-- where a row's value starts: 4 pixels past the widest label ("sustain", "release")
+local VX=37
 
 function LfoPage:new(o)
   o=o or {}
@@ -262,8 +264,8 @@ function LfoPage:redraw(inst)
     screen.level(selected and look.selected or look.text)
     screen.move(2,y)
     screen.text(rows[row])
-    screen.move(31,y)
-    screen.text(self:value(inst,row))
+    screen.move(VX,y)
+    screen.text(look.fit(self:value(inst,row),SX-4-VX)) -- never into the drawing
   end
 
   -- the shape over one cycle, dimmed while the LFO has no target

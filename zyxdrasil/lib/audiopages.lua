@@ -1,5 +1,7 @@
--- the AUDIO IN and AUDIO OUT screens: ENTER on the Mixer's "in" or "out" strip; ENTER, ESC or CTRL+L
--- go back to the Mixer (zyxdrasil.lua). Keys as on the FX screen (lib/fxview.lua), whose code these use.
+-- the AUDIO IN and AUDIO OUT screens: ENTER on the Mixer's "in" or "out" strip (AUDIO OUT also CTRL+L
+-- on the Mixer); ENTER, ESC or CTRL+L go back to the Mixer (zyxdrasil.lua). AUDIO OUT has everything on
+-- the whole mix, as in Zyxi: the DJ filter (CTRL+SHIFT+LEFT/RIGHT on its cutoff jump to full low-pass,
+-- off, full high-pass), the limiter, the sidechain and the EQ. Keys as on the FX screen (lib/fxview.lua), whose code these use.
 -- The rows are params (PARAMETERS > AUDIO IN, AUDIO OUT), saved with the project and MIDI-mappable;
 -- only the output level is the system param output_level (SYSTEM > LEVELS > output), not saved.
 -- Levels are in dB and step as on the Mixer: 0.5 dB (SHIFT: 3 dB), -60 to +6 dB, below -60 is off.
@@ -88,18 +90,57 @@ AudioPages.OUT_ROWS={
     end,
     reset=function() params:set("output_level",0) end,
   },
+  {heading="dj filter"},
+  {id="djf",label="cutoff",bar="center"},
+  {id="djres",label="resonance"},
+  {id="djtype",label="type"},
+  {heading="limiter"},
+  {id="limiter",label="limiter"},
+  {id="limiter_ceiling",label="ceiling"},
+  {id="limiter_release",label="release"},
   {heading="sidechain"},
   {id="sidechain_mult",label="amount"},
   {id="compress_thresh",label="threshold"},
   {id="compress_level",label="level"},
   {id="compress_attack",label="attack",fmt=ms},
   {id="compress_release",label="release",fmt=ms},
+  {heading="eq"},
+  {id="eq_low",label="low",bar="center"},
+  {id="eq_mid",label="mid",bar="center"},
+  {id="eq_mid_freq",label="mid freq"},
+  {id="eq_high",label="high",bar="center"},
   {heading="low boost"},
   {id="lpshelf",label="frequency"},
   {id="lpgain",label="gain"},
   {heading="tape"},
   {id="tape_slow",label="slow"},
 }
+
+-- the cutoff's jump points, low to high
+AudioPages.STOPS={-100,0,100}
+
+-- CTRL+SHIFT+LEFT/RIGHT on the cutoff: the next jump point that way (none past the ends)
+function AudioPages.keys(r,k,v)
+  if r.id~="djf" or (k~="CTRL+SHIFT+LEFT" and k~="CTRL+SHIFT+RIGHT") then
+    return false
+  end
+  local cur=params:get("djf")
+  local to=nil
+  if k=="CTRL+SHIFT+RIGHT" then
+    for _,s in ipairs(AudioPages.STOPS) do
+      if s>cur then to=s break end
+    end
+  else
+    for i=#AudioPages.STOPS,1,-1 do
+      if AudioPages.STOPS[i]<cur then to=AudioPages.STOPS[i] break end
+    end
+  end
+  if to~=nil then
+    params:set("djf",to)
+  end
+  return true
+end
+
 
 function AudioPages.new_in()
   return fxview_:new({
@@ -115,6 +156,7 @@ function AudioPages.new_out()
     ROWS=AudioPages.OUT_ROWS,
     TITLE="AUDIO OUT",
     help=function() return help_.audio_out_rows(),"HELP audio out" end,
+    keys=AudioPages.keys,
   })
 end
 

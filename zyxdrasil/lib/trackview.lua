@@ -3,6 +3,7 @@
 --   UP/DOWN, E2          select a row (PAGE UP/DOWN: PAGE_ROWS at a time)
 --   LEFT/RIGHT, E3       change the value by one step (SHIFT: coarse)
 --   + / _                add / take off one step
+--   BACKSPACE            back to its default
 --   CTRL+LEFT/RIGHT      previous / next track
 --   CTRL+M               mute the track
 --   retrig hold row:     hold RIGHT (or ENTER) to hold
@@ -17,6 +18,13 @@ local ROWS={
   {param="mute",label="mute"},
   {param="mute_group",label="mute group"},
   {param="probability",label="probability",coarse=10},
+  -- the track's own sends, pan and hold (track:own): "inst" leaves the field to the instrument
+  {heading="own (inst: the instrument's)"},
+  {param="own_reverb",label="reverb send",coarse=10},
+  {param="own_delay",label="delay send",coarse=10},
+  {param="own_flanger",label="flanger send",coarse=10},
+  {param="own_pan",label="pan",coarse=10},
+  {param="own_hold",label="hold",coarse=12},
   {heading="pitch"},
   {param="pitch",label="note",coarse=10},
   {param="transpose",label="transpose",coarse=12},
@@ -55,6 +63,15 @@ end
 
 function trackview:id(r)
   return TP_x..r.param
+end
+
+-- CTRL+SHIFT+M (lib/midilearn.lua): the row's setting of the selected track, and a name for it
+function trackview:learn_target()
+  local r=ROWS[self.row]
+  if r==nil or r.param==nil then
+    return nil
+  end
+  return self:id(r),"T"..TP_x.." "..r.label
 end
 
 -- let go of a retrig hold started from this screen
@@ -121,6 +138,14 @@ function trackview:keyboard(k,v)
     if v==1 then
       params:set(TP_x.."mute",1-params:get(TP_x.."mute"))
       show_message((params:get(TP_x.."mute")==1 and "muted" or "unmuted").." track "..TP_x)
+    end
+  elseif k=="BACKSPACE" then
+    -- back to its default (an own row: "inst")
+    if v==1 and not r.hold then
+      local p=params:lookup_param(self:id(r))
+      if p~=nil and p.set_default~=nil then
+        p:set_default()
+      end
     end
   elseif k=="CTRL+LEFT" then
     self:browse(-1)
@@ -206,7 +231,7 @@ function trackview:redraw()
   else
     title=title.." I--"
   end
-  screen.text(title)
+  screen.text(look.left(1,title,self:pattern_text(t)))
   screen.move(127,6)
   screen.text_right(self:pattern_text(t))
 
@@ -232,7 +257,7 @@ function trackview:redraw()
       screen.move(4,y)
       screen.text(r.label)
       screen.move(127,y)
-      screen.text_right(self:value(r))
+      screen.text_right(look.value(4,r.label,self:value(r)))
     end
   end
 end

@@ -23,8 +23,8 @@
 --                 back where it would have been. Repeat pads stay shown while one is held, so
 --                 letting go of SHIFT doesn't end a repeat. Two on one track: the last pressed.
 --                 Lit: dim while the track plays, bright while held.
---   THROW held    slot row 1 is delay throws, row 2 reverb throws, column = track (rows 3-6 do
---                 nothing). Hold a pad: the track's send opens to the throw level (FX screen);
+--   THROW held    slot row 1 is delay throws, row 2 reverb throws, column = track; rows 3-6 punch
+--                 knobs 1-4 of the track to the instrument's punch value while held. Hold a pad: the track's send opens to the throw level (FX screen);
 --                 let go: back to the instrument's send. Like the repeat pads, the throw pads stay
 --                 while one is held. Lit: dim while the track plays, bright while held.
 --   row launch    queue that row on all 8 tracks (CTRL+SHIFT+SPACE). Lit if the row holds a pattern.
@@ -93,6 +93,7 @@ local ROW_KNOB,ROW_MIXER,ROW_NOTE=4,5,6 -- column 15, on every page
 local PAGE_OF={[ROW_KNOB]="knob",[ROW_MIXER]="mixer",[ROW_NOTE]="note"}
 local PAGE_ROW={knob=ROW_KNOB,mixer=ROW_MIXER,note=ROW_NOTE}
 local THROW_ROWS={"delay","reverb"} -- slot rows 1 and 2 while THROW is held
+local PUNCH_ROW0=2 -- slot rows 3-6 while THROW is held: punches of knobs 1-4
 local ROW_MUTE,ROW_SOLO=7,8 -- columns 1-8
 local ROW_STOP,ROW_RETRIG=7,8 -- columns 9-16
 -- the note page
@@ -218,6 +219,9 @@ function GGrid:launch_levels()
       if throws then
         if THROW_ROWS[r]~=nil then
           lv[t][r]=self.throw_pads[t..","..r]~=nil and 15 or (track_playing(t) and 4 or 1)
+        elseif tracks[t]:knob_position(r-PUNCH_ROW0)~=nil then
+          -- rows 3-6: punches of knobs 1-4, dark where the knob does nothing on this instrument
+          lv[t][r]=self.throw_pads[t..","..r]~=nil and 15 or 2
         end
       elseif repeats then
         lv[t][r]=self:repeat_is_held(t,r) and 15 or (track_playing(t) and 4 or 0)
@@ -278,6 +282,9 @@ function GGrid:key(x,y,z)
   if x<1 or x>16 or y<1 or y>8 then
     return
   end
+  if autosave_busy~=nil then
+    autosave_busy() -- no recovery copy is written while the pads are played
+  end
   self.held[x..","..y]=z==1 or nil
   if z==0 then
     self:release(x,y)
@@ -301,7 +308,7 @@ function GGrid:key(x,y,z)
   end
   if x<=8 and y<=SLOT_ROWS then
     if z==1 and self:throw_layer() then
-      self:throw_key(x,y,1) -- rows 3-6 do nothing while throws are shown
+      self:throw_key(x,y,1) -- rows 1-2 throws, rows 3-6 knob punches
     elseif z==1 then
       if self:repeat_layer() then
         self:repeat_key(x,y,1)
@@ -449,17 +456,29 @@ end
 
 -- a throw pad pressed (z 1) or let go (z 0): the track's delay (row 1) or reverb (row 2) send
 -- opens while it's held (track:throw)
+-- Rows 3-6 punch knobs 1-4 of the track: the knob's field jumps to the instrument's punch value while
+-- the pad is held (track:punch).
 function GGrid:throw_key(t,r,z)
   local k=t..","..r
   if z==1 then
-    if THROW_ROWS[r]~=nil and self.throw_pads[k]==nil then
+    if self.throw_pads[k]~=nil then
+      return
+    end
+    if THROW_ROWS[r]~=nil then
       self.throw_pads[k]={t,THROW_ROWS[r]}
       tracks[t]:throw(THROW_ROWS[r],"grid"..r,true)
+    elseif r>PUNCH_ROW0 and r<=PUNCH_ROW0+KNOB_COUNT then
+      self.throw_pads[k]={t,"punch",r-PUNCH_ROW0}
+      tracks[t]:punch(r-PUNCH_ROW0,"grid",true)
     end
   elseif self.throw_pads[k]~=nil then
     local p=self.throw_pads[k]
     self.throw_pads[k]=nil
-    tracks[p[1]]:throw(p[2],"grid"..r,false)
+    if p[2]=="punch" then
+      tracks[p[1]]:punch(p[3],"grid",false)
+    else
+      tracks[p[1]]:throw(p[2],"grid"..r,false)
+    end
   end
 end
 
@@ -515,7 +534,7 @@ end
 -- the pads follow the type the track's live notes play (track:live_type)
 local function hex_type(t)
   local ty=tracks[t]:live_type()
-  return ty==TYPE_DRUM or ty==TYPE_OILCAN
+  return ty==TYPE_DRUM or ty==TYPE_OILCAN or tracks[t]:live_kit()
 end
 
 -- the note a pad plays for the selected track, as a pattern writes it (drum, oilcan: digit+1); nil:

@@ -8,7 +8,7 @@
 --   1-8 / Q-I            quick keys: raise / lower track 1-8 (SHIFT: big steps)
 --   9 / O, 0 / P         quick keys: raise / lower in, out
 --   ALT+digit            mute groups (handled in zyxdrasil.lua)
---   CTRL+L               the MASTER FX screen (lib/masterfx.lua); CTRL+L there comes back here
+--   CTRL+L               the AUDIO OUT screen, as ENTER on "out"; CTRL+L there comes back here
 --   ENTER                on in / out: the AUDIO IN / AUDIO OUT screen (lib/audiopages.lua; keys in zyxdrasil.lua)
 --   ESC                  back to the screen the Mixer was opened from (CTRL+L and ESC: zyxdrasil.lua)
 -- in sets the audio in amp (audioinampL; R follows). While an external instrument takes the inputs
@@ -73,6 +73,19 @@ end
 
 function Mixer:param_id(i)
   return i..params:string("mixer_param")
+end
+
+-- CTRL+SHIFT+M (lib/midilearn.lua): what the selected strip shows (a track's volume or knob, the
+-- level of in or out), and a name for it
+function Mixer:learn_target()
+  local sel=self:selected()
+  if sel=="in" then
+    return "audioinampL","audio in level"
+  elseif sel=="out" then
+    return "output_level","output level"
+  end
+  local id=self:param_id(sel)
+  return id,"T"..sel.." "..params:string("mixer_param")
 end
 
 -- the selected strip: "in", "out" or a track number
@@ -164,7 +177,7 @@ function Mixer:select(d)
   self:select_strip(order[util.clamp(idx+d,1,#order)])
 end
 
--- the help page (hold CTRL+H): this screen's keys
+-- the help page (CTRL+H): this screen's keys
 function Mixer:help_rows()
   return help_.mixer_rows(),"HELP mixer"
 end

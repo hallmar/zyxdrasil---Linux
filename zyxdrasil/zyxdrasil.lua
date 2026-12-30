@@ -42,9 +42,16 @@ trackview_=include("lib/trackview") -- the Track screen (CTRL+J)
 track_= include("lib/track") -- this is the new track, it's only 8 of them. This is the container for Patterns/TLI and a chosen clade.
 pattern_= include("lib/pattern") -- this is the new pattern file, this contains a link to what vterm is used and what clade is used. They can be changed individually per pattern.
 fxview_=include("lib/fxview") -- the FX screen (CTRL+K on the Project screen): reverb, delay and flanger
-masterfx_=include("lib/masterfx") -- the MASTER FX screen (CTRL+L on the Mixer): the DJ filter
 audiopages_=include("lib/audiopages") -- the AUDIO IN and AUDIO OUT screens (ENTER on the Mixer's in / out)
 patternview_=include("lib/patternview") -- the Pattern settings screen (CTRL+P on the Pattern screen); after pattern: uses FOLLOW_ACTIONS
+scales_=include("lib/scales") -- the scales "to scale" brings a line's notes to, in norns' order
+patternops_=include("lib/patternops") -- the rewrite list (CTRL+B on the Pattern screen) and the '"' repeat
+instundo_=include("lib/instundo") -- undo and redo on the Instrument screen
+bounce_=include("lib/bounce") -- CTRL+B on a slot of the Project screen: its audio as a clip, or a .mid file
+midilearn_=include("lib/midilearn") -- CTRL+SHIFT+M: map the next controller to the row under the cursor
+lap_=include("lib/lap") -- the lap timer of the Project screen
+launchpad_=include("lib/launchpad") -- a Launchpad Pro: the grid's pages on 8 by 8 pads
+uses_=include("lib/uses") -- where a pattern or an instrument is used (CTRL+F)
 vterm_=include("lib/vterm")
 sample_=include("lib/sample")
 viewselect_=include("lib/viewselect")
@@ -53,7 +60,7 @@ project_=include("lib/project")
 ggrid_=include("lib/ggrid") -- the grid (16x8): pattern launching, mute, solo, retrig hold, transport, note page
 garc_=include("lib/garc") -- the arc: rings 1-4 are the selected track's knobs 1-4; a press names it
 midifb_=include("lib/midifb") -- MIDI feedback: mapped knob 1-4 params send their live value back
-help_=include("lib/help") -- the help page (hold CTRL+H) of the Pattern, Project and Mixer screens
+help_=include("lib/help") -- the help page (CTRL+H; again closes it) of the screens
 help_page=help_:new()
 midifile_=include("lib/midifile") -- .mid files read, and turned into pattern text
 midiimport_=include("lib/midiimport") -- the MIDI import page (CTRL+O on the Pattern screen)
@@ -111,11 +118,31 @@ function init()
   table.insert(screens,clade_:new()) -- 5: Instrument screen
   table.insert(screens,trackview_:new()) -- 6: Track screen
   table.insert(screens,patternview_:new()) -- 7: Pattern settings screen
-  table.insert(screens,fxview_:new()) -- 8: FX screen
+  table.insert(screens,fxview_:new({build=fxview_.fx_rows,ROWS={}})) -- 8: FX screen
   table.insert(screens,projectmenu_:new()) -- 9: project menu (save, load)
-  table.insert(screens,masterfx_.new()) -- 10: MASTER FX screen (CTRL+L on the Mixer)
-  table.insert(screens,audiopages_.new_in()) -- 11: AUDIO IN screen (ENTER on the Mixer's in strip)
-  table.insert(screens,audiopages_.new_out()) -- 12: AUDIO OUT screen (ENTER on the Mixer's out strip)
+  table.insert(screens,audiopages_.new_in()) -- 10: AUDIO IN screen (ENTER on the Mixer's in strip)
+  table.insert(screens,audiopages_.new_out()) -- 11: AUDIO OUT screen (ENTER on the Mixer's out strip, or CTRL+L there)
+  table.insert(screens,uses_:new()) -- 12: where it is used (CTRL+F on the Project, Pattern and Instrument screens)
+
+  clock.run(function()
+    while true do
+      clock.sleep(5)
+      autosave_tick()
+    end
+  end)
+
+  -- the LFOs on MIDI instruments' cc rows run in Lua, 50 times a second (track:cc_tick)
+  clock.run(function()
+    while true do
+      clock.sleep(0.02)
+      for _,t in ipairs(tracks or {}) do
+        local ok,err=pcall(t.cc_tick,t)
+        if not ok then
+          print("cc lfo: "..tostring(err))
+        end
+      end
+    end
+  end)
 
   -- startupclock
   clock.run(function()
@@ -129,6 +156,7 @@ function init()
       recorder:tick() -- the 60 s limit, previews, files being written
       midifb_.tick() -- MIDI feedback: knob values back to the controller
       bundle_.tick() -- a bundle being zipped or unzipped
+      lap_.tick() -- the lap timer
       clock.sleep(1/15)
       redraw()
     end
@@ -200,6 +228,7 @@ function init2()
         tracks[i].queuedRow=nil
         tracks[i].queuedPtn=nil
         tracks[i].play_count=0
+        tracks[i].round_row=nil -- and so do the rounds of its pattern (q100!2)
       end
     end
     check_reverb()
@@ -207,10 +236,14 @@ function init2()
   end} 
   params:add_option("launch_quant","launch quantize",LAUNCH_QUANT_OPTIONS,LAUNCH_QUANT_DEFAULT)
   params:add_option("swing","swing",SWING_OPTIONS,1)
+  params:add_option("autosave","autosave",{"on","off"},1) -- a recovery copy, while stopped (autosave_tick)
   params:add_option("midi_feedback","MIDI feedback",{"off","on"},1)
   params:set_action("midi_feedback",function(v) midifb_.reset() end) -- on: send all of it
   -- the record page's metronome (lib/recorder.lua): a click on each beat while armed and recording;
   -- count-in: a bar of clicks before a take that starts now. Never with resample (it would be recorded)
+  -- the lap timer (lib/lap.lua): the time since a named row started to play, on the Project screen
+  params:add_option("lap_timer","lap timer",{"off","on"},1)
+  params:hide("lap_timer")
   params:add_option("metronome","metronome",{"off","on","count-in"},1)
   params:add_control("metronome_level","metronome level",controlspec.new(-40,6,"lin",0.5,-12,"dB"))
   -- on the Project settings page (CTRL+U) only; still saved with the project and PSETs
@@ -230,11 +263,13 @@ function init2()
   params_midi()
   params_audioin()
   ggrid_.add_params()
+  launchpad_.add_params()
   params_sidechain()
   params_reverb()
   params_flanger()
   params_throws()
   params_djfilter()
+  params_mixfx()
   params_kick()
   params_mixer()
 
@@ -303,6 +338,13 @@ if (test == 1) then
   params:bang()
   monitor_hold(true) -- the inputs through the engine only, while the script runs
   zyx_ready=true
+  if projectfile_.recovery_info()~=nil then
+    -- the script ended last time with work that was not saved
+    clock.run(function()
+      clock.sleep(2)
+      show_message("unsaved work found: CTRL+U, recover",6)
+    end)
+  end
 
   local last_project=util.file_exists(_path.data.."zyxdrasil/meta/load_default") and projectfile_.last() or nil
   if last_project~=nil then
@@ -312,7 +354,8 @@ if (test == 1) then
     if not ok then
       print("zyxdrasil: "..tostring(why))
     end
-    params:set("load_default",3)
+    autosave_saved()
+    params:set("load_default",2)
   elseif util.file_exists(_path.data.."zyxdrasil/meta/load_default") then
     -- no project yet: the last PSET, as before projects
     dprint(_path.data.."zyxdrasil/pset-last.txt")
@@ -325,9 +368,10 @@ if (test == 1) then
       local default_file=string.format("%zyxdrasil/zyxdrasil-%02d.pset",_path.data,tonumber(content))
       print("default loading: "..default_file)
       params:read(default_file)
-      params:set("load_default",3)
+      params:set("load_default",2)
     end
   end
+  autosave_saved() -- what the script starts with counts as saved (the Project screen's hollow mark)
 
   -- setup clock
    clock_pulse=0
@@ -342,6 +386,7 @@ if (test == 1) then
         track:emit() --call the emit function that outputs notes for the tracks pattern that is playing.
       end
       recorder:pulse() -- a take armed for the next launch starts (or stops) on the same pulse
+      bounce_.pulse() -- a bounce ends with its pattern, or with the transport
       if params:get("play")==1 then
         transport_pulse=transport_pulse+1 -- the shared grid queued patterns launch on
       end
@@ -385,6 +430,8 @@ if (test == 1) then
   g_=ggrid_:new()
   -- setup arc
   a_=garc_:new()
+  -- a Launchpad Pro, when one is plugged in
+  launchpad_.init()
 
   -- DEBUG DEBUG
   -- params:set("1play",1 )
@@ -421,6 +468,10 @@ function rerun()
 end
 
 function cleanup()
+  launchpad_.cleanup() -- the Launchpad back to its own layout
+  for _,t in ipairs(tracks or {}) do
+    t:midi_flush() -- MIDI that waited for an instrument's timing
+  end
   monitor_hold(false) -- the norns's monitor back as it was set
   os.execute("pkill -f oscconnect")
   os.execute("pkill -f osccpu")
@@ -431,14 +482,81 @@ function reset_clocks()
   tli:reset()
 end
 
+-- the keys of the keyboard throws (ALT+SHIFT held): key -> {track, kind}
+KBD_THROW_KEYS={}
+for i,letter in ipairs({"Q","W","E","R","T","Y","U","I"}) do
+  KBD_THROW_KEYS[tostring(i)]={i,"reverb"}
+  KBD_THROW_KEYS[letter]={i,"delay"}
+end
+kbd_throws={} -- key -> {track, kind}: the throws held now
+
+-- autosave: while the transport is stopped and nothing was touched for a few seconds, the project
+-- is written to a recovery copy (projectfile_.recovery_save: beside the projects, never over one), at
+-- most every AUTOSAVE_EVERY seconds and only when a key, an encoder or a norns key was used since the
+-- last one. A write holds the script for a moment, so there is none while it plays: it comes at the
+-- next stop. Project settings: "autosave" turns it off, "recover unsaved work" loads the copy.
+local AUTOSAVE_EVERY=30
+local AUTOSAVE_IDLE=3
+local autosave={edits=0,saved=0,last=0,touched=0,project=0}
+
+-- something was pressed or turned: there may be work to keep
+function autosave_touch()
+  autosave.edits=autosave.edits+1
+  autosave.touched=util.time()
+end
+
+-- something is played (a pad, a MIDI note): no write right now, and nothing new to keep
+function autosave_busy()
+  autosave.touched=util.time()
+end
+
+-- the project was saved or loaded: nothing to keep until the next touch
+-- have_texts: the save itself kept what it wrote; else the project is put into text here, to compare with
+function autosave_saved(have_texts)
+  autosave.saved=autosave.edits
+  autosave.project=autosave.edits
+  if not have_texts and projectfile_~=nil and projectfile_.mark_saved~=nil then
+    projectfile_.mark_saved()
+  end
+end
+
+-- is there work the saved project does not have? (the hollow play / stop mark of the Project screen,
+-- and the warning before a load or a new project.) Anything pressed or turned since the save counts,
+-- until an autosave finds the project the same as the saved one: so moving about is forgiven within
+-- half a minute of standing still, while stopped.
+function project_unsaved()
+  return autosave.edits~=autosave.project
+end
+
+function autosave_tick()
+  if params.lookup["autosave"]==nil or params:get("autosave")~=1 or autosave.edits==autosave.saved then
+    return
+  end
+  local t=util.time()
+  if params:get("play")==1 or t-autosave.touched<AUTOSAVE_IDLE or t-autosave.last<AUTOSAVE_EVERY then
+    return
+  end
+  local n=autosave.edits
+  local ok,why,same=projectfile_.recovery_save()
+  autosave.last=util.time()
+  if ok then
+    autosave.saved=n
+    if same then
+      autosave.project=n -- nothing differs from the saved project: nothing to recover either
+      projectfile_.recovery_clear()
+    end
+  end
+  print(string.format("zyxdrasil: autosave %s, %d ms",ok and "written" or ("failed: "..tostring(why)),util.round((autosave.last-t)*1000)))
+end
+
 function keyboard.code(k,v) --here lots of stuff happens, for example switching screens!!
+  if v>0 then
+    autosave_touch()
+  end
   -- print(codes_keyboard[k])
   --print(alt_on)
   if string.find(k,"CTRL") then
     ctrl_on=v>0
-    if v==0 then
-      help_page:close() -- the help page shows only while CTRL+H is held
-    end
     -- if norns_keyboard>0 then
     --   osc.send({other_norns[norns_keyboard],10111},"/remote/brd",{codes_keyboard[k],v})
     -- end
@@ -476,6 +594,24 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
     -- osc.send({other_norns[norns_keyboard],10111},"/remote/brd",{codes_keyboard[k],v})
     -- do return end
   end
+  -- FX throws from the keyboard: ALT+SHIFT with 1-8 opens that track's reverb send, with Q W E R T Y U I
+  -- (the keys under the digits) its delay send, for as long as the key is held; several can be held.
+  -- The key's release ends it whatever the modifiers are by then.
+  if kbd_throws[k]~=nil then
+    if v==0 then
+      local th=kbd_throws[k]
+      kbd_throws[k]=nil
+      tracks[th[1]]:throw(th[2],"kbd",false)
+    end
+    do return end -- (its repeats do nothing, with the modifiers let go too)
+  elseif alt_on and shift_on and not ctrl_on and KBD_THROW_KEYS[k]~=nil and tracks~=nil then
+    if v==1 and kbd_throws[k]==nil then
+      local th=KBD_THROW_KEYS[k]
+      kbd_throws[k]=th
+      tracks[th[1]]:throw(th[2],"kbd",true)
+    end
+    do return end
+  end
   if alt_on and tonumber(k)~=nil and tonumber(k)>=0 and tonumber(k)<=9 then
     if v==1 then
       -- mute group
@@ -507,12 +643,31 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
   k=shift_on and "SHIFT+"..k or k
   k=ctrl_on and "CTRL+"..k or k
   k=alt_on and "ALT+"..k or k
-  -- help page: held CTRL+H on a screen that has one; while it is up no key reaches the screen
-  if k=="CTRL+H" and v==1 and screens[screen_ind].help_rows~=nil then
-    help_page:open(screens[screen_ind]:help_rows())
+  -- help page: CTRL+H on a screen that has one, and it stays: CTRL+H again or ESC closes it, a
+  -- screen's key (CTRL+K, P, I, J, L, U) closes it and goes there. While it is up no other key
+  -- reaches the screen (lib/help.lua)
+  if help_page.on then
+    if help_page:keyboard(k,v) then
+      do return end
+    end
+  elseif k=="CTRL+H" then
+    if v==1 and screens[screen_ind].help_rows~=nil then
+      help_page:open(screens[screen_ind]:help_rows())
+    end
     do return end
   end
-  if (help_page.on or help_page.h_down) and help_page:keyboard(k,v) then
+  if bounce_.active() and bounce_.keyboard(k,v) then -- a bounce asks, or ESC ends it (lib/bounce.lua)
+    do return end
+  end
+  if k=="CTRL+SHIFT+M" then -- MIDI learn on the row under the cursor (lib/midilearn.lua)
+    if v==1 then
+      midilearn_.key(screens[screen_ind])
+    end
+    do return end
+  elseif k=="ESC" and midilearn_.active() then
+    if v==1 then
+      midilearn_.cancel()
+    end
     do return end
   end
   if k:sub(1,5)=="CTRL+" and tonumber(k:sub(6))~=nil then
@@ -584,6 +739,24 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
       end
     end
     do return end
+  elseif k=="CTRL+F" then -- where it is used: the pattern under the cursor, or the instrument shown
+    if v==1 then
+      if screen_ind==12 then
+        goto_screen(screens[12].back)
+      elseif screen_ind==2 or (screen_ind==3 and screens[3].mode=="vterm") then
+        local n=track_patterns[TP_x][TP_y]
+        if n==0 or patterns[n]==nil then
+          show_message("no pattern here")
+        else
+          screens[12]:ask("pattern",n,screen_ind)
+          goto_screen(12)
+        end
+      elseif screen_ind==5 and screens[5].mode=="fields" then
+        screens[12]:ask("instrument",screens[5]:inst().id,5)
+        goto_screen(12)
+      end
+    end
+    do return end
   elseif k=="CTRL+SPACE" then -- queue the slots marked with SPACE, or else queue/unqueue the highlighted pattern
     if v==1 and next(queue_marks)~=nil then
       queue_marked() -- no message: the screen shows the queued slots blinking
@@ -613,11 +786,12 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
       stop_all()
     end
     do return end
-  elseif k=="CTRL+L" then -- mixer; on it, CTRL+L toggles the MASTER FX screen
+  elseif k=="CTRL+L" then -- mixer; on it, CTRL+L opens AUDIO OUT (the effects on the whole mix)
     if v==1 then
       if screen_ind==4 then
-        goto_screen(10)
-      elseif screen_ind==10 or screen_ind==11 or screen_ind==12 then
+        screens[11]:open()
+        goto_screen(11)
+      elseif screen_ind==10 or screen_ind==11 then
         goto_screen(4)
       elseif screen_ind>=2 then
         mixer_came_from=screen_ind
@@ -625,7 +799,7 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
       end
     end
     do return end
-  elseif k=="ESC" and (screen_ind==4 or screen_ind==10) then -- Mixer, MASTER FX: back to where the Mixer was opened from
+  elseif k=="ESC" and screen_ind==4 then -- Mixer: back to where the Mixer was opened from
     if v==1 then
       goto_screen(mixer_came_from or 2)
     end
@@ -634,12 +808,12 @@ function keyboard.code(k,v) --here lots of stuff happens, for example switching 
     if v==1 and screens[4]:selected()=="in" and audioin_external()~=nil then
       show_message("audio in: T"..audioin_external().." external")
     elseif v==1 then -- the in / out strip: its AUDIO IN / AUDIO OUT screen
-      local n=screens[4]:selected()=="in" and 11 or 12
+      local n=screens[4]:selected()=="in" and 10 or 11
       screens[n]:open()
       goto_screen(n)
     end
     do return end
-  elseif (k=="ENTER" or k=="ESC") and (screen_ind==11 or screen_ind==12) then -- AUDIO IN / OUT: back to the Mixer
+  elseif (k=="ENTER" or k=="ESC") and (screen_ind==10 or screen_ind==11) then -- AUDIO IN / OUT: back to the Mixer
     if v==1 then
       goto_screen(4)
     end
@@ -653,6 +827,7 @@ function goto_screen(n)
   if n==screen_ind then
     return
   end
+  midilearn_.cancel(true) -- a wait for a controller was for a row of the screen that goes
   if screen_ind==4 then
     engine.mixer(0)
     screens[4]:vu_off() -- stop listening to the norns in/out levels
@@ -665,6 +840,9 @@ function goto_screen(n)
     screens[2]:stop_naming() -- a row name being typed is done when you leave the Project screen
     screens[2]:release_throws() -- and K2/K3 throws end
     screens[2]:cancel_placing() -- and so does placing a merge
+  end
+  if screen_ind==3 then
+    screens[3].sample_from=nil -- the sample view opened from the Project screen: TAB is the Pattern screen's again
   end
   if screen_ind==6 then
     screens[6]:release_hold() -- a retrig hold started on the Track screen ends when you leave it
@@ -760,6 +938,7 @@ function stop_all()
     tracks[i]:release_notes() -- also forgets the notes it holds
   end
   engine.stop_all()
+  lap_.reset() -- the lap timer starts over
   if file_picker~=nil and file_picker.is_playing then
     file_picker:audition(false)
   end
@@ -796,38 +975,88 @@ end
 -- "difference" pointed at the wrong mode, so the number is chosen here)
 local BLEND_DIFFERENCE=(tonumber(norns.version.update) or 0)>=250530 and 12 or 13
 
+-- a message as lines that fit the screen: broken between words, and inside a word (a file name)
+-- that is wider than the screen by itself. width(s): the text's width in pixels
+local MESSAGE_WIDTH=116
+function message_lines(text,width,max)
+  max=max or MESSAGE_WIDTH
+  local lines={}
+  local line=""
+  local function put(word)
+    local try=line=="" and word or (line.." "..word)
+    if width(try)<=max then
+      line=try
+      return
+    end
+    if line~="" then
+      table.insert(lines,line)
+      line=""
+    end
+    while width(word)>max and #word>1 do
+      local n=#word-1
+      while n>1 and width(word:sub(1,n))>max do
+        n=n-1
+      end
+      table.insert(lines,word:sub(1,n))
+      word=word:sub(n+1)
+    end
+    line=word
+  end
+  for word in tostring(text):gmatch("%S+") do
+    put(word)
+  end
+  if line~="" or #lines==0 then
+    table.insert(lines,line)
+  end
+  return lines
+end
+
+local message_wrapped={text=nil,lines={},w=0}
+
 function draw_message()
   if show_message_clock~=nil and show_message_text~=nil and show_message_clock>0 and show_message_text~="" then
     show_message_clock=show_message_clock-1
     screen.blend_mode(0)
+    if message_wrapped.text~=show_message_text then
+      local lines=message_lines(show_message_text,screen.text_extents)
+      local widest=0
+      for _,l in ipairs(lines) do
+        widest=math.max(widest,screen.text_extents(l))
+      end
+      message_wrapped={text=show_message_text,lines=lines,w=widest+8}
+    end
+    local lines=message_wrapped.lines
     local x=64
-    local y=28
-    local w=screen.text_extents(show_message_text)+8
-    screen.rect(x-w/2,y,w+2,10)
+    local h=8*#lines+2
+    local y=util.clamp(33-math.floor(h/2),0,64-h) -- one line: where it always was
+    local w=message_wrapped.w
+    screen.rect(x-w/2,y,w+2,h)
     screen.level(0)
     screen.fill()
-    screen.rect(x-w/2,y,w+2,10)
+    screen.rect(x-w/2,y,w+2,h)
     screen.level(screen_fade_in)
     screen.stroke()
-    screen.move(x,y+7)
     screen.level(math.floor(screen_fade_in*2/3))
-    screen.text_center(show_message_text)
+    for i,l in ipairs(lines) do
+      screen.move(x,y+7+(i-1)*8)
+      screen.text_center(l)
+    end
     if show_message_progress~=nil and show_message_progress>0 then
       -- screen.update()
       screen.blend_mode(BLEND_DIFFERENCE)
-      screen.rect(x-w/2,y,w*(show_message_progress/100)+2,9)
+      screen.rect(x-w/2,y,w*(show_message_progress/100)+2,h-1)
       screen.level(math.floor(screen_fade_in*2/3))
       screen.fill()
       screen.blend_mode(0)
     else
       -- screen.update()
       screen.blend_mode(BLEND_DIFFERENCE)
-      screen.rect(x-w/2,y,w+2,9)
+      screen.rect(x-w/2,y,w+2,h-1)
       screen.level(math.floor(screen_fade_in*2/3))
       screen.fill()
       screen.blend_mode(0)
       screen.level(0)
-      screen.rect(x-w/2,y,w+2,10)
+      screen.rect(x-w/2,y,w+2,h)
       screen.stroke()
     end
     if show_message_clock==0 then
@@ -863,10 +1092,20 @@ function enc(k,d)
     end
     return
   end
+  if bounce_.menu() then -- the bounce's menu: E2 the row, E3 the choice
+    bounce_.enc(k,d)
+    return
+  end
+  autosave_touch()
   screens[screen_ind]:enc(k,d)
 end
 
 function key(k,z)
+  if bounce_.menu() then -- the bounce's menu: K3 bounces, K2 closes
+    bounce_.norns_key(k,z)
+    return
+  end
+  autosave_touch()
   screens[screen_ind]:key(k,z)
 end
 
@@ -893,6 +1132,7 @@ function redraw()
   else
     screens[screen_ind]:redraw()
   end
+  bounce_.redraw() -- the bounce's menu (CTRL+B on a slot), over the screen
   draw_message()
 
   if debounce_fn["pitch_in_r"]~=nil then
@@ -938,11 +1178,25 @@ function redraw()
 
   -- SuperCollider's CPU use, top-right of the Project screen (the other screens have a header bar there).
   -- Dim while it's low, brightening from 50% to full at 90%.
+  -- With the lap timer on (Project settings) the corner is the lap's time, in the small font; the CPU
+  -- load takes it back every other beat from 80%.
   local cpu=cpu_usage["scsynth"]
-  if screen_ind==2 and cpu~=nil and cpu>0 then
+  local show_cpu=cpu~=nil and cpu>0
+  if lap_.on() then
+    show_cpu=show_cpu and cpu>=80 and clock.get_beats()%2<1
+  end
+  if screen_ind==2 and show_cpu then
     screen.move(127,6)
     screen.level(math.floor(util.linlin(50,90,4,15,cpu)))
     screen.text_right(string.format("%d%%",cpu))
+  elseif screen_ind==2 and lap_.on() then
+    screen.font_face(SMALL_FONT[1])
+    screen.font_size(SMALL_FONT[2])
+    screen.move(128,6)
+    screen.level(lap_.lap~=nil and 15 or look.off)
+    screen.text_right(lap_.lap~=nil and lap_.text(lap_.lap.time) or "-:--")
+    screen.font_face(1)
+    screen.font_size(8)
   end
   screen.update()
 end
@@ -1055,16 +1309,99 @@ end
 
 function params_meta()
 
-  params:add_group("META",1) -- load default. Must match exactly, or META swallows the MIDI group.
-  --params:add_option("norns_sync","norns sync",{"follower","follower+leader","leader"},2)
-  params:add_option("load_default","load default on startup",{"n/a","no","yes"},1)
+  -- this norns' own settings, not a project's (Projectfile.NOT_SAVED): each a file in data/zyxdrasil/meta/.
+  -- Also rows of the Project settings (lib/projectmenu.lua).
+  local meta=_path.data.."zyxdrasil/meta/"
+  params:add_group("META",3) -- must match exactly, or META swallows the MIDI group.
+  -- the last project saved or loaded is loaded when the script starts
+  params:add_option("load_default","load last project at start",{"no","yes"},util.file_exists(meta.."load_default") and 2 or 1)
   params:set_action("load_default",function(x)
-    if x==2 then
-      os.execute("rm ".._path.data.."zyxdrasil/meta/load_default")
-    elseif x==3 then
-      os.execute("touch ".._path.data.."zyxdrasil/meta/load_default")
+    if x==1 then
+      os.remove(meta.."load_default")
+    else
+      util.make_dir(meta)
+      os.execute("touch "..meta.."load_default")
     end
   end)
+  -- how a pattern's MIDI program is shown and set: 1-128, or 0-127 as some synths count. What is sent
+  -- is the same either way (see program_text)
+  params:add_option("midi_program_base","MIDI programs from",{"1","0"},util.file_exists(meta.."programs_from_0") and 2 or 1)
+  params:set_action("midi_program_base",function(x)
+    if x==2 then
+      util.make_dir(meta)
+      os.execute("touch "..meta.."programs_from_0")
+    else
+      os.remove(meta.."programs_from_0")
+    end
+  end)
+  if params.set_save~=nil then -- a PSET doesn't bring another norns' (or an older) answer along
+    params:set_save("load_default",false)
+    params:set_save("midi_program_base",false)
+  end
+  -- the script's update, as Maiden's project manager does it (script_update)
+  params:add_trigger("update_zyxdrasil","update zyxdrasil")
+  params:set_action("update_zyxdrasil",function()
+    if zyx_ready then -- (not when the params are banged at the start)
+      script_update()
+    end
+  end)
+end
+
+-- update the script: Maiden's own "maiden project update zyxdrasil", the same step as the update
+-- button of Maiden's project manager (a git pull of the script's folder from where it was installed).
+-- In the background; then one message: up to date, updated (reload the script, or restart when the
+-- engine changed), or what Maiden said went wrong. Nothing is reloaded by itself. Not while it plays.
+-- The shell line: Maiden's update, and after its words the commit before, the commit after and how
+-- many engine files differ between them
+function script_update_cmd()
+  local dir=_path.code.."zyxdrasil"
+  return string.format([[cd '%s' && a=$(git rev-parse HEAD 2>/dev/null); cd ~/maiden && out=$(./maiden project update zyxdrasil 2>&1); ]]
+    ..[[cd '%s' && b=$(git rev-parse HEAD 2>/dev/null); echo "$out"; ]]
+    ..[[echo "ZYX ${a:-none} ${b:-none} $(git diff --name-only "$a" "$b" 2>/dev/null | grep -c '\.sc$')"]],dir,dir)
+end
+
+-- what to say after it: the shell line's output -> the message, and whether anything changed
+function script_update_result(out)
+  out=tostring(out or "")
+  local a,b,sc=out:match("ZYX (%S+) (%S+) (%d+)")
+  if a==nil or a=="none" then
+    return "update: no answer from maiden",false
+  end
+  if a~=b then
+    return tonumber(sc)>0 and "updated: restart the norns (SYSTEM > RESTART)" or "updated: load the script again",true
+  end
+  local words=out:gsub("ZYX.*$",""):gsub("%s+"," "):gsub("^ ",""):gsub(" $","")
+  local low=words:lower()
+  if low:find("error") or low:find("fail") or low:find("cannot") or low:find("unable") or low:find("fatal") then
+    return "not updated: "..words:sub(-90),false
+  end
+  return "zyxdrasil is up to date",false
+end
+
+local script_updating=false
+function script_update()
+  if script_updating then
+    return
+  end
+  if params:get("play")==1 then
+    show_message("stop first: then update")
+    return
+  end
+  script_updating=true
+  show_message("updating zyxdrasil...",60)
+  norns.system_cmd(script_update_cmd(),function(out)
+    script_updating=false
+    print("zyxdrasil update: "..tostring(out))
+    show_message(script_update_result(out),8)
+  end)
+end
+
+-- a pattern's program (0 off, 1-128 as stored) as the screens show it: counted from 1, or from 0
+function program_text(v)
+  if v==nil or v<1 then
+    return "off"
+  end
+  return tostring(params.lookup["midi_program_base"]~=nil and params:get("midi_program_base")==2 and v-1 or v)
 end
 
 -- the track whose MIDI instrument has its external input on (track:ext_update), or nil. It takes both
@@ -1240,6 +1577,7 @@ function params_throws()
 end
 
 -- the flanger: a send effect (each instrument's "flanger send"). Its rows are on the FX screen.
+FLANGER_TYPES={"flanger","chorus","ensemble"}
 function params_flanger()
   local function pct(param) return string.format("%d%%",math.floor(param:get()+0.5)) end
   local function div100(v) return v/100 end
@@ -1253,8 +1591,13 @@ function params_flanger()
       formatter=function(param) return string.format("%+d%%",math.floor(param:get()+0.5)) end,conv=div100},
     {id="flanger_width",key="width",name="stereo width",spec=controlspec.new(0,100,"lin",1,50,"%",0.01),formatter=pct,conv=div100},
     {id="flanger_level",key="level",name="level",spec=controlspec.new(0,200,"lin",1,100,"%",1/200),formatter=pct,conv=div100},
+    -- the send's other types (flanger_type): a chorus and an ensemble, each with one depth
+    {id="chorus_depth",key="chorus_depth",name="chorus depth",spec=controlspec.new(0,100,"lin",1,50,"%",0.01),formatter=pct,conv=div100},
+    {id="ensemble_depth",key="ensemble_depth",name="ensemble depth",spec=controlspec.new(0,100,"lin",1,50,"%",0.01),formatter=pct,conv=div100},
   }
-  params:add_group("FLANGER",#params_menu+1)
+  params:add_group("FLANGER",#params_menu+2)
+  params:add_option("flanger_type","type",FLANGER_TYPES,1)
+  params:set_action("flanger_type",function(v) engine.flanger_set("type",v) end)
   -- on while a track sends to it (check_flanger); not saved with a project
   params:add{type="control",id="flanger_on",name="flanger",controlspec=controlspec.new(0,1,"lin",1,0,"",1),
     formatter=function(param) return param:get()==1 and "ON" or "OFF" end}
@@ -1270,6 +1613,7 @@ function params_flanger()
       for _,pram in ipairs(params_menu) do
         send(pram,params:get(pram.id))
       end
+      engine.flanger_set("type",params:get("flanger_type"))
     end
   end)
   for _,pram in ipairs(params_menu) do
@@ -1278,8 +1622,47 @@ function params_flanger()
   end
 end
 
+-- more on the delay (FX screen) and on the whole mix (AUDIO OUT): the delay's mode, type, wow and
+-- flutter, saturation and repeat tone; an EQ of three bands; a limiter, last of all. The engine's
+-- main synth takes each by its id.
+function params_mixfx()
+  local function pct(param) return string.format("%d%%",math.floor(param:get()+0.5)) end
+  local function db1(param) return string.format("%+.1f dB",param:get()) end
+  local list={
+    {id="delay_mode",name="delay mode",options={"stereo","ping pong"}},
+    {id="delay_type",name="delay type",options={"tape","pitch"}},
+    {id="delay_pitch",name="delay repeat pitch",spec=controlspec.new(-24,24,"lin",1,12,"st",1/48),
+      formatter=function(param) return string.format("%+d st",math.floor(param:get()+0.5)) end},
+    {id="delay_wow",name="delay wow and flutter",spec=controlspec.new(0,100,"lin",1,0,"%",0.01),formatter=pct},
+    {id="delay_saturation",name="delay saturation",spec=controlspec.new(0,100,"lin",1,0,"%",0.01),formatter=pct},
+    {id="delay_tone",name="delay repeat tone",spec=controlspec.new(0,100,"lin",1,100,"%",0.01),formatter=pct},
+    {id="eq_low",name="eq low",spec=controlspec.new(-18,18,"lin",0.5,0,"dB",0.5/36),formatter=db1},
+    {id="eq_mid",name="eq mid",spec=controlspec.new(-18,18,"lin",0.5,0,"dB",0.5/36),formatter=db1},
+    {id="eq_mid_freq",name="eq mid freq",spec=controlspec.new(100,10000,"exp",0,1000,"Hz",0.01),
+      formatter=function(param)
+        local v=param:get()
+        return v>=1000 and string.format("%.1f kHz",v/1000) or string.format("%d Hz",math.floor(v+0.5))
+      end},
+    {id="eq_high",name="eq high",spec=controlspec.new(-18,18,"lin",0.5,0,"dB",0.5/36),formatter=db1},
+    {id="limiter",name="limiter",options={"off","on"}},
+    {id="limiter_ceiling",name="limiter ceiling",spec=controlspec.new(-12,0,"lin",0.1,-0.3,"dB",0.1/12),
+      formatter=function(param) return string.format("%.1f dB",param:get()) end},
+    {id="limiter_release",name="limiter release",spec=controlspec.new(10,500,"lin",10,100,"ms",10/490),
+      formatter=function(param) return string.format("%d ms",math.floor(param:get()+0.5)) end,conv=function(v) return v/1000 end},
+  }
+  params:add_group("DELAY EQ LIMITER",#list)
+  for _,p in ipairs(list) do
+    if p.options~=nil then
+      params:add_option(p.id,p.name,p.options,1)
+    else
+      params:add{type="control",id=p.id,name=p.name,controlspec=p.spec,formatter=p.formatter}
+    end
+    params:set_action(p.id,function(v) engine.main_set(p.id,p.conv~=nil and p.conv(v) or v) end)
+  end
+end
+
 -- the master DJ filter, as on the M8: one knob from low-pass (below 0) through off (0) to high-pass
--- (above 0). Last in the main chain, so the reverb, delay and flanger go through it. On the MASTER FX
+-- (above 0). Last in the main chain, so the reverb, delay and flanger go through it. On the AUDIO OUT
 -- screen (CTRL+L on the Mixer).
 DJ_TYPES={"lp/hp","lp/notch","notch/hp"}
 function dj_filter_text(v,t)
@@ -1427,8 +1810,13 @@ function refresh_midi_names()
 end
 
 function midi_receive(k,data)
+  autosave_busy()
+  if launchpad_.slot==k then
+    return -- the Launchpad's pads and buttons (lib/launchpad.lua hears them): not notes
+  end
   local msg=midi.to_msg(data)
   if msg.type=="cc" then
+    midilearn_.heard(k,msg.ch or 1,msg.cc) -- CTRL+SHIFT+M waits for one: mapped, and norns then sets the value
     midifb_.heard(k,msg.ch or 1,msg.cc,msg.val) -- the controller shows it already
   end
   local msg_ch=msg.ch or 1
@@ -1469,7 +1857,7 @@ function midi_receive(k,data)
 end
 
 function add_midi_devs()
-  midi_device={{name="none",note_on=function()end,note_off=function()end,start=function()end,stop=function()end,cc=function()end,program_change=function()end,}}
+  midi_device={{name="none",note_on=function()end,note_off=function()end,start=function()end,stop=function()end,cc=function()end,program_change=function()end,pitchbend=function()end,channel_pressure=function()end,}}
   midi_device_list={"none"}
   for k=1,MIDI_SLOTS do
     local connection=midi.connect(k)
@@ -1482,6 +1870,8 @@ function add_midi_devs()
       start=function() connection:start() end,
       stop=function() connection:stop() end,
       cc=function(cc,val,ch) connection:cc(math.floor(cc),math.floor(val),ch) end,
+      pitchbend=function(val,ch) connection:pitchbend(math.floor(val),ch) end,
+      channel_pressure=function(val,ch) connection:channel_pressure(math.floor(val),ch) end,
       program_change=function(val,ch) connection:program_change(math.floor(val),ch) end,
     })
     connection.event=function(data) midi_receive(k,data) end

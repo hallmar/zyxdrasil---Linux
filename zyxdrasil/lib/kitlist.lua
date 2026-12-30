@@ -163,7 +163,7 @@ function Kitlist:redraw(inst)
   screen.move(1,6)
   screen.text("KITS")
   screen.move(127,6)
-  screen.text_right("I"..instrument_.hex(inst.id)..(inst.name~="" and " "..inst.name or ""))
+  screen.text_right(look.value(1,"KITS","I"..instrument_.hex(inst.id)..(inst.name~="" and " "..inst.name or "")))
 
   for i=self.top,math.min(self:count(),self.top+VISIBLE_ROWS-1) do
     local y=8*(i-self.top+1)+7
@@ -180,7 +180,7 @@ function Kitlist:redraw(inst)
     else
       local name=self.kits[i-1]
       screen.level(selected and look.selected or look.text)
-      screen.text(name)
+      screen.text(look.left(2,name,name==self.marked and "current" or nil))
       if name==self.marked then
         screen.move(127,y)
         screen.level(selected and look.selected or look.label)
@@ -191,7 +191,7 @@ function Kitlist:redraw(inst)
   if #self.kits==0 then
     screen.level(look.label)
     screen.move(2,31)
-    screen.text("no kits in data/zyxdrasil/oilcan")
+    screen.text("no kits in zyxdrasil/oilcan")
   end
 end
 
