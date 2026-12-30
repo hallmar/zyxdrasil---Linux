@@ -2159,6 +2159,10 @@ function track:launch_due()
   local mode=params:get("launch_quant")
   local playing=self.CurrentPtn~=nil and patterns[track_patterns[self.id][self.CurrentPtn]]~=nil
   if mode==1 and playing then
+    if not slot_filled(self.id,self.queuedRow) then
+      -- a stop doesn't wait out a long pattern or clip: the next bar, or the pattern's end if sooner
+      return transport_pulse%LAUNCH_QUANT_PULSES[LAUNCH_QUANT_DEFAULT]==0
+    end
     return false -- "pattern end": the pattern-end code in emit launches it
   end
   return transport_pulse%LAUNCH_QUANT_PULSES[mode]==0
@@ -2180,6 +2184,12 @@ function track:launch_queued()
     self.round_row=nil -- a launch starts the pattern's rounds over
     patterns[track_patterns[self.id][row]].play_percent=0
   else
+    -- a stop: drum and melodic samples still sounding fade out over their release, as the clip does
+    local ty=schema.types[self.v_type]
+    if ty~=nil and ty.sample then
+      engine.track_release(self.id)
+      self.held_slices={}
+    end
     self:stop_playing()
   end
 end

@@ -1,5 +1,5 @@
 # what linux/import-zyxdrasil.sh copied here: Zyxdrasil at this commit, without the files
 # linux/zyxdrasil-ignore.txt lists. Don't edit these files here: change Zyxdrasil, then import.
-commit 9c172754ba6e5845051d2ccb60dcc7d2738d10e5
-date 2026-12-30T14:34:33+00:00
-subject Clanker architecture description and other help PDF's
+commit 62b4f19dcb0111d3f514dd91d5fdccdc7d761e16
+date 2026-12-30T15:01:43+00:00
+subject Sample picker: a selected name too long for its row scrolls

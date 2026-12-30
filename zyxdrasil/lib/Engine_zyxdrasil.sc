@@ -3710,6 +3710,16 @@ Engine_zyxdrasil : CroneEngine {
             });
         });
 
+        // a track was stopped: its sounding samples (slices, melodic notes) fade out over their release
+        this.addCommand("track_release","s", { arg msg;
+            var list=voices.at(msg[1].asString);
+            if (list.notNil,{
+                list.copy.do({ arg syn;
+                    if (extSyns.includes(syn).not,{ syn.set(\gate,0) });
+                });
+            });
+        });
+
         this.addCommand("audition_off","", { arg msg;
             if (syns.at("audition").notNil,{
                 if (syns.at("audition").isRunning,{

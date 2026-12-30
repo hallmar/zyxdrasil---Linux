@@ -373,6 +373,9 @@ On every screen:
   every other beat.
 - SPACE marks a slot (one per track; an empty slot marks a stop); CTRL+SPACE queues the marks, or the
   highlighted slot when nothing is marked; CTRL+SHIFT+SPACE queues the whole row.
+- A stop lands on the launch grid like a launch. With launch quantize "pattern end" it lands on the next bar
+  (or the pattern's end, if that is sooner), so a long pattern or clip isn't waited out. When a track is
+  stopped, its drum and melodic samples that still sound fade out over their release, as a clip does.
 - CTRL+SPACE on the slot whose launch (or stop) still waits takes it back: the track goes on as it was. A
   grid pad of a waiting slot does the same. CTRL+SPACE works from the Pattern screen too, on its slot.
 - A drum's `u` below 0 plays the slice backwards, from its end (`u-100`: reversed at its own speed).

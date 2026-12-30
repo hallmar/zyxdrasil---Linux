@@ -526,9 +526,33 @@ function ViewSelect:redraw()
     screen.level(self.current==i and look.selected or look.text)
     screen.move(1+7,j*7+7)
     if self.ls[i]~=nil and self.ls[i][2]~=nil then
-      screen.text(self.ls[i][2])
-      -- a file marked for a chain: its place in the chain, on the right
+      local name=self.ls[i][2]
       local mark=self:mark_of(self.ls[i][1])
+      if self.current==i then
+        -- the selected name, when it's too long for its row: it waits a second, slides to its end,
+        -- waits, and starts over (redraw runs 15 times a second)
+        if self.scroll_name~=name then
+          self.scroll_name=name
+          self.scroll_t=0
+        end
+        local room=120-(mark~=nil and screen.text_extents(tostring(mark))+5 or 0)
+        local over=screen.text_extents(name)-room
+        if over>0 then
+          local slide=math.ceil(over/2) -- 2 pixels a frame
+          local t=self.scroll_t%(slide+30)
+          self.scroll_t=self.scroll_t+1
+          screen.move(8-util.clamp((t-15)*2,0,over),j*7+7)
+          screen.text(name)
+          screen.level(0) -- the margin stays clear
+          screen.rect(0,j*7+1,8,8)
+          screen.fill()
+        else
+          screen.text(name)
+        end
+      else
+        screen.text(name)
+      end
+      -- a file marked for a chain: its place in the chain, on the right
       if mark~=nil then
         local w=screen.text_extents(tostring(mark))
         screen.level(0)
